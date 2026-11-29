@@ -79,6 +79,8 @@ public class ReportInputSelectionPolicy {
                     analyzer,specializedBuild == null ? null : specializedBuild.id(),specializedBuild == null ? null : runtime.version(),
                     capability == null ? null : capability.mode().name(),capability == null ? null : capability.artifactSetId())));
         }
+        // 迁移结果作为第五类来源（loop change）：最新 SUCCEEDED 运行（无则 unavailable，不阻塞报告生成）
+        selected.add(source("AI_MIGRATION_RESULT",revision==null?Optional.empty():sources.migration(project,revision)));
         String identity=POLICY_VERSION+"|"+project+"|"+revision;
         for(Source source:selected) identity+="|"+source.type()+":"+source.runId()+":"+source.resultVersion();
         return new Selection(project,revision,SourceSelection.hash(identity.getBytes(StandardCharsets.UTF_8)),List.copyOf(selected));

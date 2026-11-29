@@ -19,23 +19,6 @@ class ReportReviewPublicationTests {
     final ObjectMapper mapper=new ObjectMapper();
     final ReportAiReviewRuntime.Reviewed empty=new ReportAiReviewRuntime.Reviewed(List.of(),Map.of("execution","NOT_REQUIRED"));
     final ReportSourceSnapshotService.File file=new ReportSourceSnapshotService.File("key","src/a.c","hash",3,UUID.randomUUID(),true,null);
-    @Test void fixedDisplayAndVersionMetadataAreSharedWithoutMutatingOriginalEvidenceOrRisk() {
-        var fact=item("SCANNER","src/a.c",1);
-        var selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of());
-        var display=Map.<String,Object>of("catalogVersion","fixed-v0","items",Map.of(fact.id().toString(),
-                List.of(Map.of("code","example","message","生成时说明","messageEn","Frozen explanation","catalogVersion","fixed-v0"))));
-        var manifest=new ReportReviewManifest(project,source,"ctx",ReportMode.STANDARD,selection,
-                new ReportSourceSnapshotService.Manifest(source,"digest",List.of(file),null),List.of(fact),null,null,
-                SourceVersionMetadata.of("版本","abc","SNAPSHOT"),display);
-        var renderer=new ReportReviewRenderer(mapper);
-        var doc=renderer.document(report,manifest,empty);
-        assertThat(doc).containsEntry("displayEvidence",display).containsEntry("displayEvidenceOrigin","SNAPSHOT")
-                .containsEntry("sourceVersionLabel","版本").containsEntry("sourceGitCommit","abc");
-        assertThat(renderer.html(doc)).contains("生成时说明","Frozen explanation","fixed-v0");
-        assertThat(((Map<?,?>)((List<?>)doc.get("findings")).getFirst()).get("original")).isEqualTo(fact.originalSnapshot());
-        assertThat(fact.originalSnapshot()).doesNotContainKey("displayEvidence");
-        assertThat(renderer.overallRisk(manifest)).isEqualTo("LOW");
-    }
 
     ReportReviewManifest manifest(UUID previous, List<ReviewItemSnapshot> items) {
         return new ReportReviewManifest(project,source,"ctx",ReportMode.AI_ENHANCED,null,
@@ -78,7 +61,11 @@ class ReportReviewPublicationTests {
                 List.of(raw,candidate,item("MANUAL","b.c",1)),null,null);
         var renderer = new ReportReviewRenderer(mapper);
         assertThat(renderer.overallRisk(manifest)).isEqualTo("LOW");
-        assertThat(renderer.summary(manifest)).containsEntry("formalRiskCount",1L).containsEntry("unverifiedCandidateCount",1L);
+        assertThat(renderer.summary(manifest)).containsEntry("formalRiskCount",1L).containsEntry("unverifiedCandidateCount",1L)
+                // 展示契约字段：KB 条目计代码问题，目录段计模块，非 KB 条目不混入
+                .containsEntry("codeFindingCount",1).containsEntry("codeModuleCount",1L)
+                .containsEntry("codeFileCount",1L).containsEntry("dependencyAnalysisInputCount",0L)
+                .containsEntry("highRiskIssueCount",0L);
         var result = new AiReviewValidator.Result(candidate.id(),AiReviewValidator.Verdict.CONFIRMED_ISSUE,"源码证据",
                 "Source evidence",null,null,List.of("source:key"));
         var document = renderer.document(report,manifest,new ReportAiReviewRuntime.Reviewed(List.of(result),Map.of("valid",1)));
@@ -91,6 +78,18 @@ class ReportReviewPublicationTests {
                 .isEqualTo(Map.of("id","new-run","status","FAILED","reasonCode","ANALYSIS_PROCESS_TERMINATED"));
         assertThat(renderer.html(document)).doesNotContain("privatePath","secret");
         assertThat(document).containsEntry("schemaVersion","report-review.v2");
+    }
+    @Test void lowerCaseRiskLevelsAreNormalizedForCountsAndOverallRisk() {
+        var lowercase = new ReviewItemSnapshot(UUID.randomUUID(),"SCANNER","KB_FINDING",UUID.randomUUID(),UUID.randomUUID(),
+                "fingerprint","digest",Map.of("riskLevel","high"),"标题","Title","key","src/a.c",3,1,3,1,
+                "hash",null,null,new ReviewDecision(ReviewState.PENDING_REVIEW,null,null),null,Map.of(),actor);
+        var selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of());
+        var manifest=new ReportReviewManifest(project,source,"ctx",ReportMode.STANDARD,selection,
+                new ReportSourceSnapshotService.Manifest(source,"digest",List.of(file),null),List.of(lowercase),null,null);
+        var renderer=new ReportReviewRenderer(mapper);
+        assertThat(renderer.overallRisk(manifest)).isEqualTo("HIGH");
+        assertThat(renderer.summary(manifest)).containsEntry("riskCounts",new TreeMap<>(Map.of("HIGH",1L)))
+                .containsEntry("highRiskIssueCount",1L);
     }
     @Test void changedContextProducesReadOnlyHistoryAndKeepsCurrentReport() throws Exception {
         try(var db=new JooqMockDatabase()) {

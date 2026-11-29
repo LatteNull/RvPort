@@ -7,6 +7,7 @@ package cn.rvport.backend.jooq.tables;
 import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
 import cn.rvport.backend.jooq.tables.BuildRuns.BuildRunsPath;
 import cn.rvport.backend.jooq.tables.Environments.EnvironmentsPath;
 import cn.rvport.backend.jooq.tables.Findings.FindingsPath;
@@ -318,6 +319,19 @@ public class KbScanRuns extends TableImpl<KbScanRunsRecord> {
             _tasks = new TasksPath(this, Keys.KB_SCAN_RUNS__KB_SCAN_RUNS_TASK_ID_FKEY, null);
 
         return _tasks;
+    }
+
+    private transient AiMigrationRunsPath _aiMigrationRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_runs</code> table
+     */
+    public AiMigrationRunsPath aiMigrationRuns() {
+        if (_aiMigrationRuns == null)
+            _aiMigrationRuns = new AiMigrationRunsPath(this, null, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SCAN_RUN_ID_FKEY.getInverseKey());
+
+        return _aiMigrationRuns;
     }
 
     private transient FindingsPath _findings;

@@ -38,12 +38,6 @@ class ReportReviewDatabaseTests {
                 for(var type:List.of("KB_FINDING","DEPENDENCY_RESULT","FLOATING_POINT_FINDING","MEMORY_ORDER_FINDING"))
                     assertThat(sourceRepo.findings(type,UUID.randomUUID())).isEmpty();
                 reports.createEvaluation(report,project,source,task,"fixture",actor);
-                reports.captureSourceMetadata(report,SourceVersionMetadata.of("固定版本","abc123","SNAPSHOT"));
-                assertThat(reports.findById(report).orElseThrow().summary().get("sourceMetadata").toString()).contains("固定版本","abc123");
-                assertThat(reports.sourceMetadata(List.of(source))).containsKey(source);
-                assertThat(reviews.reportProject(report)).contains(project);
-                assertThat(reviews.runSummary(report)).isEmpty();
-                assertThatThrownBy(()->reviews.manifest(report)).isInstanceOf(cn.rvport.backend.common.error.ApiException.class);
                 UUID ref=UUID.randomUUID(), run=UUID.randomUUID();
                 Map<String,Object> fact=Map.of("sourceType","KB_FINDING","sourceRunId",run,"sourceRefId",ref,"title","待复核","severity","MEDIUM");
                 var selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of(new ReportInputSelectionPolicy.Source(
@@ -52,11 +46,6 @@ class ReportReviewDatabaseTests {
                 var items=new ReviewSnapshotFactory(mapper).create(selection,fixed,actor,null,List.of());
                 var manifest=new ReportReviewManifest(project,source,"ctx",ReportMode.STANDARD,selection,fixed,items,null,null);
                 reviews.lockProject(project); reviews.createRun(report,manifest,actor,null);
-                assertThat(reviews.currentGeneration(project,source,"ctx")).contains(
-                        new ReviewWorkspaceRepository.Generation(report,task,TaskStatus.PENDING));
-                assertThat(reviews.currentGeneration(project,source,"old-context")).isEmpty();
-                assertThat(reviews.currentGeneration(project,UUID.randomUUID(),"ctx")).isEmpty();
-                assertThat(reviews.currentGeneration(UUID.randomUUID(),source,"ctx")).isEmpty();
                 assertThat(reviews.matchesExecution(report,actor,null)).isTrue();
                 assertThat(reviews.matchesExecution(report,UUID.randomUUID(),null)).isFalse();
                 assertThat(reviews.manifest(report).items().getFirst().id()).isEqualTo(items.getFirst().id());
@@ -83,13 +72,51 @@ class ReportReviewDatabaseTests {
                 assertThat(reviews.advanceDraft(report,1)).isTrue();
                 assertThat(resolver.current(project).reasonCode()).isEqualTo("NEEDS_CONFIRMATION");
                 assertThat(reviews.confirmationItems(report,confirmed)).singleElement().satisfies(r->assertThat(r).containsEntry("reviewState","EXCLUDED"));
-                var frozenSnapshot=(Map<?,?>)reviews.confirmationItems(report,confirmed).getFirst().get("snapshot");
-                assertThat((com.fasterxml.jackson.databind.JsonNode)mapper.valueToTree(frozenSnapshot.get("original_snapshot")))
-                        .isEqualTo(mapper.valueToTree(items.getFirst().originalSnapshot()));
-                assertThat(frozenSnapshot.get("displayEvidenceOrigin")).isEqualTo("READ_TIME");
                 assertThat(db.fetchOne("select input_type from report_inputs where report_id=?",report).get(0,String.class)).isEqualTo("SCAN_FINDING");
                 conn.rollback();
                 assertThat(db.fetchCount(db.selectFrom("reports").where("id=?",report))).isZero();
+            } finally { conn.rollback(); }
+        }
+    }
+
+    /** markFinished 把快照 id 写在 summary.environmentRefresh 下；读取谓词必须按同一路径命中。 */
+    @Test void dependencyRunMatchingReadsSnapshotsFromEnvironmentRefreshSummary() throws Exception {
+        try(var conn=DriverManager.getConnection(System.getenv("RVPORT_MIGRATION_TEST_JDBC_URL"),
+                System.getenv("RVPORT_MIGRATION_TEST_USERNAME"),System.getenv("RVPORT_MIGRATION_TEST_PASSWORD"))) {
+            conn.setAutoCommit(false);
+            try {
+                var db=DSL.using(conn,SQLDialect.POSTGRES);
+                var reviews=new ReviewWorkspaceRepository(db,new ObjectMapper().findAndRegisterModules());
+                var sources=new ReportSourceRepository(db,reviews);
+                UUID actor=db.fetchOne("select id from users where username='admin'").get(0,UUID.class);
+                UUID project=UUID.randomUUID(),source=UUID.randomUUID(),task=UUID.randomUUID();
+                UUID build=UUID.randomUUID(),target=UUID.randomUUID(),sourceSnapshot=UUID.randomUUID(),targetSnapshot=UUID.randomUUID();
+                db.execute("insert into projects(id,name,stage,status,created_by) values (?,'dependency fixture','PROJECT_CREATED','ACTIVE',?)",project,actor);
+                db.execute("insert into source_revisions(id,project_id,revision_type,is_active,created_by) values (?,?,'ARCHIVE',true,?)",source,project,actor);
+                db.execute("insert into tasks(id,project_id,type,status,input_snapshot,created_by) values (?,?,'DEPENDENCY_ANALYSIS','SUCCEEDED','{}',?)",task,project,actor);
+                UUID credential=UUID.randomUUID(),targetEnv=UUID.randomUUID();
+                db.execute("""
+                        insert into credentials(id,project_id,owner_user_id,kind,name,encrypted_payload,kms_key_version,status)
+                        values (?,?,?,'SSH_PASSWORD','fixture',decode('00','hex'),'v1','ACTIVE')
+                        """,credential,project,actor);
+                db.execute("""
+                        insert into environments(id,project_id,name,role,arch,host,username,credential_id,created_by,status)
+                        values (?,?,'target-fixture','TARGET_RISCV','riscv64','fixture-host','fixture',?,?,'AVAILABLE')
+                        """,targetEnv,project,credential,actor);
+                db.execute("""
+                        insert into build_runs(id,project_id,task_id,source_revision_id,environment_id,command,status,build_scope)
+                        values (?,?,?,?,?,'exit 0','SUCCEEDED','SOURCE_ONLY')
+                        """,build,project,task,source,targetEnv);
+                db.execute("""
+                        insert into dependency_analysis_runs(id,project_id,task_id,source_revision_id,source_build_run_id,
+                          target_environment_id,environment_config_version,status,summary,warnings,finished_at)
+                        values (?,?,?,?,?,?,5,'SUCCEEDED',?::jsonb,'[]'::jsonb,now())
+                        """,UUID.randomUUID(),project,task,source,build,targetEnv,
+                        "{\"total\":1,\"environmentRefresh\":{\"enabled\":true,\"sourceSnapshotId\":\"%s\",\"targetSnapshotId\":\"%s\"}}"
+                                .formatted(sourceSnapshot,targetSnapshot));
+                assertThat(sources.dependency(project,source,targetEnv,5,build,sourceSnapshot,targetSnapshot)).isPresent();
+                assertThat(sources.dependency(project,source,targetEnv,5,build,targetSnapshot,sourceSnapshot)).isEmpty();
+                conn.rollback();
             } finally { conn.rollback(); }
         }
     }

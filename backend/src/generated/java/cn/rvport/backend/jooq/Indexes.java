@@ -5,6 +5,7 @@ package cn.rvport.backend.jooq;
 
 
 import cn.rvport.backend.jooq.tables.AgentRuntimes;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates;
 import cn.rvport.backend.jooq.tables.ArchiveItems;
 import cn.rvport.backend.jooq.tables.Archives;
@@ -81,6 +82,8 @@ public class Indexes {
 
     public static final Index AGENT_RUNTIMES_ENABLED_IDX = Internal.createIndex(DSL.name("agent_runtimes_enabled_idx"), AgentRuntimes.AGENT_RUNTIMES, new OrderField[] { AgentRuntimes.AGENT_RUNTIMES.ENABLED }, false);
     public static final Index AGENT_RUNTIMES_TYPE_UIDX = Internal.createIndex(DSL.name("agent_runtimes_type_uidx"), AgentRuntimes.AGENT_RUNTIMES, new OrderField[] { AgentRuntimes.AGENT_RUNTIMES.AGENT_TYPE }, true);
+    public static final Index AI_MIGRATION_RUNS_PROJECT_CREATED_IDX = Internal.createIndex(DSL.name("ai_migration_runs_project_created_idx"), AiMigrationRuns.AI_MIGRATION_RUNS, new OrderField[] { AiMigrationRuns.AI_MIGRATION_RUNS.PROJECT_ID, AiMigrationRuns.AI_MIGRATION_RUNS.CREATED_AT.desc() }, false);
+    public static final Index AI_MIGRATION_RUNS_SCAN_RUN_IDX = Internal.createIndex(DSL.name("ai_migration_runs_scan_run_idx"), AiMigrationRuns.AI_MIGRATION_RUNS, new OrderField[] { AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID }, false);
     public static final Index ARCHIVE_CANDIDATES_PROJECT_REVISION_STATUS_IDX = Internal.createIndex(DSL.name("archive_candidates_project_revision_status_idx"), ArchiveCandidates.ARCHIVE_CANDIDATES, new OrderField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.PROJECT_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.SOURCE_REVISION_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.STATUS }, false);
     public static final Index ARCHIVE_CANDIDATES_PROJECT_REVISION_TYPE_IDX = Internal.createIndex(DSL.name("archive_candidates_project_revision_type_idx"), ArchiveCandidates.ARCHIVE_CANDIDATES, new OrderField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.PROJECT_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.SOURCE_REVISION_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.NODE_TYPE, ArchiveCandidates.ARCHIVE_CANDIDATES.CANDIDATE_TYPE }, false);
     public static final Index ARCHIVE_CANDIDATES_RESOURCE_IDX = Internal.createIndex(DSL.name("archive_candidates_resource_idx"), ArchiveCandidates.ARCHIVE_CANDIDATES, new OrderField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.RESOURCE_TYPE, ArchiveCandidates.ARCHIVE_CANDIDATES.RESOURCE_ID }, false);

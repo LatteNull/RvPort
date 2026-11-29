@@ -143,17 +143,26 @@ export const workflowStages: WorkflowStageDefinition[] = [
     prerequisiteIds: ['kb', 'rv-dependency-analysis'],
     position: { x: 1080, y: 350 }
   },
+  // AI 迁移与人工修复并列：都是看完评估报告后处理代码的方式，前者由迁移代理改写并产出补丁。
   {
-    id: 'manual',
+    id: 'ai-migration',
     order: 11,
-    title: '人工修复',
+    title: 'AI 迁移',
     status: 'pending',
     prerequisiteIds: ['report'],
     position: { x: 1080, y: 520 }
   },
   {
-    id: 'build',
+    id: 'manual',
     order: 12,
+    title: '人工修复',
+    status: 'pending',
+    prerequisiteIds: ['report'],
+    position: { x: 1080, y: 650 }
+  },
+  {
+    id: 'build',
+    order: 13,
     title: '构建验证',
     status: 'pending',
     prerequisiteIds: ['report'],
@@ -161,7 +170,7 @@ export const workflowStages: WorkflowStageDefinition[] = [
   },
   {
     id: 'test',
-    order: 13,
+    order: 14,
     title: '自动化测试',
     status: 'pending',
     prerequisiteIds: ['build'],
@@ -169,7 +178,7 @@ export const workflowStages: WorkflowStageDefinition[] = [
   },
   {
     id: 'optimize',
-    order: 14,
+    order: 15,
     title: '优化闭环',
     status: 'pending',
     prerequisiteIds: ['test'],
@@ -177,7 +186,7 @@ export const workflowStages: WorkflowStageDefinition[] = [
   },
   {
     id: 'archive',
-    order: 15,
+    order: 16,
     title: '归档',
     status: 'pending',
     prerequisiteIds: ['optimize'],
@@ -217,7 +226,7 @@ export const workflowGroups: WorkflowGroupDefinition[] = [
     id: 'assessment',
     title: '评估与处理',
     tone: 'assessment',
-    stageIds: ['report', 'manual'],
+    stageIds: ['report', 'ai-migration', 'manual'],
     padding: { right: 48 }
   },
   {
@@ -251,6 +260,13 @@ export const workflowEdges: WorkflowEdgeDefinition[] = [
   // Example results are not required inputs of the real assessment report.
   { id: 'report-inputs-report', source: 'report-inputs', target: 'report' },
   {
+    id: 'report-ai-migration',
+    source: 'report',
+    target: 'ai-migration',
+    sourceHandle: 'branch-source',
+    targetHandle: 'branch-target'
+  },
+  {
     id: 'report-manual',
     source: 'report',
     target: 'manual',
@@ -258,6 +274,13 @@ export const workflowEdges: WorkflowEdgeDefinition[] = [
     targetHandle: 'branch-target'
   },
   { id: 'report-build', source: 'report', target: 'build' },
+  {
+    id: 'ai-migration-assets',
+    source: 'ai-migration',
+    target: 'assets',
+    feedback: true,
+    label: '应用补丁后更新源码'
+  },
   {
     id: 'manual-assets',
     source: 'manual',

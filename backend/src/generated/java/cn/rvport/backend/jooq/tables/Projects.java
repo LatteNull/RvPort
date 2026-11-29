@@ -7,6 +7,7 @@ package cn.rvport.backend.jooq.tables;
 import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates.ArchiveCandidatesPath;
 import cn.rvport.backend.jooq.tables.Archives.ArchivesPath;
 import cn.rvport.backend.jooq.tables.AuditLogs.AuditLogsPath;
@@ -255,6 +256,19 @@ public class Projects extends TableImpl<ProjectsRecord> {
             _users = new UsersPath(this, Keys.PROJECTS__PROJECTS_CREATED_BY_FKEY, null);
 
         return _users;
+    }
+
+    private transient AiMigrationRunsPath _aiMigrationRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_runs</code> table
+     */
+    public AiMigrationRunsPath aiMigrationRuns() {
+        if (_aiMigrationRuns == null)
+            _aiMigrationRuns = new AiMigrationRunsPath(this, null, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_PROJECT_ID_FKEY.getInverseKey());
+
+        return _aiMigrationRuns;
     }
 
     private transient ArchiveCandidatesPath _archiveCandidates;
