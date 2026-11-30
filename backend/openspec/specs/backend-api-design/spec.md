@@ -2316,3 +2316,18 @@ API SHALL 保留KB的language字符串和sourceArch请求协议，返回规范�
 #### Scenario: 内存失败查询与SSE
 - **WHEN** 读取超限任务详情、latest或恢复SSE
 - **THEN** SHALL 返回持久稳定reasonCode和可证实的工具诊断、退出码、phase、预算及双语说明，resultAvailable=false，不泄露路径/密钥；currentResult可独立引用旧有效结果。
+
+### Requirement: AI 迁移 API 必须提供创建、列表与详情契约
+后端 SHALL 提供 `POST /api/projects/{projectId}/ai-migrations` 创建迁移运行、`GET /api/projects/{projectId}/ai-migrations` 分页列表与 `GET /api/ai-migrations/{runId}` 详情；响应 SHALL 包含状态、条目分类计数、产物摘要与任务引用；拒绝原因 SHALL 中英双语。
+
+#### Scenario: 创建成功
+- **WHEN** 已认证项目成员在资格满足时发起 AI 迁移
+- **THEN** SHALL 返回运行与任务标识，任务进入队列
+
+#### Scenario: 创建拒绝
+- **WHEN** 无有效扫描、零可投影条目或阶段未绑定
+- **THEN** SHALL 返回业务错误与双语原因，不投递任务
+
+#### Scenario: 越权访问
+- **WHEN** 未授权用户访问运行详情或产物
+- **THEN** SHALL 拒绝并返回统一错误，不泄露运行存在性

@@ -82,5 +82,5 @@
       更正：6.6 记录的 132 项未包含投影器的两个测试类——当时所用的 `-Dtest` 匹配模式漏掉了它们。
       反向验证：撤销 3 处改动（去掉 `file_path` 注解、`items` 重新出现、构建选择类改回内联汇编）后有 4 项测试失败。
       执行器镜像重建为 `32f5d2acc626`：技能 76 个文件在镜像内，三处技能改动已生效，查询脚本不再卡在 pip 上。
-- [ ] 7.7 部署与真实迁移验证：后端镜像需重建并部署；尚未在真实迁移任务中验证新契约。
+- [x] 7.7 部署与真实迁移验证：后端镜像从当前树重建并 compose 部署；2026-11-30 根目录冒烟中真实迁移 27/27 SUCCEEDED（详见 .migration-reports/2026-11-30-compose-smoke/）。
 - [x] 7.8 `openspec validate add-ai-migration-executor --strict` 通过（经 npx @fission-ai/openspec 执行）。

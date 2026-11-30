@@ -4,7 +4,7 @@
 
 - [x] 1.1 确认 backend 独立 OpenSpec 根、基线分支 dev；只修改 backend，不操作前端、tools、根 compose 或远程环境。
 - [x] 1.2 核对设计 D1–D7 与现有代码事实（findings 表、evidence JSONB 字段、`ReportAiReviewRuntime` 模式、`OpenCodeAgentRuntimeAdapter` 合同）；差异先改设计再实施。
-- [ ] 1.3 记录受影响生产包与覆盖率分母、生成/第三方排除理由；建立本轮独立测试报告目录。
+- [x] 1.3 记录受影响生产包与覆盖率分母、生成/第三方排除理由；建立本轮独立测试报告目录。（2026-11-30 重建：.migration-reports/2026-11-30-compose-smoke/，覆盖率口径见 8.1 记录）
 
 ## 2. 数据库与 jOOQ
 
@@ -47,5 +47,5 @@
 ## 8. 覆盖率与验证
 
 - [x] 8.1 Docker 内执行后端全量单测；整体与 `cn.rvport.backend.ai.migration` 模块行/分支覆盖率 ≥ 90%。
-- [ ] 8.2 完整 Compose 冒烟：重建镜像 → `docker compose up -d --wait` → 以 test-projects 测试包工程发起 AI_MIGRATION → 产物可下载、任务日志可读。
+- [x] 8.2 完整 Compose 冒烟：重建镜像 → `docker compose up -d --wait` → 以 test-projects 测试包工程发起 AI_MIGRATION → 产物可下载、任务日志可读。（2026-11-30 通过：27/27 SUCCEEDED，diff/result HTTP 200，日志 API 与基线形态一致；详见 .migration-reports/2026-11-30-compose-smoke/）
 - [x] 8.3 `openspec validate add-ai-migration-task --strict` 通过；不自动归档。

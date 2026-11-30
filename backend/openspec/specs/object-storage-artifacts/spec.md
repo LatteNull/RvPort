@@ -1,7 +1,9 @@
 ## Purpose
 
 定义 RvPort 后端输出制品对象存储能力。该能力只覆盖报告、扫描输出、日志归档、项目归档等后端运行产生的输出制品，不覆盖源码包、源码工作副本或 Git checkout 等源码输入制品。
+
 ## Requirements
+
 ### Requirement: 后端必须提供对象存储客户端抽象
 后端 SHALL 提供 S3 兼容对象存储客户端抽象，用于保存和读取后端运行产生的输出制品。
 
@@ -126,3 +128,11 @@
 - **THEN** 后端 SHALL 通过 stored artifact ID 在服务端内部读取对象内容
 - **AND** 读取前 SHALL 校验构建运行和 KB 扫描属于同一项目和源码版本
 - **AND** 后端 MUST NOT 提供绕过业务权限的通用 artifact 读取路径
+
+### Requirement: AI 迁移产物必须保存统一元数据
+后端 SHALL 以 ownerType `AI_MIGRATION` 保存迁移产物：`MIGRATION_DIFF`（统一 diff 补丁）与 `MIGRATION_RESULT`（条目终态 JSON）；每次运行每类型保留最新一份并登记归档候选。
+
+#### Scenario: 产物入库与下载
+- **WHEN** 迁移运行产出补丁与结果文件
+- **THEN** SHALL 经对象存储服务入库（上传在任务 attempt 事务外）并可经统一下载链获取
+- **AND** 归档候选 SHALL 包含两类产物节点
