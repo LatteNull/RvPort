@@ -5,6 +5,7 @@ package cn.rvport.backend.jooq;
 
 
 import cn.rvport.backend.jooq.tables.AgentRuntimes;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates;
 import cn.rvport.backend.jooq.tables.ArchiveItems;
 import cn.rvport.backend.jooq.tables.Archives;
@@ -71,6 +72,7 @@ import cn.rvport.backend.jooq.tables.UserActionTokens;
 import cn.rvport.backend.jooq.tables.Users;
 import cn.rvport.backend.jooq.tables.WorkerInstances;
 import cn.rvport.backend.jooq.tables.records.AgentRuntimesRecord;
+import cn.rvport.backend.jooq.tables.records.AiMigrationRunsRecord;
 import cn.rvport.backend.jooq.tables.records.ArchiveCandidatesRecord;
 import cn.rvport.backend.jooq.tables.records.ArchiveItemsRecord;
 import cn.rvport.backend.jooq.tables.records.ArchivesRecord;
@@ -157,6 +159,8 @@ public class Keys {
     // -------------------------------------------------------------------------
 
     public static final UniqueKey<AgentRuntimesRecord> AGENT_RUNTIMES_PKEY = Internal.createUniqueKey(AgentRuntimes.AGENT_RUNTIMES, DSL.name("agent_runtimes_pkey"), new TableField[] { AgentRuntimes.AGENT_RUNTIMES.ID }, true);
+    public static final UniqueKey<AiMigrationRunsRecord> AI_MIGRATION_RUNS_PKEY = Internal.createUniqueKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_pkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.ID }, true);
+    public static final UniqueKey<AiMigrationRunsRecord> AI_MIGRATION_RUNS_TASK_ID_KEY = Internal.createUniqueKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_task_id_key"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.TASK_ID }, true);
     public static final UniqueKey<ArchiveCandidatesRecord> ARCHIVE_CANDIDATES_PKEY = Internal.createUniqueKey(ArchiveCandidates.ARCHIVE_CANDIDATES, DSL.name("archive_candidates_pkey"), new TableField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.ID }, true);
     public static final UniqueKey<ArchiveCandidatesRecord> ARCHIVE_CANDIDATES_SLOT_UK = Internal.createUniqueKey(ArchiveCandidates.ARCHIVE_CANDIDATES, DSL.name("archive_candidates_slot_uk"), new TableField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.PROJECT_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.SOURCE_REVISION_ID, ArchiveCandidates.ARCHIVE_CANDIDATES.NODE_TYPE, ArchiveCandidates.ARCHIVE_CANDIDATES.CANDIDATE_TYPE, ArchiveCandidates.ARCHIVE_CANDIDATES.CANDIDATE_KEY }, true);
     public static final UniqueKey<ArchiveItemsRecord> ARCHIVE_ITEMS_PKEY = Internal.createUniqueKey(ArchiveItems.ARCHIVE_ITEMS, DSL.name("archive_items_pkey"), new TableField[] { ArchiveItems.ARCHIVE_ITEMS.ID }, true);
@@ -265,6 +269,12 @@ public class Keys {
     // FOREIGN KEY definitions
     // -------------------------------------------------------------------------
 
+    public static final ForeignKey<AiMigrationRunsRecord, AgentRuntimesRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_AGENT_RUNTIME_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_agent_runtime_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.AGENT_RUNTIME_ID }, Keys.AGENT_RUNTIMES_PKEY, new TableField[] { AgentRuntimes.AGENT_RUNTIMES.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<AiMigrationRunsRecord, ModelProfilesRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_MODEL_PROFILE_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_model_profile_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.MODEL_PROFILE_ID }, Keys.MODEL_PROFILES_PKEY, new TableField[] { ModelProfiles.MODEL_PROFILES.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<AiMigrationRunsRecord, ProjectsRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_PROJECT_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_project_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.PROJECT_ID }, Keys.PROJECTS_PKEY, new TableField[] { Projects.PROJECTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<AiMigrationRunsRecord, ReportReviewRunsRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_REPORT_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_report_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.REPORT_ID }, Keys.REPORT_REVIEW_RUNS_PKEY, new TableField[] { ReportReviewRuns.REPORT_REVIEW_RUNS.REPORT_ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<AiMigrationRunsRecord, KbScanRunsRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SCAN_RUN_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_scan_run_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID }, Keys.KB_SCAN_RUNS_PKEY, new TableField[] { KbScanRuns.KB_SCAN_RUNS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<AiMigrationRunsRecord, TasksRecord> AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_TASK_ID_FKEY = Internal.createForeignKey(AiMigrationRuns.AI_MIGRATION_RUNS, DSL.name("ai_migration_runs_task_id_fkey"), new TableField[] { AiMigrationRuns.AI_MIGRATION_RUNS.TASK_ID }, Keys.TASKS_PKEY, new TableField[] { Tasks.TASKS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<ArchiveCandidatesRecord, ProjectsRecord> ARCHIVE_CANDIDATES__ARCHIVE_CANDIDATES_PROJECT_ID_FKEY = Internal.createForeignKey(ArchiveCandidates.ARCHIVE_CANDIDATES, DSL.name("archive_candidates_project_id_fkey"), new TableField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.PROJECT_ID }, Keys.PROJECTS_PKEY, new TableField[] { Projects.PROJECTS.ID }, true, ForeignKeyRule.CASCADE, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<ArchiveCandidatesRecord, SourceRevisionsRecord> ARCHIVE_CANDIDATES__ARCHIVE_CANDIDATES_SOURCE_REVISION_ID_FKEY = Internal.createForeignKey(ArchiveCandidates.ARCHIVE_CANDIDATES, DSL.name("archive_candidates_source_revision_id_fkey"), new TableField[] { ArchiveCandidates.ARCHIVE_CANDIDATES.SOURCE_REVISION_ID }, Keys.SOURCE_REVISIONS_PKEY, new TableField[] { SourceRevisions.SOURCE_REVISIONS.ID }, true, ForeignKeyRule.CASCADE, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<ArchiveItemsRecord, ArchivesRecord> ARCHIVE_ITEMS__ARCHIVE_ITEMS_ARCHIVE_ID_FKEY = Internal.createForeignKey(ArchiveItems.ARCHIVE_ITEMS, DSL.name("archive_items_archive_id_fkey"), new TableField[] { ArchiveItems.ARCHIVE_ITEMS.ARCHIVE_ID }, Keys.ARCHIVES_PKEY, new TableField[] { Archives.ARCHIVES.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);

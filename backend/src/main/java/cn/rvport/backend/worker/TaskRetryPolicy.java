@@ -18,7 +18,13 @@ public class TaskRetryPolicy {
             TaskErrorCode.UNSUPPORTED_OPERATION,
             TaskErrorCode.REMOTE_COMMAND_FAILED,
             TaskErrorCode.REPORT_NO_CONFIRMED_INPUTS,
-            TaskErrorCode.ANALYSIS_NON_RETRYABLE
+            TaskErrorCode.ANALYSIS_NON_RETRYABLE,
+            TaskErrorCode.AI_MIGRATION_MODEL_NOT_CONFIGURED,
+            TaskErrorCode.AI_MIGRATION_NO_ENTRIES,
+            TaskErrorCode.AI_MIGRATION_OUTPUT_INVALID,
+            TaskErrorCode.AI_MIGRATION_NOT_RETRYABLE,
+            TaskErrorCode.AI_MIGRATION_REPORT_REQUIRED,
+            TaskErrorCode.AI_MIGRATION_REPORT_STALE
     );
 
     public boolean shouldRetry(String errorCode) {

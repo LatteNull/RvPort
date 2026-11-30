@@ -35,7 +35,7 @@ class ReportInputSelectionPolicyTests {
         when(contexts.current(project)).thenReturn(new KbScanContextService.Selection(project,null,null,1,null));
         when(environments.find(project)).thenReturn(Optional.empty());
         var selected=policy.current(project);
-        assertThat(selected.canGenerate()).isFalse(); assertThat(selected.sources()).hasSize(4);
+        assertThat(selected.canGenerate()).isFalse(); assertThat(selected.sources()).hasSize(5);
         assertThat(selected.sources()).allMatch(s->!s.available() && s.reasonCode().equals("ANALYSIS_NOT_READY"));
         verifyNoInteractions(builds,dependencies,capabilities,sources);
     }
@@ -102,7 +102,8 @@ class ReportInputSelectionPolicyTests {
                         "summary", Map.of("missingEvidence", List.of("BITCODE_UNAVAILABLE")))));
         var first = policy.current(project);
         assertThat(first.canGenerate()).isTrue();
-        assertThat(first.sources().getLast().status()).isEqualTo("PARTIAL");
+        // AI_MIGRATION_RESULT 作为第五类来源追加在末尾，按类型定位 MEMORY_ORDER 来源而不是按位置
+        assertThat(first.sources().stream().filter(s->"MEMORY_ORDER_FINDING".equals(s.type())).findFirst().orElseThrow().status()).isEqualTo("PARTIAL");
         assertThat(first.candidates()).isEmpty();
         when(environments.find(project)).thenReturn(Optional.of(new ProjectRuntimeEnvironmentView(project,sourceEnv,targetEnv,999,null,null,null)));
         assertThat(policy.current(project).contextHash()).isEqualTo(first.contextHash());

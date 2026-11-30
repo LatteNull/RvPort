@@ -5,6 +5,7 @@ package cn.rvport.backend.jooq;
 
 
 import cn.rvport.backend.jooq.tables.AgentRuntimes;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates;
 import cn.rvport.backend.jooq.tables.ArchiveItems;
 import cn.rvport.backend.jooq.tables.Archives;
@@ -82,6 +83,11 @@ public class Tables {
      * The table <code>public.agent_runtimes</code>.
      */
     public static final AgentRuntimes AGENT_RUNTIMES = AgentRuntimes.AGENT_RUNTIMES;
+
+    /**
+     * The table <code>public.ai_migration_runs</code>.
+     */
+    public static final AiMigrationRuns AI_MIGRATION_RUNS = AiMigrationRuns.AI_MIGRATION_RUNS;
 
     /**
      * The table <code>public.archive_candidates</code>.

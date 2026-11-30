@@ -8,7 +8,6 @@ import cn.rvport.backend.automatedtest.AutomatedTestRepository;
 import cn.rvport.backend.buildvalidation.BuildValidationRepository;
 import cn.rvport.backend.buildvalidation.BuildValidationRunView;
 import cn.rvport.backend.buildvalidation.BuildValidationScope;
-import cn.rvport.backend.buildvalidation.BuildValidationPair;
 import cn.rvport.backend.dependency.DependencyAnalysisRepository;
 import cn.rvport.backend.kb.KbScanRepository;
 import cn.rvport.backend.optimization.OptimizationCycleRepository;
@@ -37,6 +36,7 @@ public class ProjectWorkflowStatusService {
     public static final String ENV = "env";
     public static final String ASSETS = "assets";
     public static final String KB = "kb";
+    public static final String AI_MIGRATION = "ai-migration";
     public static final String X86_BUILD = "x86-build";
     public static final String DEPENDENCY = "rv-dependency-analysis";
     public static final String FLOATING_POINT = "floating-point-analysis";
@@ -51,11 +51,11 @@ public class ProjectWorkflowStatusService {
 
     private final TaskRepository taskRepository;
     private final KbScanRepository kbScanRepository;
+    private final cn.rvport.backend.ai.migration.AiMigrationRepository aiMigrationRepository;
     private final BuildValidationRepository buildValidationRepository;
     private final DependencyAnalysisRepository dependencyAnalysisRepository;
     private final ReportRepository reportRepository;
-    @Autowired private cn.rvport.backend.report.review.ReportWorkflowService reportWorkflow;
-    private final WorkflowRecommendationPolicy recommendation = new WorkflowRecommendationPolicy();
+    @Autowired private cn.rvport.backend.report.review.CurrentFixListResolver fixLists;
     private final AutomatedTestRepository automatedTestRepository;
     private final OptimizationCycleRepository optimizationCycleRepository;
     private final ProjectArchiveRepository archiveRepository;
@@ -76,10 +76,12 @@ public class ProjectWorkflowStatusService {
             AutomatedTestRepository automatedTestRepository,
             OptimizationCycleRepository optimizationCycleRepository,
             ProjectArchiveRepository archiveRepository,
-            SpecializedAnalysisRepository specializedAnalysisRepository
+            SpecializedAnalysisRepository specializedAnalysisRepository,
+            cn.rvport.backend.ai.migration.AiMigrationRepository aiMigrationRepository
     ) {
         this.taskRepository = taskRepository;
         this.kbScanRepository = kbScanRepository;
+        this.aiMigrationRepository = aiMigrationRepository;
         this.buildValidationRepository = buildValidationRepository;
         this.dependencyAnalysisRepository = dependencyAnalysisRepository;
         this.reportRepository = reportRepository;
@@ -100,7 +102,7 @@ public class ProjectWorkflowStatusService {
             ProjectArchiveRepository archiveRepository
     ) {
         this(taskRepository, kbScanRepository, buildValidationRepository, dependencyAnalysisRepository,
-                reportRepository, automatedTestRepository, optimizationCycleRepository, archiveRepository, null);
+                reportRepository, automatedTestRepository, optimizationCycleRepository, archiveRepository, null, null);
     }
 
     public WorkflowResponse aggregate(
@@ -118,20 +120,20 @@ public class ProjectWorkflowStatusService {
         stages.add(dependency(projectId, context));
         stages.add(specialized(projectId, context, runtime, SpecializedAnalyzerType.FLOATING_POINT, FLOATING_POINT));
         stages.add(specialized(projectId, context, runtime, SpecializedAnalyzerType.MEMORY_ORDER, MEMORY_ORDER));
-        var reportSnapshot = reportWorkflow.current(projectId);
-        var currentList = reportSnapshot.currentFixList();
-        WorkflowStageResponse report = report(context, reportSnapshot.reportReview());
+        var currentList=fixLists.current(projectId);
+        WorkflowStageResponse report = report(projectId, context,currentList);
         stages.add(report);
+        // AI 迁移与人工修复并列：都是读完评估报告后处理代码的方式，顺序与前端流水线拓扑一致。
+        stages.add(aiMigration(projectId, context));
         stages.add(manual(report, activeSource,currentList));
         stages.add(build(projectId, runtime, context));
-        stages.add(test(projectId, context, runtime));
+        stages.add(test(projectId, context));
         stages.add(optimize(projectId, context, runtime));
         stages.add(archive(projectId, context));
         if (readiness != null) {
             stages = stages.stream().map(stage -> withReadiness(projectId, stage)).toList();
         }
-        return new WorkflowResponse(recommendation.recommend(stages, currentList, reportSnapshot.reportReview()),
-                stages, currentList, reportSnapshot.reportReview());
+        return new WorkflowResponse(recommended(stages), stages,currentList);
     }
 
     private WorkflowStageResponse withReadiness(UUID project, WorkflowStageResponse stage) {
@@ -200,6 +202,19 @@ public class ProjectWorkflowStatusService {
                         ? "KB_SCAN_STALE" : "KB_SCAN_MISSING"));
     }
 
+    private WorkflowStageResponse aiMigration(UUID projectId, ProjectContextSnapshot context) {
+        if (context.sourceRevisionId() == null) {
+            return pending(AI_MIGRATION, "ACTIVE_SOURCE_MISSING");
+        }
+        var latest = aiMigrationRepository.listRuns(projectId, 0, 1);
+        if (latest.isEmpty()) {
+            boolean scanReady = scanContextService.currentRun(projectId, context.sourceRevisionId()).isPresent();
+            return pending(AI_MIGRATION, scanReady ? "AI_MIGRATION_MISSING" : "KB_SCAN_MISSING");
+        }
+        var run = latest.get(0);
+        return fromStatus(AI_MIGRATION, TaskStatus.valueOf(run.status()), "AI_MIGRATION");
+    }
+
     private WorkflowStageResponse x86Build(
             UUID projectId,
             ProjectRuntimeEnvironmentResponse runtime,
@@ -262,18 +277,14 @@ public class ProjectWorkflowStatusService {
         };
     }
 
-    private WorkflowStageResponse report(ProjectContextSnapshot context, cn.rvport.backend.report.review.ReportWorkflowSummary review) {
+    private WorkflowStageResponse report(UUID projectId, ProjectContextSnapshot context,cn.rvport.backend.report.review.CurrentFixListResolver.Current list) {
         if (context.sourceRevisionId() == null) {
             return pending(REPORT, "ACTIVE_SOURCE_MISSING");
         }
-        return switch (review.state()) {
-            case GENERATING -> running(REPORT, "REPORT_RUNNING");
-            case GENERATION_FAILED -> blocked(REPORT, "REPORT_FAILED");
-            case STALE -> pending(REPORT, "REPORT_CONTEXT_CHANGED");
-            case UNAVAILABLE -> blocked(REPORT, "REPORT_REVIEW_UNAVAILABLE");
-            case NOT_GENERATED -> pending(REPORT, "REPORT_MISSING");
-            default -> done(REPORT, "REPORT_READY");
-        };
+        if(list.reportId()!=null && !List.of("REPORT_READ_ONLY","REPORT_CONTEXT_CHANGED").contains(list.reasonCode())) return done(REPORT,"REPORT_READY");
+        return reportRepository.latestEvaluation(projectId,context.sourceRevisionId())
+                .map(value->value.status()==TaskStatus.SUCCEEDED?pending(REPORT,"REPORT_CONTEXT_CHANGED"):fromStatus(REPORT,value.status(),"REPORT"))
+                .orElseGet(()->pending(REPORT,"REPORT_MISSING"));
     }
 
     private WorkflowStageResponse manual(WorkflowStageResponse report, SourceRevisionResponse activeSource,cn.rvport.backend.report.review.CurrentFixListResolver.Current list) {
@@ -301,17 +312,17 @@ public class ProjectWorkflowStatusService {
         }
         Optional<BuildValidationRunView> source = buildValidationRepository.findLatest(
                 projectId, context.sourceRevisionId(), runtime.sourceEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
-                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.sourceEnvironment().id(), runtime.version()));
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH);
         Optional<BuildValidationRunView> target = buildValidationRepository.findLatest(
                 projectId, context.sourceRevisionId(), runtime.targetEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
-                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.targetEnvironment().id(), runtime.version()));
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH);
         if (source.map(BuildValidationRunView::status).filter(this::active).isPresent()
                 || target.map(BuildValidationRunView::status).filter(this::active).isPresent()) {
             return running(BUILD, "BUILD_VALIDATION_RUNNING");
         }
-        if (BuildValidationPair.succeeded(source.orElse(null), target.orElse(null))) {
+        if (source.isPresent() && target.isPresent()
+                && source.get().status() == TaskStatus.SUCCEEDED
+                && target.get().status() == TaskStatus.SUCCEEDED) {
             return done(BUILD, "BUILD_VALIDATION_READY");
         }
         if (source.map(BuildValidationRunView::status).filter(this::terminalFailure).isPresent()
@@ -321,25 +332,11 @@ public class ProjectWorkflowStatusService {
         return pending(BUILD, "BUILD_VALIDATION_MISSING");
     }
 
-    private WorkflowStageResponse test(UUID projectId, ProjectContextSnapshot context, ProjectRuntimeEnvironmentResponse runtime) {
+    private WorkflowStageResponse test(UUID projectId, ProjectContextSnapshot context) {
         if (context.sourceRevisionId() == null) {
             return pending(TEST, "ACTIVE_SOURCE_MISSING");
         }
-        if (runtime.sourceEnvironment() == null || runtime.targetEnvironment() == null) {
-            return pending(TEST, "BUILD_PREREQUISITE_MISSING");
-        }
-        var source = buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), runtime.sourceEnvironment().id(),
-                runtime.version(), BuildValidationScope.BOTH).filter(run -> BuildValidationPair.matches(run, projectId,
-                        context.sourceRevisionId(), runtime.sourceEnvironment().id(), runtime.version())).orElse(null);
-        var target = buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), runtime.targetEnvironment().id(),
-                runtime.version(), BuildValidationScope.BOTH).filter(run -> BuildValidationPair.matches(run, projectId,
-                        context.sourceRevisionId(), runtime.targetEnvironment().id(), runtime.version())).orElse(null);
-        if (!BuildValidationPair.succeeded(source, target)) return pending(TEST, "BUILD_VALIDATION_PAIR_INCOMPLETE");
         return automatedTestRepository.findLatest(projectId, context.sourceRevisionId(), context.runtimeEnvironmentVersion())
-                .filter(run -> projectId.equals(run.projectId()) && context.sourceRevisionId().equals(run.sourceRevisionId())
-                        && java.util.Objects.equals(context.runtimeEnvironmentVersion(), run.environmentConfigVersion()))
-                .filter(run -> source.id().equals(run.buildRunId()) && source.environmentId().equals(run.environmentId())
-                        || target.id().equals(run.buildRunId()) && target.environmentId().equals(run.environmentId()))
                 .map(run -> fromStatus(TEST, run.status(), "AUTOMATED_TEST"))
                 .orElseGet(() -> pending(TEST, "AUTOMATED_TEST_MISSING"));
     }
@@ -386,6 +383,16 @@ public class ProjectWorkflowStatusService {
 
     private boolean terminalFailure(TaskStatus status) {
         return status == TaskStatus.FAILED || status == TaskStatus.CANCELLED || status == TaskStatus.TIMEOUT;
+    }
+
+    private String recommended(List<WorkflowStageResponse> stages) {
+        return stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.RUNNING).findFirst()
+                .or(() -> stages.stream().filter(stage -> !stage.optional() && Boolean.TRUE.equals(stage.canStart())
+                        && stage.status() != WorkflowStageStatus.DONE && !OPTIMIZE.equals(stage.id()) && !ARCHIVE.equals(stage.id())).findFirst())
+                .or(() -> stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.BLOCKED).findFirst())
+                .or(() -> stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.PENDING).findFirst())
+                .map(WorkflowStageResponse::id)
+                .orElse(ARCHIVE);
     }
 
     private WorkflowStageResponse pending(String id, String reason) {

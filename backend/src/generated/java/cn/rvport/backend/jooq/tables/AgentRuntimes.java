@@ -7,6 +7,7 @@ package cn.rvport.backend.jooq.tables;
 import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
 import cn.rvport.backend.jooq.tables.ModelProfileAgentProbeResults.ModelProfileAgentProbeResultsPath;
 import cn.rvport.backend.jooq.tables.ModelStageAssignments.ModelStageAssignmentsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
@@ -205,6 +206,19 @@ public class AgentRuntimes extends TableImpl<AgentRuntimesRecord> {
     @Override
     public UniqueKey<AgentRuntimesRecord> getPrimaryKey() {
         return Keys.AGENT_RUNTIMES_PKEY;
+    }
+
+    private transient AiMigrationRunsPath _aiMigrationRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_runs</code> table
+     */
+    public AiMigrationRunsPath aiMigrationRuns() {
+        if (_aiMigrationRuns == null)
+            _aiMigrationRuns = new AiMigrationRunsPath(this, null, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_AGENT_RUNTIME_ID_FKEY.getInverseKey());
+
+        return _aiMigrationRuns;
     }
 
     private transient ModelProfileAgentProbeResultsPath _modelProfileAgentProbeResults;

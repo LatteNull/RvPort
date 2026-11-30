@@ -12,6 +12,7 @@ services:
         condition: service_healthy
     environment:
       API_UPSTREAM: http://backend:8080
+      # busybox wget 读到代理变量即报错（Invalid argument），健康检查会误报 unhealthy；置空。
       http_proxy: ""
       https_proxy: ""
       HTTP_PROXY: ""
@@ -197,11 +198,20 @@ services:
       RVPORT_WORKER_CLEANUP_LOST_TIMEOUT_SECONDS: ${RVPORT_WORKER_CLEANUP_LOST_TIMEOUT_SECONDS:-300}
       RVPORT_WORKER_CLEANUP_RETENTION_HOURS: ${RVPORT_WORKER_CLEANUP_RETENTION_HOURS:-24}
       RVPORT_WORKER_CLEANUP_BATCH_SIZE: ${RVPORT_WORKER_CLEANUP_BATCH_SIZE:-100}
+      # 技能管理接口（查看版本、更新）由本服务提供，需要与 backend-worker 相同的技能
+      # 仓库配置与数据卷；代理仅用于访问技能远端的 git 命令。
+      RVPORT_AI_SKILLS_REPO_URL: ${RVPORT_AI_SKILLS_REPO_URL:-https://github.com/zte-riscv/rvport-skills.git}
+      RVPORT_AI_SKILLS_BRANCH: ${RVPORT_AI_SKILLS_BRANCH:-master}
+      RVPORT_AI_SKILLS_PROXY: ${RVPORT_AI_SKILLS_PROXY:-}
+      RVPORT_AI_SKILLS_ROOT: ${RVPORT_AI_SKILLS_ROOT:-/var/lib/rvport/ai-skills}
       RVPORT_LIQUIBASE_ENABLED: "true"
     ports:
       - "${RVPORT_BACKEND_PORT:-8080}:8080"
     volumes:
       - rvport-backend-runtime:/app/backend/runtime
+      - rvport-ai-skills:/var/lib/rvport/ai-skills
+      # 迁移历史/文件/回滚 API 在本服务执行，需与 worker 共享任务级 git 仓库（runs/{runId}）
+      - ${RVPORT_AI_WORKSPACE_HOST_DIR:-/var/lib/rvport/ai-workspaces}:/var/lib/rvport/ai-workspaces
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health', timeout=5).read()\""]
       interval: 10s
@@ -298,9 +308,29 @@ services:
       RVPORT_WORKER_CLEANUP_LOST_TIMEOUT_SECONDS: ${RVPORT_WORKER_CLEANUP_LOST_TIMEOUT_SECONDS:-300}
       RVPORT_WORKER_CLEANUP_RETENTION_HOURS: ${RVPORT_WORKER_CLEANUP_RETENTION_HOURS:-24}
       RVPORT_WORKER_CLEANUP_BATCH_SIZE: ${RVPORT_WORKER_CLEANUP_BATCH_SIZE:-100}
+      # AI 迁移执行器：worker 经 docker.sock 起一次性执行器容器；workspace 落在与宿主
+      # 共享的目录以便以相同路径 bind 进执行器；技能卷只读挂给执行器，宿主侧 git 管理。
+      RVPORT_AI_MIGRATION_EXECUTION_MODE: ${RVPORT_AI_MIGRATION_EXECUTION_MODE:-container}
+      RVPORT_AI_EXECUTOR_IMAGE: ${RVPORT_AI_EXECUTOR_IMAGE:-rvport-ai-executor:local}
+      # 执行器容器由 docker daemon 直接解析卷名（不带 compose 项目前缀），
+      # 因此这里必须传全限定卷名（与下方 volumes 声明的实际名称一致）。
+      RVPORT_AI_SKILLS_VOLUME: ${RVPORT_AI_SKILLS_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-rvport}_rvport-ai-skills}
+      RVPORT_AI_SKILLS_REPO_URL: ${RVPORT_AI_SKILLS_REPO_URL:-https://github.com/zte-riscv/rvport-skills.git}
+      RVPORT_AI_SKILLS_BRANCH: ${RVPORT_AI_SKILLS_BRANCH:-master}
+      # 技能仓库专用代理（容器不继承宿主机代理，访问 GitHub 需单独指定）。
+      RVPORT_AI_SKILLS_PROXY: ${RVPORT_AI_SKILLS_PROXY:-}
+      RVPORT_AI_SKILLS_ROOT: ${RVPORT_AI_SKILLS_ROOT:-/var/lib/rvport/ai-skills}
+      RVPORT_AI_WORKSPACE_ROOT: /var/lib/rvport/ai-workspaces
+      RVPORT_AI_WORKSPACE_HOST_ROOT: ${RVPORT_AI_WORKSPACE_HOST_DIR:-/var/lib/rvport/ai-workspaces}
+      # worker 内 docker CLI 可能比宿主 daemon 新（镜像 apt 源滚动 vs daemon 停留在旧版），
+      # 钉住 API 版本协商上限，避免 "client version too new" 拒绝执行。
+      DOCKER_API_VERSION: ${RVPORT_DOCKER_API_VERSION:-1.41}
       RVPORT_LIQUIBASE_ENABLED: false
     volumes:
       - rvport-backend-runtime:/app/backend/runtime
+      - /var/run/docker.sock:/var/run/docker.sock
+      - rvport-ai-skills:/var/lib/rvport/ai-skills
+      - ${RVPORT_AI_WORKSPACE_HOST_DIR:-/var/lib/rvport/ai-workspaces}:/var/lib/rvport/ai-workspaces
     networks:
       - rvport-infra
 
@@ -330,3 +360,5 @@ volumes:
     name: ${RVPORT_MINIO_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-rvport}_rvport-minio-data}
   rvport-backend-runtime:
     name: ${RVPORT_BACKEND_RUNTIME_VOLUME:-${COMPOSE_PROJECT_NAME:-rvport}_rvport-backend-runtime}
+  rvport-ai-skills:
+    name: ${RVPORT_AI_SKILLS_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-rvport}_rvport-ai-skills}

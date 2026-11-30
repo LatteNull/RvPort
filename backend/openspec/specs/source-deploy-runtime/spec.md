@@ -1,7 +1,9 @@
 ## Purpose
 
 定义源码部署运行时能力：将项目源码版本部署到一个或多个远程环境工作目录，为后续构建验证提供稳定的远端源码输入。
+
 ## Requirements
+
 ### Requirement: 源码部署任务必须绑定项目源码版本和环境
 后端 SHALL 将源码部署作为构建验证任务内部准备能力，将指定项目的指定源码版本部署到项目当前运行环境配置中的源环境和目标环境。正式前端业务流程 MUST NOT 依赖单独的源码部署创建接口来启动构建。
 
@@ -153,3 +155,24 @@
 #### Scenario: 双端与并发重试
 - **WHEN** BOTH两个环境各自任务执行或重复消息触发重试
 - **THEN** SHALL 每个任务只绑定自身环境及同一固定源码版本，结合租约/事务/唯一约束保证单次有效执行；过期worker不得改写部署结果。
+
+### Requirement: 任务重试 SHALL 复用既有源码部署记录
+
+同一任务（相同 `task_id`）重试进入 `ensureDeployed` 且非 force 时，SHALL 先按 `task_id` 查回最新部署记录；存在且状态非 `SUCCEEDED` 时 SHALL 复用该记录重新执行部署（同一 `remote_path` 的重新部署为幂等操作），MUST NOT 新插入 `source_deploy_runs` 行。既有可复用状态判定（`sourceDeploymentId` 命中 `SUCCEEDED` 直接复用、按四元组查 `PENDING/QUEUED/RUNNING`）保持不变；仅补齐 FAILED 记录在重试场景的复用路径，消除 `source_deploy_runs_task_id_key` 唯一键冲突导致的任务永久失败。
+
+#### Scenario: 失败后重试
+
+- **WHEN** 一次构建验证的源码部署失败（run 标记 FAILED）后任务重试
+- **THEN** worker SHALL 复用该 task 的既有部署记录重新部署到同一 remote_path
+- **AND** 任务日志 SHALL 记录复用的部署记录 ID
+- **AND** 数据库 MUST NOT 出现同 task_id 的第二行部署记录
+
+#### Scenario: 成功记录仍直接复用
+
+- **WHEN** 既有部署记录状态为 SUCCEEDED 且非 force 重试
+- **THEN** SHALL 沿用既有直接复用路径，不重新部署
+
+#### Scenario: force 部署不受影响
+
+- **WHEN** 请求携带 force
+- **THEN** SHALL 沿既有强制新建路径执行

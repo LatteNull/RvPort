@@ -80,6 +80,22 @@ public class ArchiveCandidateRegistrar {
         ));
     }
 
+    public void registerAiMigration(cn.rvport.backend.ai.migration.AiMigrationRunView run, Map<String, Object> summary,
+            List<StoredArtifactView> artifacts) {
+        candidateService.upsert(new ArchiveCandidateUpsertCommand(
+                run.projectId(),
+                run.sourceRevisionId(),
+                ArchiveNodeType.AI_MIGRATION,
+                ArchiveCandidateType.REPORT,
+                "ai-migration",
+                "AI_MIGRATION",
+                run.id(),
+                "AI 迁移",
+                merge(summary, Map.of("kbMigrationRunId", run.id().toString(), "status", run.status())),
+                artifactRefs("ai-migration", artifacts)
+        ));
+    }
+
     public void registerDependencyAnalysis(DependencyAnalysisView run, Map<String, Object> summary, List<StoredArtifactView> artifacts) {
         candidateService.upsert(new ArchiveCandidateUpsertCommand(
                 run.projectId(),
