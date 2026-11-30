@@ -83,4 +83,4 @@
       反向验证：撤销 3 处改动（去掉 `file_path` 注解、`items` 重新出现、构建选择类改回内联汇编）后有 4 项测试失败。
       执行器镜像重建为 `32f5d2acc626`：技能 76 个文件在镜像内，三处技能改动已生效，查询脚本不再卡在 pip 上。
 - [ ] 7.7 部署与真实迁移验证：后端镜像需重建并部署；尚未在真实迁移任务中验证新契约。
-- [ ] 7.8 `openspec validate --strict`：宿主机无 openspec 命令，仅做了结构自查（每个场景均有 WHEN/THEN）。
+- [x] 7.8 `openspec validate add-ai-migration-executor --strict` 通过（经 npx @fission-ai/openspec 执行）。

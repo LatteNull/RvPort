@@ -6,14 +6,6 @@
 
 后端 SHALL 将当前有效 `KB_SCAN` 运行的 findings 投影为 `scan_result.json` 条目集合，条目 `id` SHALL 使用 `evidence.scannerFindingId`，`sourceFindingIds` SHALL 携带当前运行 findings 的数据库 ID；投影 MUST NOT 以每运行变化的 `fingerprint` 或数据库 UUID 作为跨运行身份。
 
-条目文件的结构 SHALL 遵循 riscv-migrate 技能协议：顶层为 `target`、`suggestion_class_count`、`missing_class_count`、`suggestion_class[]`、`missing_class[]`；每个条目含 `class_type`、`file_name`、`file_path`、`solver_name`、`solver_type`、`solver_description`、`start_line`、`end_line`、`migration_suggestion`、`status`、`marking`。`file_path` SHALL 是 agent 实际能打开的绝对路径（工作区里 `source/` 之下），容器模式为 `/app/source/<相对路径>`。平台专有字段（`id`、`sourceFindingIds`、`symbol`、`matched_text`、`severity`、`blocking`、`uncertain`、`description`、`evidence`）SHALL 作为附加字段一并输出。平台的知识库扫描不产出「缺失架构实现」类条目，`missing_class` SHALL 为空数组。已由协议字段表达的信息（文件相对路径、行号、建议文本）MUST NOT 再以别的字段名重复出现。
-
-#### Scenario: 条目文件结构
-- **WHEN** 后端写出 `input/scan_result.json`
-- **THEN** 顶层与条目字段 SHALL 如上所述，`suggestion_class_count` SHALL 等于 `suggestion_class` 的长度
-- **AND** 每个条目 SHALL 带有 `id`，供后端核对 agent 的结论
-- **AND** `start_line` SHALL 不大于 `end_line`；行区间缺失或倒置时 SHALL 退化为单行
-
 #### Scenario: 过滤不可迁移条目
 - **WHEN** 某 finding 的 `evidence.actionable` 为 false、`conclusionStatus` 为 inactive，或 severity 为 info 且非 actionable
 - **THEN** SHALL 不产生投影条目，原始 finding 保留
@@ -33,6 +25,18 @@
 #### Scenario: 一对多展开
 - **WHEN** 单个 finding 展开为多条目
 - **THEN** 子条目 SHALL 共享同一 `sourceFindingIds`
+
+### Requirement: 条目文件必须遵循 riscv-migrate 技能协议结构
+
+后端写出的 `input/scan_result.json` SHALL 采用 riscv-migrate 技能协议的结构：顶层为计数与两个条目数组，条目使用协议定义的字段集，`file_path` SHALL 是 agent 实际能打开的绝对路径（工作区里 `source/` 之下，容器模式为 `/app/source/<相对路径>`）。平台的知识库扫描不产出「缺失架构实现」类条目，`missing_class` SHALL 为空数组。
+
+#### Scenario: 条目文件结构
+- **WHEN** 后端写出 `input/scan_result.json`
+- **THEN** 顶层 SHALL 为 `target`、`suggestion_class_count`、`missing_class_count`、`suggestion_class[]`、`missing_class[]`，且 `suggestion_class_count` SHALL 等于 `suggestion_class` 的长度
+- **AND** 每个条目 SHALL 含 `class_type`、`file_name`、`file_path`、`solver_name`、`solver_type`、`solver_description`、`start_line`、`end_line`、`migration_suggestion`、`status`、`marking`
+- **AND** 平台专有字段（`id`、`sourceFindingIds`、`symbol`、`matched_text`、`severity`、`blocking`、`uncertain`、`description`、`evidence`）SHALL 作为附加字段一并输出，`id` 供后端核对 agent 的结论
+- **AND** `start_line` SHALL 不大于 `end_line`；行区间缺失或倒置时 SHALL 退化为单行
+- **AND** 已由协议字段表达的信息（文件相对路径、行号、建议文本）MUST NOT 再以别的字段名重复出现
 
 ### Requirement: 任务创建必须满足资格条件并固定执行身份
 

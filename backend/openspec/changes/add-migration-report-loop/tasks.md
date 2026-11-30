@@ -27,4 +27,4 @@
 - [x] 4.1 迁移抽屉无报告时的引导文案（"请先生成评估报告"，复用既有空态模式）。
 - [x] 4.2 Docker 全量单测；新增/修改模块覆盖率 ≥90/90。
 - [x] 4.3 compose 冒烟：生成报告 → 迁移 17/17 → 重生成报告（计数降 17、条目带 migrationState、含迁移结果段）→ 回滚 → 重生成对齐。
-- [ ] 4.4 `openspec validate add-migration-report-loop --strict` 通过；既有两份被修订 spec（ai-migration-runtime / migration-report-runtime）delta 一并核对；不自动归档。
+- [x] 4.4 `openspec validate add-migration-report-loop --strict` 通过（经 npx @fission-ai/openspec 执行）；既有两份被修订 spec（ai-migration-runtime / migration-report-runtime）delta 一并核对；不自动归档。

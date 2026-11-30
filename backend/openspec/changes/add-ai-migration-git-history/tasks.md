@@ -31,4 +31,4 @@
 
 - [x] 5.1 Docker 全量单测；新增模块行/分支覆盖率 ≥90/90。
 - [x] 5.2 compose 冒烟：真实迁移一次 → history ≥4 提交点、DIFF/PATCH_SERIES/SOURCE 三产物可下载、回滚一次（hard）→ 产物新版本、status 不变、历史含回滚 marker。
-- [ ] 5.3 `openspec validate add-ai-migration-git-history --strict` 通过；不自动归档。
+- [x] 5.3 `openspec validate add-ai-migration-git-history --strict` 通过（经 npx @fission-ai/openspec 执行）；不自动归档。
