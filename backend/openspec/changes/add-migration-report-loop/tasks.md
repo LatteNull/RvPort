@@ -20,7 +20,10 @@
 - [x] 3.2 `ReportReviewRenderer`：document 迁移结果段（运行摘要 + 制品引用 + 逐条目 changeSummary）；summary/overallRisk/formalRiskCount 排除 MIGRATED。
 - [x] 3.3 `ReviewSnapshotFactory`：迁移状态继承（evidenceHash 相同 + 同 context 继承；不触发 EVIDENCE_CHANGED）。
 - [x] 3.4 readiness：报告 sources 新增 AI_MIGRATION_RESULT 项；迁移阶段前置改 REPORT（含 STALE 指引）。
-- [ ] 3.5 单测：迁移后计数下降/无迁移报告不变/历史报告不重算/状态继承与 EVIDENCE_CHANGED 不冲突；报告 review 套件回归。
+- [x] 3.5 单测：迁移后计数下降/无迁移报告不变/历史报告不重算/状态继承与 EVIDENCE_CHANGED 不冲突；报告 review 套件回归。
+  证据：ReportReviewRendererTests.migratedItemsExitRiskCounts…（计数下降）/ migrationResultSectionStaysStable…（无迁移不变）、
+  ReviewSnapshotFactoryTests.migrationStateInheritsWhenEvidenceUnchangedWhateverTheReviewDecision（继承不冲突）、
+  AiMigrationHistoryServiceTests（无报告绑定不新增重算调用）；2026-11-30 report/project/worker/task 套件 565 条全绿回归。
 
 ## 4. 前端文案与验收
 

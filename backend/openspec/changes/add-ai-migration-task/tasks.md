@@ -2,8 +2,8 @@
 
 ## 1. 实施边界与基线
 
-- [ ] 1.1 确认 backend 独立 OpenSpec 根、基线分支 dev；只修改 backend，不操作前端、tools、根 compose 或远程环境。
-- [ ] 1.2 核对设计 D1–D7 与现有代码事实（findings 表、evidence JSONB 字段、`ReportAiReviewRuntime` 模式、`OpenCodeAgentRuntimeAdapter` 合同）；差异先改设计再实施。
+- [x] 1.1 确认 backend 独立 OpenSpec 根、基线分支 dev；只修改 backend，不操作前端、tools、根 compose 或远程环境。
+- [x] 1.2 核对设计 D1–D7 与现有代码事实（findings 表、evidence JSONB 字段、`ReportAiReviewRuntime` 模式、`OpenCodeAgentRuntimeAdapter` 合同）；差异先改设计再实施。
 - [ ] 1.3 记录受影响生产包与覆盖率分母、生成/第三方排除理由；建立本轮独立测试报告目录。
 
 ## 2. 数据库与 jOOQ
