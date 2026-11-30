@@ -24,7 +24,7 @@ reset --hard 后裸 log 丢失被弃提交；reflog 保留 HEAD 全部移动轨�
 
 ### D5 diff/补丁来源切换（决策：git 派生为权威，裸 diff 为兼容视图）
 
-`MIGRATION_DIFF` 从 `diff -ruN baseline source` 切到 `git diff <base-commit> HEAD --binary`，排除集用 `--` 显式路径排除（.migrate_verify、*.o 等）保持等价；新增 `MIGRATION_PATCH_SERIES`（format-patch，含提交信息与二进制，`git am` 重放）与 `MIGRATION_SOURCE`（HEAD tar 快照）。三产物同源，口径以 git 为权威。风险：format-patch 的 rename 呈现与裸 diff 行数不同——归档候选的 diffStat 统计改用 `git diff --stat` 口径，前端补丁视图继续消费 MIGRATION_DIFF（内容兼容）。
+`MIGRATION_DIFF` 从 `diff -ruN baseline source` 切到 `git diff <base-commit> HEAD --binary`，排除集用 `--` 显式路径排除（.migrate_verify、*.o 等）保持等价；新增 `MIGRATION_PATCH_SERIES`（format-patch，含提交信息与二进制，`git am` 重放）与 `MIGRATION_SOURCE`（HEAD tar 快照）。三产物同源，口径以 git 为权威。~~风险：format-patch 的 rename 呈现与裸 diff 行数不同——归档候选的 diffStat 统计改用 `git diff --stat` 口径~~（2026-11-30 修订：实现落地时归档候选并无 diffStat 统计字段，该风险不存在，不引入 `git diff --stat` 口径切换；等价性由「DIFF 旧口径等价」单测兜底，前端补丁视图继续消费 MIGRATION_DIFF，内容兼容。）
 
 ### D6 回滚语义（决策：整仓三原语，单文件软回滚不引入）
 

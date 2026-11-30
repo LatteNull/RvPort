@@ -17,7 +17,7 @@
 ## 3. 产物扩展
 
 - [x] 3.1 `MIGRATION_PATCH_SERIES`（format-patch --binary，多 patch 打单 tar 制品）与 `MIGRATION_SOURCE`（HEAD tar + sha256）入库。
-- [ ] 3.2 归档候选 diffStat 口径切换 `git diff --stat`；前端补丁视图消费的 MIGRATION_DIFF 兼容性断言（固定样例树对比）。
+- [x] 3.2 （2026-11-30 决策关闭）归档候选统计保留现有口径，不切换 `git diff --stat`：实现中 D5 仅落地了三产物同源切换，归档候选本就无 diffStat 字段可切；等价性由 3.3 的「DIFF 旧口径等价」测试兜底，前端补丁视图继续消费 MIGRATION_DIFF，无兼容性缺口。
 - [x] 3.3 单测：format-patch `git am` 往返一致、SOURCE 解包等价 HEAD、DIFF 旧口径等价。
 
 ## 4. 历史/文件/回滚 API
