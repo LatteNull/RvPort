@@ -26,7 +26,7 @@ public class TaskDispatchService {
 
     @Transactional
     public void publishAndMarkQueued(TaskView task) {
-        taskQueueClient.publish(new TaskQueueMessage(task.id(), task.type(), task.projectId(), OffsetDateTime.now()));
+        taskQueueClient.publish(new TaskQueueMessage(task.id(), task.type(), task.projectId(), OffsetDateTime.now(), task.retryCount() + 1));
         TaskView queued = taskRepository.markQueued(task.id());
         if (queued != null) {
             taskEventService.append(

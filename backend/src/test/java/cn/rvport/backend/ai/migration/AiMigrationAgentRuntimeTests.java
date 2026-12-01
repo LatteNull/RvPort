@@ -39,6 +39,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class AiMigrationAgentRuntimeTests {
+    @Test void missingAndLongAgentOutputProducesBoundedDiagnostic() {
+        assertThat(AiMigrationAgentRuntime.excerptOf(null)).isEqualTo("(模型无输出)");
+        assertThat(AiMigrationAgentRuntime.excerptOf("  ")).isEqualTo("(模型无输出)");
+        assertThat(AiMigrationAgentRuntime.excerptOf("x".repeat(2000))).hasSize(2000);
+        assertThat(AiMigrationAgentRuntime.excerptOf("x".repeat(2001))).hasSize(2003).endsWith("...");
+    }
 
     final UUID project = UUID.randomUUID();
     final UUID actor = UUID.randomUUID();

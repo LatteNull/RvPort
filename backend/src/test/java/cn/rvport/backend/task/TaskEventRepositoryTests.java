@@ -16,6 +16,29 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class TaskEventRepositoryTests {
+    @Test void sourceEventsPersistBilingualPayloadAndReplaySameSourceIdentity() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            var repository=new TaskEventRepository(database.dsl(),new ObjectMapper());
+            var record=eventRecord(JSONB.valueOf("{\"type\":\"source_workspace\",\"id\":\""+TestDataFixtures.PROJECT_ID+"\"}"),JSONB.valueOf("[\"sourceWorkspace\",\"readiness\"]"));
+            record.setTaskId(null);record.setStatus(null);record.setStageId("assets");record.setEventType(TaskEventType.SOURCE_COMMIT_UPDATED.value());
+            var source=java.util.Map.<String,Object>of("workspaceVersion",2,"headCommit","a".repeat(40));
+            database.enqueueRecord(record);
+            var appended=repository.appendSource(TestDataFixtures.PROJECT_ID,null,TaskEventType.SOURCE_COMMIT_UPDATED,source,"源码已更新","Source updated");
+            assertThat(appended.source()).isEqualTo(source);assertThat(appended.messageEn()).isEqualTo("Source updated");
+            assertThat(appended.taskId()).isNull();assertThat(database.lastExecution().bindings()).contains("Source updated");
+            var joined=joinedEvent(database,record,new Object[]{null,null,null,null,null,null});
+            var fields=joined.fields();
+            var values=joined.getFirst().intoArray();
+            values[record.size()]=JSONB.valueOf(new ObjectMapper().writeValueAsString(source));values[record.size()+1]="Source updated";
+            database.enqueueResult(database.result(fields,values));
+            var replay=repository.listAfter(TestDataFixtures.PROJECT_ID,0,10).getFirst();
+            assertThat(replay.source()).isEqualTo(appended.source());assertThat(replay.messageEn()).isEqualTo(appended.messageEn());
+            assertThat(replay.resource()).isEqualTo(appended.resource());
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->repository.appendSource(TestDataFixtures.PROJECT_ID,null,TaskEventType.PROGRESS,source,"x","x"))
+                    .hasMessage("SOURCE_EVENT_TYPE_INVALID");
+            database.verifyComplete();
+        }
+    }
 
     @Test
     void appendsTaskEventWithTaskMetadataAndParsedPayload() throws Exception {
@@ -203,14 +226,16 @@ class TaskEventRepositoryTests {
     private static org.jooq.Result<org.jooq.Record> joinedEvent(
             JooqMockDatabase database, TaskEventsRecord event, Object[] taskValues) {
         Field<?>[] metadata = metadataFields();
-        Field<?>[] fields = new Field<?>[cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields().length + metadata.length];
+        Field<?>[] fields = new Field<?>[cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields().length + metadata.length + 2];
         System.arraycopy(cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields(), 0, fields, 0,
                 cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields().length);
-        System.arraycopy(metadata, 0, fields, cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields().length,
+        fields[event.size()]=DSL.field(DSL.name("task_events","source"),JSONB.class);
+        fields[event.size()+1]=DSL.field(DSL.name("task_events","message_en"),String.class);
+        System.arraycopy(metadata, 0, fields, cn.rvport.backend.jooq.tables.TaskEvents.TASK_EVENTS.fields().length + 2,
                 metadata.length);
         Object[] values = new Object[fields.length];
         System.arraycopy(event.intoArray(), 0, values, 0, event.size());
-        System.arraycopy(taskValues, 0, values, event.size(), taskValues.length);
+        System.arraycopy(taskValues, 0, values, event.size()+2, taskValues.length);
         return database.result(fields, values);
     }
 

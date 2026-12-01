@@ -8,6 +8,24 @@ import org.jooq.JSONB;
 import org.junit.jupiter.api.Test;
 
 class ReportAiCheckpointRepositoryTests {
+    @Test void budgetsPersistAcrossAttemptsAndSettleExactlyOnce() throws Exception {
+        try(var db=new JooqMockDatabase()) {
+            var repository=new ReportAiCheckpointRepository(db.dsl(),new ObjectMapper());UUID task=UUID.randomUUID(),attempt=UUID.randomUUID();
+            db.enqueueRows(1);ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("charged_seconds",7190L));db.enqueueRows(1);db.enqueueRows(1);
+            var reservation=repository.reserve(task,attempt,30,7200);
+            assertThat(reservation.seconds()).isEqualTo(10);assertThat(db.lastExecution().bindings()).containsExactly(reservation.id(),task,attempt,10L);
+            db.enqueueRows(1);repository.settle(task,attempt,reservation,3);
+            assertThat(db.lastExecution().sql()).contains("not settled","attempt_id=?","greatest(0,reserved_seconds-?)");
+            assertThat(db.lastExecution().bindings()).containsExactly(reservation.id(),task,attempt,10L,3L,task);
+            db.enqueueRows(0);ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("charged_seconds",7200L));
+            assertThat(repository.reserve(task,UUID.randomUUID(),30,7200).seconds()).isZero();
+            assertThatThrownBy(()->repository.reserve(task,null,30,7200)).hasMessage("REPORT_AI_BUDGET_INVALID");
+            assertThatThrownBy(()->repository.reserve(task,attempt,0,7200)).hasMessage("REPORT_AI_BUDGET_INVALID");
+            assertThatThrownBy(()->repository.reserve(task,attempt,30,0)).hasMessage("REPORT_AI_BUDGET_INVALID");
+            assertThatThrownBy(()->repository.reserve(task,attempt,30,7201)).hasMessage("REPORT_AI_BUDGET_INVALID");
+            assertThatThrownBy(()->repository.settle(task,attempt,reservation,-1)).hasMessage("REPORT_AI_BUDGET_INVALID");db.verifyComplete();
+        }
+    }
     @Test void bindsExactIdentityAndNeverOverwritesDifferentValidatedResults() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var mapper = new ObjectMapper(); var repo = new ReportAiCheckpointRepository(db.dsl(), mapper);

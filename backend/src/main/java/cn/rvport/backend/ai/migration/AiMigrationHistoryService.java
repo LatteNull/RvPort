@@ -31,34 +31,45 @@ public class AiMigrationHistoryService {
     private final MigrationRepoService repo;
     private final ProjectAccessService access;
     private final MigrationStatusWriter statusWriter;
+    private final MigrationRollbackService rollbacks;
 
     public AiMigrationHistoryService(AiMigrationRepository repository, MigrationRepoService repo,
             ProjectAccessService access, MigrationStatusWriter statusWriter) {
+        this(repository,repo,access,statusWriter,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiMigrationHistoryService(AiMigrationRepository repository,MigrationRepoService repo,ProjectAccessService access,
+            MigrationStatusWriter statusWriter,MigrationRollbackService rollbacks) {
         this.repository = repository;
         this.repo = repo;
         this.access = access;
         this.statusWriter = statusWriter;
+        this.rollbacks=rollbacks;
     }
 
     /** 历史条目响应（reflog 提交点）。 */
     public record HistoryResponse(String hash, String shortHash, String message,
             String type, String stage, String src, String reason, String label, boolean structured,
-            String time, boolean current) {
+            String time, boolean current,String commitIdentity,List<Map<String,Object>> publications) {
 
         static HistoryResponse from(HistoryEntry entry) {
             var label = entry.label();
             return new HistoryResponse(entry.hash(), entry.shortHash(), entry.message(),
                     label.type(), label.stage(), label.src(), label.reason(), label.display(),
-                    label.structured(), entry.time(), entry.current());
+                    label.structured(), entry.time(), entry.current(),"RUN_GIT",List.of());
         }
     }
 
     /** 回滚请求体。 */
-    public record RollbackRequest(String target, String commitHash) {
+    public record RollbackRequest(String target, String commitHash,String expectedProjectHeadCommit,Long expectedWorkspaceVersion) {
+        public RollbackRequest(String target,String commitHash) {this(target,commitHash,null,null);}
     }
 
     /** 回滚响应：回滚后 HEAD、新派生的产物类型列表。 */
-    public record RollbackResponse(String head, List<String> artifactTypes) {
+    public record RollbackResponse(String head,List<String> artifactTypes,UUID operationId,String state,Long runViewVersion,
+            Long effectivePublicationVersion,List<Map<String,Object>> artifacts,Map<String,Object> publication,String reasonCode) {
+        public RollbackResponse(String head,List<String> artifactTypes) {this(head,artifactTypes,null,null,null,null,List.of(),null,null);}
     }
 
     private record Located(AiMigrationRunView run, Path repoPath) {
@@ -67,8 +78,11 @@ public class AiMigrationHistoryService {
     public List<HistoryResponse> history(UUID runId, UUID actorUserId, boolean superAdmin) {
         Located located = locate(runId, actorUserId, superAdmin);
         requireRepository(located);
+        var mappings=rollbacks==null?Map.<String,List<Map<String,Object>>>of():rollbacks.historyMappings(located.run());
         return repo.history(located.repoPath(), HISTORY_MAX_COUNT).stream()
-                .map(HistoryResponse::from)
+                .map(entry->{var response=HistoryResponse.from(entry);return new HistoryResponse(response.hash(),response.shortHash(),response.message(),
+                    response.type(),response.stage(),response.src(),response.reason(),response.label(),response.structured(),response.time(),response.current(),
+                    response.commitIdentity(),mappings.getOrDefault(entry.hash(),List.of()));})
                 .toList();
     }
 
@@ -109,8 +123,13 @@ public class AiMigrationHistoryService {
      * 仅运行归属人/超级管理员可用（调用方已做项目访问校验，此处再做 run 归属校验）。
      */
     public RollbackResponse rollback(UUID runId, RollbackRequest body, UUID actorUserId, boolean superAdmin) {
+        return rollback(runId,body,actorUserId,superAdmin,null);
+    }
+
+    public RollbackResponse rollback(UUID runId,RollbackRequest body,UUID actorUserId,boolean superAdmin,String key) {
         Located located = locate(runId, actorUserId, superAdmin);
         requireRepository(located);
+        if(rollbacks!=null)return rollbacks.rollback(located.run(),located.repoPath(),body,actorUserId,key);
         String target = body == null || body.target() == null ? "" : body.target().trim();
         String commitHash = body == null ? null : body.commitHash();
         Path repoPath = located.repoPath();
@@ -121,7 +140,7 @@ public class AiMigrationHistoryService {
             default -> throw bad("AI_MIGRATION_ROLLBACK_TARGET_INVALID");
         }
         // 回滚联动（loop change 2.3）：条目状态重算（回到基线的条目 → NOT_MIGRATED）
-        if (located.run().status() != null && "SUCCEEDED".equals(located.run().status())) {
+        if ("hard".equals(target) && "SUCCEEDED".equals(located.run().status())) {
             resetMigrationStatuses(located.run(), repoPath);
         }
         return new RollbackResponse(repo.headHash(repoPath).orElse(""), List.of());
@@ -218,15 +237,8 @@ public class AiMigrationHistoryService {
     }
 
     private String resolveRef(Path repoPath, String ref) {
-        String candidate = ref == null || ref.isBlank() ? "HEAD" : ref.trim();
         try {
-            String hash = repo.gitRead(repoPath, "rev-parse", "--verify", "-q", candidate).trim();
-            if (hash.isBlank()) {
-                throw bad("AI_MIGRATION_REF_NOT_FOUND");
-            }
-            // 引用必须在本仓库 HEAD 可达历史内（防读任意对象）
-            repo.gitRead(repoPath, "merge-base", "--is-ancestor", hash, "HEAD");
-            return hash;
+            return repo.resolveHistoryRef(repoPath,ref);
         } catch (RuntimeException ex) {
             // merge-base --is-ancestor 退出码表达结论：非零 = 不可达 → 拒绝
             throw bad("AI_MIGRATION_REF_NOT_FOUND");

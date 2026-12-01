@@ -97,6 +97,8 @@ public class ReportInputSelectionPolicy {
             return new Source(type,null,status,null,"ANALYSIS_"+status,
                     java.util.Collections.unmodifiableMap(new LinkedHashMap<>(run)),List.of(),List.of());
         }
+        if("AI_MIGRATION_RESULT".equals(type))return new Source(type,id,status,string(run.get("resultSchemaVersion")),"RESULT_PROVENANCE",
+                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(run)),List.of(),List.of());
         List<Map<String,Object>> findings=sources.findings(type,id);
         List<Map<String,Object>> candidates=new ArrayList<>();
         for(Map<String,Object> finding:findings) {

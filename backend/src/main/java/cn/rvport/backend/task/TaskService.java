@@ -28,6 +28,7 @@ public class TaskService {
     private final TaskCancelQueueClient taskCancelQueueClient;
     private final TaskLogSseBroker taskLogSseBroker;
     private final TaskMetadataResolver taskMetadataResolver;
+    private final cn.rvport.backend.source.baseline.SourceTaskGate sourceGate;
 
     public TaskService(
             TaskRepository taskRepository,
@@ -38,7 +39,8 @@ public class TaskService {
             TaskRuntimeHandleRepository runtimeHandleRepository,
             TaskCancelQueueClient taskCancelQueueClient,
             TaskLogSseBroker taskLogSseBroker,
-            TaskMetadataResolver taskMetadataResolver
+            TaskMetadataResolver taskMetadataResolver,
+            cn.rvport.backend.source.baseline.SourceTaskGate sourceGate
     ) {
         this.taskRepository = taskRepository;
         this.taskEventService = taskEventService;
@@ -49,11 +51,13 @@ public class TaskService {
         this.taskCancelQueueClient = taskCancelQueueClient;
         this.taskLogSseBroker = taskLogSseBroker;
         this.taskMetadataResolver = taskMetadataResolver;
+        this.sourceGate=sourceGate;
     }
 
     @Transactional
     public TaskResponse create(TaskCreateCommand command) {
         validateCreate(command);
+        command=sourceGate.freeze(command);
         command = taskMetadataResolver.resolve(command);
         TaskView task = taskRepository.create(command, toJson(command.inputSnapshot()));
         taskEventService.append(
@@ -70,7 +74,13 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public TaskResponse get(UUID taskId, UUID actorUserId, boolean superAdmin) {
-        return TaskResponse.from(projectAccessService.requireTaskAccess(taskId, actorUserId, superAdmin));
+        var task=projectAccessService.requireTaskAccess(taskId,actorUserId,superAdmin);
+        var response=TaskResponse.from(task);
+        if(!RvPortTaskTypes.REPORT_GENERATE.equals(task.type()))return response;
+        var diagnostics=taskRepository.reportDiagnostics(taskId).orElse(null);
+        if(diagnostics==null)return response;
+        try {return response.withDiagnostics(objectMapper.readValue(diagnostics.data(),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));}
+        catch(java.io.IOException invalid){throw new IllegalStateException("REPORT_DIAGNOSTICS_INVALID");}
     }
 
     @Transactional(readOnly = true)

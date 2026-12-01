@@ -27,9 +27,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class SpecializedAnalysisController {
 
     private final SpecializedAnalysisService service;
+    private final cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     public SpecializedAnalysisController(SpecializedAnalysisService service) {
-        this.service = service;
+        this(service,null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public SpecializedAnalysisController(SpecializedAnalysisService service,cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts) {
+        this.service = service;this.sourceFacts=sourceFacts;
     }
 
     @PostMapping("/api/projects/{projectId}/floating-point-analyses")
@@ -66,16 +71,16 @@ public class SpecializedAnalysisController {
     public ApiResponse<DomainLatestResponse<SpecializedAnalysisResponse>> latestFloating(
             @AuthenticationPrincipal RvPortUserPrincipal principal, @PathVariable UUID projectId,
             HttpServletRequest request) {
-        return ApiResponse.ok(service.latest(projectId, SpecializedAnalyzerType.FLOATING_POINT,
-                principal.id(), principal.superAdmin()), TraceIdFilter.currentTraceId(request));
+        var result=service.latest(projectId, SpecializedAnalyzerType.FLOATING_POINT,principal.id(), principal.superAdmin());
+        return ApiResponse.ok(sourceFacts==null?result:sourceFacts.latest(result,projectId,principal.id()), TraceIdFilter.currentTraceId(request));
     }
 
     @GetMapping("/api/projects/{projectId}/memory-order-analyses/latest")
     public ApiResponse<DomainLatestResponse<SpecializedAnalysisResponse>> latestMemory(
             @AuthenticationPrincipal RvPortUserPrincipal principal, @PathVariable UUID projectId,
             HttpServletRequest request) {
-        return ApiResponse.ok(service.latest(projectId, SpecializedAnalyzerType.MEMORY_ORDER,
-                principal.id(), principal.superAdmin()), TraceIdFilter.currentTraceId(request));
+        var result=service.latest(projectId, SpecializedAnalyzerType.MEMORY_ORDER,principal.id(), principal.superAdmin());
+        return ApiResponse.ok(sourceFacts==null?result:sourceFacts.latest(result,projectId,principal.id()), TraceIdFilter.currentTraceId(request));
     }
 
     @GetMapping("/api/projects/{projectId}/floating-point-analyses/{runId}")

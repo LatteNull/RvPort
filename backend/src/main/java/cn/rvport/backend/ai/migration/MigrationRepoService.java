@@ -58,15 +58,18 @@ public final class MigrationRepoService {
     static final String COMMIT_USER_EMAIL = "rvport-worker@rvport.local";
 
     private final GitCli git;
+    private final cn.rvport.backend.source.baseline.ManagedSourceGit snapshots;
 
     MigrationRepoService(GitCli git) {
         this.git = git;
+        this.snapshots = null;
     }
 
     /** Spring 构造：生产 git CLI（进程直调，no-pager、超时、退出码异常语义）。 */
     @org.springframework.beans.factory.annotation.Autowired
     public MigrationRepoService() {
-        this(new ProcessGitCli());
+        this.git = new ProcessGitCli();
+        this.snapshots = new cn.rvport.backend.source.baseline.ManagedSourceGit(new cn.rvport.backend.source.baseline.ManagedGitProcess());
     }
 
     /** 历史条目：reflog 提交点的解析结果。 */
@@ -129,8 +132,9 @@ public final class MigrationRepoService {
         if (validation != null) {
             throw new IOException("MIGRATION_REPO_COMMIT_REJECTED: " + validation);
         }
-        git.run(repo, GIT_TIMEOUT, "add", "-A");
         String message = "Save type:%s stage:%s src:%s reason:%s".formatted(type, stage, src, reason);
+        if(snapshots!=null)return snapshots.snapshotRun(repo,headHash(repo).orElse(null),message,force);
+        git.run(repo, GIT_TIMEOUT, "add", "-A");
         if (force) {
             git.run(repo, GIT_TIMEOUT, "commit", "-q", "--allow-empty", "-m", message);
         } else {
@@ -155,7 +159,9 @@ public final class MigrationRepoService {
         if (!SRC_WHITELIST.contains(src)) {
             return "src '%s' not in whitelist".formatted(src);
         }
-        if (!"rvport-boundary".equals(src) || !"migration-rollback".equals(reason)) {
+        if ("migration-rollback".equals(reason)) {
+            if(!"marker".equals(type) || !"marker".equals(stage) || !"rvport-boundary".equals(src))return "reason 'migration-rollback' requires the dedicated boundary marker";
+        } else {
             if (!REASON_WHITELIST.contains(reason)) {
                 return "reason '%s' not in whitelist".formatted(reason);
             }
@@ -211,7 +217,62 @@ public final class MigrationRepoService {
 
     /** 回滚 marker（专用 reason，绕过常规 reason 白名单）。 */
     String commitRollback(Path repo) throws IOException, InterruptedException {
-        return commit(repo, "marker", "marker", "rvport-boundary", "migration-rollback", true);
+        // soft reset 保留的暂存区不能被 marker 的 git add/commit 再次提交回去。
+        String parent=headHash(repo).orElseThrow(()->new IOException("MIGRATION_REPO_COMMIT_NO_HEAD"));
+        String tree=git.read(repo,"rev-parse",parent+"^{tree}").trim();
+        String message="Save type:marker stage:marker src:rvport-boundary reason:migration-rollback";
+        String marker=git.read(repo,"commit-tree",tree,"-p",parent,"-m",message).trim();
+        if(!marker.matches("[0-9a-f]{40}|[0-9a-f]{64}"))throw new IOException("MIGRATION_REPO_COMMIT_NO_HEAD");
+        git.run(repo,GIT_TIMEOUT,"update-ref","-m",message,"HEAD",marker,parent);
+        if(snapshots!=null)snapshots.protect(repo.resolve(".git"),marker);
+        return marker;
+    }
+
+    String prepareRollbackMarker(Path workspace,String parent,UUID operation) {
+        cn.rvport.backend.source.baseline.SourceWorkspace.requireCommit(parent);
+        String protectedRef="refs/rvport/rollback/"+operation;
+        try {return git.read(workspace,"rev-parse","--verify",protectedRef).trim();}
+        catch(RuntimeException absent) {
+            String tree=git.read(workspace,"rev-parse",parent+"^{tree}").trim();
+            String marker=git.read(workspace,"commit-tree",tree,"-p",parent,"-m",
+                    "Save type:marker stage:marker src:rvport-boundary reason:migration-rollback").trim();
+            cn.rvport.backend.source.baseline.SourceWorkspace.requireCommit(marker);
+            git.read(workspace,"update-ref",protectedRef,marker,"0".repeat(marker.length()));
+            if(snapshots!=null)snapshots.protect(workspace.resolve(".git"),marker);
+            return marker;
+        }
+    }
+
+    /** CAS 运行视图；soft 保留 index/worktree，其余路径只恢复三棵受管理业务树。 */
+    void applyRollbackView(Path workspace,String prior,String marker,boolean soft) throws IOException {
+        String head=headHash(workspace).orElseThrow(()->new IOException("MIGRATION_REPO_COMMIT_NO_HEAD"));
+        if(!head.equals(prior) && !head.equals(marker))throw new IOException("AI_MIGRATION_RUN_VIEW_CHANGED");
+        if(!soft) {
+            if(snapshots==null)throw new IOException("AI_MIGRATION_MANAGED_GIT_REQUIRED");
+            Path staging=Files.createTempDirectory(workspace.getParent(),"rollback-view-");
+            try {
+                snapshots.materialize(workspace.resolve(".git"),marker,staging.resolve("tree"));
+                for(String part:List.of("baseline","input","source")) {
+                    Path dest=workspace.resolve(part);deleteRecursively(dest);
+                    Path source=staging.resolve("tree").resolve(part);
+                    if(Files.isDirectory(source))Files.move(source,dest);else Files.createDirectory(dest);
+                }
+                git.read(workspace,"read-tree",marker);
+            } finally {deleteRecursively(staging);}
+        }
+        if(!head.equals(marker))git.read(workspace,"update-ref","-m","migration-rollback","HEAD",marker,prior);
+    }
+
+    String resolveHistoryRef(Path workspace,String ref) {
+        String candidate=ref==null || ref.isBlank()?"HEAD":ref.trim();
+        if(!candidate.equals("HEAD") && !candidate.matches("[0-9a-f]{40}|[0-9a-f]{64}"))throw new IllegalArgumentException("AI_MIGRATION_REF_NOT_FOUND");
+        String hash=git.read(workspace,"rev-parse","--verify",candidate+"^{commit}").trim();
+        try {git.read(workspace,"merge-base","--is-ancestor",hash,"HEAD");}
+        catch(RuntimeException unreachable) {
+            String preserved=git.read(workspace,"rev-parse","--verify","refs/rvport/objects/"+hash).trim();
+            if(!hash.equals(preserved))throw new IllegalArgumentException("AI_MIGRATION_REF_NOT_FOUND");
+        }
+        return hash;
     }
 
     Optional<String> headHash(Path repo) {
@@ -277,6 +338,14 @@ public final class MigrationRepoService {
             best.merge(hash, new Candidate(hash, message, time, structured), (a, b) ->
                     a.structured() && !b.structured() || a.structured() == b.structured()
                             ? a : b);
+        }
+        if(snapshots!=null) {
+            // reflog 过期/reset 后仍按受保护引用展示已审计提交；不依赖 GC 的偶然保留。
+            String preserved=git.read(repo,"log","--glob=refs/rvport/objects/*","--date=iso","--format=%H%x09%s%x09%ad","--max-count="+maxCount);
+            for(String line:preserved.split("\n")) {
+                String[] parts=line.split("\t",3);if(parts.length!=3)continue;
+                best.putIfAbsent(parts[0],new Candidate(parts[0],parts[1],parts[2],parseLabel(parts[1]).structured()));
+            }
         }
         List<HistoryEntry> entries = new java.util.ArrayList<>();
         int rank = 0;
@@ -385,37 +454,54 @@ public final class MigrationRepoService {
         private String execute(Path workingDir, Duration timeout, String... args)
                 throws IOException, InterruptedException {
             String gitBin = System.getProperty("rvport.test.git.bin", "git");
-            List<String> command = new ArrayList<>(List.of(gitBin));
+            List<String> command = new ArrayList<>(List.of(gitBin,"--no-replace-objects",
+                    "-c","core.hooksPath=/dev/null","-c","core.attributesFile=/dev/null",
+                    "-c","core.fsmonitor=false","-c","core.pager=cat","-c","credential.helper=",
+                    "-c","protocol.allow=never","-c","init.templateDir=","-c","gc.auto=0"));
             if (!List.of(args).contains("--no-pager")) {
                 command.add("--no-pager");
             }
             command.addAll(List.of(args));
             ProcessBuilder builder = new ProcessBuilder(command);
+            builder.environment().keySet().removeIf(key->key.startsWith("GIT_") || key.equals("SSH_ASKPASS"));
+            builder.environment().put("GIT_CONFIG_NOSYSTEM","1");
+            builder.environment().put("GIT_CONFIG_GLOBAL","/dev/null");
+            builder.environment().put("GIT_TERMINAL_PROMPT","0");
             builder.directory(workingDir.toFile());
             builder.redirectErrorStream(true);
             Process process = builder.start();
             java.io.ByteArrayOutputStream buffered = new java.io.ByteArrayOutputStream();
             Thread drain = new Thread(() -> {
                 try (java.io.InputStream in = process.getInputStream()) {
-                    buffered.write(in.readAllBytes());
+                    byte[] chunk=new byte[8192];int count;
+                    while((count=in.read(chunk))!=-1) {
+                        if((long)buffered.size()+count>64L*1024*1024) {
+                            process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();break;
+                        }
+                        buffered.write(chunk,0,count);
+                    }
                 } catch (IOException ignored) {
                     // 进程被强制结束时流关闭，属正常路径
                 }
             }, "migration-repo-git-drain");
             drain.setDaemon(true);
             drain.start();
+            try {
             if (!process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
                 drain.join(1000);
-                throw new IllegalStateException("GIT_TIMEOUT: " + command);
+                throw new IllegalStateException("GIT_TIMEOUT");
             }
             drain.join(1000);
             String output = buffered.toString(StandardCharsets.UTF_8);
             if (process.exitValue() != 0) {
-                String clipped = output.length() > 2000 ? output.substring(0, 2000) : output;
-                throw new IllegalStateException("GIT_FAILED(" + process.exitValue() + "): " + clipped);
+                throw new IllegalStateException("GIT_FAILED(" + process.exitValue() + ")");
             }
             return output;
+            } finally {
+                if(process.isAlive()) {process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();}
+            }
         }
     }
 

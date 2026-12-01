@@ -38,49 +38,42 @@ TBD - created by archiving change add-project-source-environment. Update Purpose
 - **AND** 概览 MUST NOT 只依赖 `projects.stage` 表达项目真实状态
 
 ### Requirement: 源码版本 API 必须支持修复后源码重新入库
-后端 SHALL 提供源码版本列表、压缩包上传、Git 同步任务创建和当前源码版本切换 API，并 SHALL 通过新增 `source_revisions` 表记录表达每次源码入库。
+后端 SHALL 提供源码版本列表、压缩包上传、Git 同步任务创建和显式最新基线确认 API，通过新增不可变 `source_revisions` 表记录表达不同提交的源码入库；首次导入建立基线，后续入库只更新候选 head，相同内容不创建空提交。
 
 #### Scenario: 查询源码版本列表
-- **WHEN** 已登录用户调用 `GET /api/projects/{projectId}/sources`
-- **THEN** 后端 SHALL 返回该项目的源码版本分页列表
-- **AND** 响应 SHALL 标记哪个源码版本是当前启用版本
-- **AND** 响应 MUST NOT 返回 `archive_path` 或 `working_copy_path`
+- **WHEN** 已登录且有项目权限的用户调用 `GET /api/projects/{projectId}/sources`
+- **THEN** 后端 SHALL 返回该项目的源码版本分页列表，并标记当前启用的分析基线及候选提交身份
+- **AND** 响应 MUST NOT 返回 `archive_path`、`working_copy_path` 或私有仓库路径
 
 #### Scenario: 上传源码压缩包
-- **WHEN** 已登录用户调用 `POST /api/projects/{projectId}/sources/archive` 并上传源码压缩包
-- **THEN** 后端 SHALL 将文件保存到 `RVPORT_UPLOAD_DIR` 管理的本地目录
-- **AND** 后端 SHALL 创建新的 `source_revisions` 记录，`revision_type` 为 `ARCHIVE`
-- **AND** 后端 SHALL 创建对应 `source_imports` 记录
-- **AND** 如果请求要求启用该版本，后端 SHALL 将同项目其他源码版本置为非启用，并将新版本置为启用
+- **WHEN** 已授权用户调用 `POST /api/projects/{projectId}/sources/archive` 并上传合法源码压缩包
+- **THEN** 后端 SHALL 将文件保存到 `RVPORT_UPLOAD_DIR` 管理的本地目录，创建对应 `source_imports` 记录，通过受管理 Git 初始化或候选提交发布生成 ARCHIVE revision
+- **AND** 首次成功导入 SHALL 同时建立 initial、baseline 和 head；已有工作区的导入 SHALL 只更新 head
+- **AND** 已有工作区请求 `activate=true` SHALL 返回 `SOURCE_BASELINE_CONFIRMATION_REQUIRED`，不创建导入副作用
 - **AND** 响应 MUST NOT 返回服务器本地文件路径
 
 #### Scenario: 修复后再次上传源码
-- **WHEN** 同一项目已有当前源码版本并再次上传修复后的源码压缩包
-- **THEN** 后端 SHALL 创建新的 `source_revisions` 记录
-- **AND** 后端 MUST NOT 覆盖旧源码版本记录
+- **WHEN** 同一项目已有基线并再次上传修复后的源码压缩包
+- **THEN** 后端 SHALL 对不同文件树创建新提交与新 revision，登记新增、修改和删除，保持旧基线不变
+- **AND** 后端 MUST NOT 覆盖旧源码版本记录；无变化 SHALL 返回 NO_CHANGES
 
 #### Scenario: 创建 Git 同步任务
-- **WHEN** 已登录用户调用 `POST /api/projects/{projectId}/sources/git-sync`
-- **THEN** 后端 SHALL 校验 Git URL 不包含用户名、密码或 token
-- **AND** 后端 SHALL 创建 `source_imports` 记录
-- **AND** 后端 SHALL 创建任务类型为 `SOURCE_GIT_SYNC` 的 `tasks` 记录并投递队列
-- **AND** 队列载荷 SHALL 只包含任务 ID 等路由信息
-- **AND** 任务输入快照 SHALL 包含 `sourceImportId`、脱敏 Git URL、可选 branch、可选 commit、可选 credentialId 和 activate 标记
-- **AND** 任务输入快照 MUST NOT 包含明文凭据
-- **AND** 任务输入快照 MUST NOT 包含带用户名、密码或 token 的 Git URL
+- **WHEN** 已授权用户调用 `POST /api/projects/{projectId}/sources/git-sync`
+- **THEN** 后端 SHALL 校验 Git URL 不包含用户名、密码或 token，校验来源锁定及工作区并发资格
+- **AND** 合法请求 SHALL 创建 `source_imports`、类型为 `SOURCE_GIT_SYNC` 的任务并投递队列，队列只包含任务 ID 等路由信息
+- **AND** 任务输入快照 SHALL 固定 sourceImportId、脱敏 Git URL、可选 branch/commit/credentialId、首次初始化或候选导入语义及 expected head/version
+- **AND** 已有工作区的 `activate=true` SHALL 在建任务前拒绝；输入 MUST NOT 包含明文凭据或带凭据的 URL
 
 #### Scenario: Git 同步成功后产生源码版本
-- **WHEN** `SOURCE_GIT_SYNC` 任务成功完成
-- **THEN** 后端 SHALL 创建新的 `source_revisions` 记录，`revision_type` 为 `GIT`
-- **AND** 后端 SHALL 将对应 `source_imports` 更新为 `SUCCEEDED`
-- **AND** 后端 SHALL 记录实际 checkout commit
-- **AND** 后端 SHALL 保存后端本机工作副本路径作为内部字段
-- **AND** API 响应 MUST NOT 返回服务器本机工作副本路径
+- **WHEN** `SOURCE_GIT_SYNC` 成功获取可接受的提交
+- **THEN** 后端 SHALL 记录实际 checkout commit、对应 GIT revision 和内部工作副本引用，将 import 更新为 SUCCEEDED
+- **AND** 首次导入 SHALL 建立基线，后续快进同步 SHALL 发布候选而不激活；相同提交复用 revision，非快进不得覆盖本地修复
+- **AND** API MUST NOT 返回服务器本机工作副本路径
 
 #### Scenario: 切换当前源码版本
-- **WHEN** 已登录用户调用 `POST /api/projects/{projectId}/sources/{sourceRevisionId}/activate`
-- **THEN** 后端 SHALL 验证源码版本属于该项目
-- **AND** 后端 SHALL 在同一事务中取消同项目其他源码版本的启用状态，并启用目标源码版本
+- **WHEN** 已授权用户调用旧 `POST /api/projects/{projectId}/sources/{sourceRevisionId}/activate`
+- **THEN** 后端 SHALL 验证项目及版本归属后返回明确的 `SOURCE_BASELINE_CONFIRMATION_REQUIRED` 和新确认接口指引
+- **AND** MUST NOT 激活任意历史 revision 或绕过最新 head、工作区版本、幂等和后续模式校验
 
 ### Requirement: 环境 API 必须管理 SSH 执行环境
 后端 SHALL 提供 SSH 环境列表、创建、详情、更新、禁用和快照列表 API，并 SHALL 使用 `environments` 表作为环境配置事实来源。
@@ -480,22 +473,20 @@ SSH runtime 相关实现 SHALL 配套单元测试或轻量集成测试，并 SHA
 
 #### Scenario: Git 同步任务成功获取源码
 - **WHEN** worker 认领 `SOURCE_GIT_SYNC` 任务
-- **THEN** worker SHALL 从任务输入快照读取 `projectId`、`sourceImportId`、`gitUrl`、可选 `gitBranch`、可选 `gitCommit`、可选 `credentialId` 和 `activate`
+- **THEN** worker SHALL 从任务输入快照读取 `projectId`、`sourceImportId`、`gitUrl`、可选 `gitBranch`、可选 `gitCommit`、可选 `credentialId` 及首次初始化或候选导入身份，校验预期 head/workspaceVersion
 - **AND** worker SHALL 在后端本机执行 Git 获取源码
 - **AND** worker SHALL 将源码工作副本写入受配置控制的本地目录
 - **AND** worker SHALL 获取实际 checkout commit
-- **AND** worker SHALL 创建新的 `source_revisions` 记录，`revision_type` 为 `GIT`
+- **AND** worker SHALL 为首次或不同有效提交登记 `revision_type=GIT` 的不可变源码版本，相同提交复用既有版本，不生成空候选
 - **AND** `source_revisions.working_copy_path` SHALL 保存后端本机工作副本路径
 - **AND** `source_revisions.git_url`、`git_branch`、`git_commit` SHALL 保存脱敏后的 Git URL、目标分支和实际 commit
 - **AND** worker SHALL 将对应 `source_imports` 更新为 `SUCCEEDED` 并绑定新 `source_revision_id`
 - **AND** worker SHALL 将任务标记为 `SUCCEEDED`
 
-#### Scenario: Git 同步按请求启用新源码版本
-- **WHEN** `SOURCE_GIT_SYNC` 任务成功
-- **AND** 任务输入快照中的 `activate` 为 `true`
-- **THEN** 后端 SHALL 在同一事务中清除同项目其他源码版本的启用状态
-- **AND** 后端 SHALL 将新创建的 Git 源码版本设为当前启用版本
-- **AND** 后端 SHALL 将项目阶段更新为 `SOURCE_IMPORTED`
+#### Scenario: Git 同步区分首次基线与后续候选
+- **WHEN** `SOURCE_GIT_SYNC` 成功发布符合预期身份的提交
+- **THEN** 首次成功导入 SHALL 建立 initial=baseline=head 并启用该基线；后续快进同步只推进候选 head，保持分析基线不变
+- **AND** 已有工作区的 `activate=true` MUST NOT 绕过显式最新基线确认，过期任务不得激活源码
 
 #### Scenario: Git 同步失败
 - **WHEN** Git clone、fetch、checkout、凭据解密或文件系统写入失败
@@ -966,22 +957,22 @@ RISC-V 目标环境仓库候选采集 SHALL 在查询可用包或 provides 能�
 
 #### Scenario: 修复后再次上传同来源源码
 - **WHEN** 项目源码来源已锁定为 `ARCHIVE`
-- **AND** 用户再次上传修复后的有效源码包
-- **THEN** 后端 SHALL 创建新的 `ARCHIVE` 源码版本
+- **AND** 用户再次上传修复后的有效源码包且源码树发生变化
+- **THEN** 后端 SHALL 创建新的 `ARCHIVE` 候选源码版本并保持基线不变；相同树返回 NO_CHANGES
 - **AND** 后端 MUST NOT 覆盖旧源码版本记录或旧源码工作目录
 
 #### Scenario: 修复后再次 Git 同步同来源源码
 - **WHEN** 项目源码来源已锁定为 `GIT`
 - **AND** 用户再次创建 Git 同步任务
 - **THEN** 后端 SHALL 允许创建新的 Git 同步任务
-- **AND** worker 成功后 SHALL 创建新的 `GIT` 源码版本
+- **AND** worker 成功后 SHALL 为不同的可接受快进提交创建新的 `GIT` 候选源码版本，保持基线不变；相同提交复用版本，非快进拒绝
 - **AND** 后端 MUST NOT 覆盖旧源码版本记录或旧源码工作目录
 
 ### Requirement: 源码版本必须可作为 KB 扫描输入
-项目源码管理 SHALL 为 KB 扫描提供后端本机可读的源码工作副本，并 SHALL 防止跨项目扫描源码。
+项目源码管理 SHALL 为 KB 扫描提供从固定受管理基线物化的后端本机可读源码，并 SHALL 防止跨项目扫描源码；创建及执行统一遵守 source-analysis-input-policy 的基线门禁，不能以可读历史版本绕过。
 
 #### Scenario: 当前启用源码版本用于 KB 扫描
-- **WHEN** 项目存在当前启用源码版本且用户创建 KB 扫描未指定 `sourceRevisionId`
+- **WHEN** 项目工作区 READY，存在当前确认的基线版本且用户创建 KB 扫描未指定 `sourceRevisionId`
 - **THEN** 后端 SHALL 使用当前启用源码版本作为扫描输入
 - **AND** 后端 SHALL 校验该源码版本的工作副本可用
 - **AND** API 响应和任务输入快照 MUST NOT 暴露 `working_copy_path`
@@ -989,6 +980,7 @@ RISC-V 目标环境仓库候选采集 SHALL 在查询可用包或 provides 能�
 #### Scenario: 指定源码版本用于 KB 扫描
 - **WHEN** 用户创建 KB 扫描并指定 `sourceRevisionId`
 - **THEN** 后端 SHALL 校验源码版本属于 URL 中的 `projectId`
+- **AND** 后端 SHALL 校验工作区 READY 且该版本匹配当前确认基线，历史 revision 不得绕过候选待确认或编辑门禁
 - **AND** 后端 SHALL 校验该源码版本不是失败导入产生的无效版本
 - **AND** 后端 SHALL 校验工作副本可供后端本机 scanner 读取
 

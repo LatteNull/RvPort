@@ -25,7 +25,9 @@ class ReportReviewDatabaseTests {
                 var reviews=new ReviewWorkspaceRepository(db,mapper);
                 var reports=new ReportRepository(db,mapper);
                 var sources=mock(ReportInputSelectionPolicy.class);
-                var publisher=new ReportReviewPublication(reviews,reports,new ReportOrganizationRepository(db,mapper),db,sources);
+                var sourceGuard=mock(cn.rvport.backend.source.baseline.SourceReportPublicationGuard.class);
+                when(sourceGuard.current(any(),any())).thenReturn(true);
+                var publisher=new ReportReviewPublication(reviews,reports,new ReportOrganizationRepository(db,mapper),db,sources,sourceGuard);
                 UUID actor=db.fetchOne("select id from users where username='admin'").get(0,UUID.class);
                 UUID project=UUID.randomUUID(), source=UUID.randomUUID(), task=UUID.randomUUID(), report=UUID.randomUUID();
                 db.execute("insert into projects(id,name,stage,status,created_by) values (?,'review fixture','PROJECT_CREATED','ACTIVE',?)",project,actor);

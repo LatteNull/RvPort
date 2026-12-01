@@ -41,7 +41,7 @@ final class AiMigrationReportItems {
             }
             Map<String, Object> original = map(item.get("originalSnapshot"));
             Map<String, Object> evidence = map(original.get("evidence"));
-            if (evidence.get("scannerFindingId") == null) {
+            if (!(evidence.get("scannerFindingId") instanceof String scannerId) || scannerId.isBlank()) {
                 // SCANNER 条目必带 scannerFindingId（快照工厂契约）；防御性跳过
                 skipped.add(text(item.get("title")));
                 continue;
@@ -53,7 +53,7 @@ final class AiMigrationReportItems {
 
     private static FindingView toFinding(Map<String, Object> item, Map<String, Object> original,
             Map<String, Object> evidence) {
-        UUID id = uuid(item.get("sourceRefId"));
+        UUID id = uuid(item.get("id"));
         return new FindingView(
                 id,
                 uuid(item.get("projectId")),
@@ -64,9 +64,9 @@ final class AiMigrationReportItems {
                 text(original.get("severity")),
                 text(original.get("title")),
                 text(original.get("description")),
-                text(original.get("filePath")),
-                integer(original.get("lineStart")),
-                integer(original.get("lineEnd")),
+                text(item.get("relativePath")),
+                integer(item.get("startLine")),
+                integer(item.get("endLine")),
                 text(evidence.get("symbol")) != null ? text(evidence.get("symbol")) : text(original.get("symbol")),
                 evidence,
                 text(original.get("suggestion")),

@@ -45,10 +45,12 @@ class MigrationStatusWritebackTests {
             mock(cn.rvport.backend.archive.ArchiveCandidateRegistrar.class);
     private final com.fasterxml.jackson.databind.ObjectMapper mapper =
             new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+    private final cn.rvport.backend.report.review.ReportSourceMaterializer fixedSources =
+            mock(cn.rvport.backend.report.review.ReportSourceMaterializer.class);
 
     private final AiMigrationRuntimeService service = new AiMigrationRuntimeService(repository,
             kbScanRepository, sourceRepository, reportSource, statusWriter, agentRuntime,
-            storedArtifactService, archiveCandidateRegistrar, mapper);
+            storedArtifactService, archiveCandidateRegistrar, mapper, fixedSources);
 
     private final UUID project = UUID.randomUUID();
     private final UUID runId = UUID.randomUUID();
@@ -74,6 +76,10 @@ class MigrationStatusWritebackTests {
                 cn.rvport.backend.source.SourceRevisionType.ARCHIVE, "v1", null, null, null, null, null,
                 sourceRoot.toString(), null, true, null, java.time.OffsetDateTime.now());
         when(sourceRepository.findById(revision)).thenReturn(java.util.Optional.of(revisionView));
+        when(fixedSources.prepare(any())).thenAnswer(call->{
+            Path root=Files.createTempDirectory(sourceRoot,"fixed-");
+            return new cn.rvport.backend.report.review.ReportSourceMaterializer.Materialized(root,root.resolve("source"),"git:fixed");
+        });
         when(context.publish(any())).thenAnswer(inv -> ((java.util.function.Supplier<?>) inv.getArgument(0)).get());
         when(context.log(any(), any())).thenReturn(null);
         when(storedArtifactService.storeFile(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -136,6 +142,10 @@ class MigrationStatusWritebackTests {
                     m.put("origin", "SCANNER");
                     m.put("sourceType", "KB_FINDING");
                     m.put("sourceRefId", UUID.randomUUID().toString());
+                    m.put("id", UUID.randomUUID().toString());
+                    m.put("relativePath", snapshot.get("filePath"));
+                    m.put("startLine", snapshot.get("lineStart"));
+                    m.put("endLine", snapshot.get("lineEnd"));
                     m.put("projectId", project.toString());
                     m.put("originalSnapshot", snapshot);
                     return m;

@@ -23,9 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class DependencyAnalysisController {
 
     private final DependencyAnalysisService service;
+    private final cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     public DependencyAnalysisController(DependencyAnalysisService service) {
-        this.service = service;
+        this(service,null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public DependencyAnalysisController(DependencyAnalysisService service,cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts) {
+        this.service = service;this.sourceFacts=sourceFacts;
     }
 
     @PostMapping("/api/projects/{projectId}/dependency-analyses")
@@ -56,7 +61,8 @@ public class DependencyAnalysisController {
             @PathVariable UUID projectId,
             HttpServletRequest request
     ) {
-        return ApiResponse.ok(service.latest(projectId, principal.id(), principal.superAdmin()),
+        var result=service.latest(projectId, principal.id(), principal.superAdmin());
+        return ApiResponse.ok(sourceFacts==null?result:sourceFacts.latest(result,projectId,principal.id()),
                 TraceIdFilter.currentTraceId(request));
     }
 

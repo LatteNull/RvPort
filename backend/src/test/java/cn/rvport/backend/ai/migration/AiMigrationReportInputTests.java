@@ -48,7 +48,10 @@ class AiMigrationReportInputTests {
         org.mockito.Mockito.when(policy.current(project)).thenReturn(
                 new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Selection(
                         project, revisionId, "ctx-hash-1", List.of()));
-        org.mockito.Mockito.when(reviews.items(reportId)).thenReturn(List.of(
+        org.mockito.Mockito.when(reviews.draft(reportId)).thenReturn(Optional.of(new ReviewWorkspaceRepository.Draft(
+                reportId, project, revisionId, "ctx-hash-1", "CURRENT", 1, 1, true, null, null)));
+        org.mockito.Mockito.when(reviews.migrationItemCount(reportId)).thenReturn(3L);
+        org.mockito.Mockito.when(reviews.migrationItems(reportId)).thenReturn(List.of(
                 item("SCANNER", "KB_FINDING", "finding:a", "src/a.c", 3, "high"),
                 item("SCANNER", "KB_FINDING", "finding:b", "src/b.h", 7, "low"),
                 // TO_FIX 状态的条目：全量投影必须包含（spec：不以复核状态过滤）
@@ -122,6 +125,24 @@ class AiMigrationReportInputTests {
 
     // ---- 夹具 ----
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"project","source","state","missing"})
+    void persistedReportIdentityMustMatchCurrentSelection(String mismatch) {
+        org.mockito.Mockito.when(reviews.draft(reportId)).thenReturn(mismatch.equals("missing")?Optional.empty():Optional.of(new ReviewWorkspaceRepository.Draft(
+                reportId,mismatch.equals("project")?UUID.randomUUID():project,mismatch.equals("source")?UUID.randomUUID():revisionId,
+                "ctx-hash-1",mismatch.equals("state")?"STALE":"CURRENT",1,1,true,null,null)));
+        assertThatThrownBy(()->source.currentItems(project)).extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+        org.mockito.Mockito.verify(reviews,org.mockito.Mockito.never()).migrationItems(org.mockito.ArgumentMatchers.any());
+    }
+    @Test void executionRechecksReportIdAndOptionalContextWithoutLargeDisplayProjection() {
+        assertThatThrownBy(()->source.requireUnchanged(project,UUID.randomUUID(),"ctx-hash-1")).extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+        assertThatThrownBy(()->source.requireUnchanged(project,reportId,"other")).extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+        assertThat(source.requireUnchanged(project,reportId,null).items()).hasSize(4);
+        source.lock(project);org.mockito.Mockito.verify(reviews).lockProject(project);
+        org.mockito.Mockito.when(reviews.currentReport(project)).thenReturn(Optional.empty());
+        assertThatThrownBy(()->source.requireUnchanged(project,reportId,null)).extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+    }
+
     private Map<String, Object> item(String origin, String sourceType, String scannerFindingId,
             String filePath, int line, String severity) {
         Map<String, Object> item = baseItem(origin, sourceType);
@@ -137,6 +158,9 @@ class AiMigrationReportInputTests {
         original.put("lineEnd", line);
         original.put("severity", severity);
         original.put("scanRunId", scanRunId.toString());
+        item.put("relativePath", filePath);
+        item.put("startLine", line);
+        item.put("endLine", line);
         return item;
     }
 
@@ -170,6 +194,7 @@ class AiMigrationReportInputTests {
         item.put("origin", origin);
         item.put("sourceType", sourceType);
         item.put("sourceRefId", refId.toString());
+        item.put("id", UUID.randomUUID().toString());
         item.put("projectId", project.toString());
         item.put("originalSnapshot", original);
         return item;
@@ -190,6 +215,9 @@ class AiMigrationReportInputTests {
         candidate.put("origin", "SCANNER"); candidate.put("title", "夹具");
         candidate.put("sourceRefId", ref.toString()); candidate.put("projectId", UUID.randomUUID().toString());
         candidate.put("originalSnapshot", original);
+        candidate.put("id", ref.toString());
+        candidate.put("startLine", "12");
+        candidate.put("endLine", "14");
         var adapted = AiMigrationReportItems.adapt(List.of(candidate));
         assertThat(adapted.findings()).hasSize(1);
         assertThat(adapted.findings().getFirst().lineStart()).isNull();
@@ -203,5 +231,34 @@ class AiMigrationReportInputTests {
                 java.util.Map.of("origin", "SCANNER", "title", "坏快照", "originalSnapshot", "not-a-map")));
         assertThat(adapted.findings()).isEmpty();
         assertThat(adapted.skippedManual()).containsExactly("无来源", "坏快照");
+    }
+
+    @Test void eligibilityDoesNotLoadEvidenceAndRejectsPersistedStaleReport() {
+        assertThat(source.eligible(project)).isPresent();
+        org.mockito.Mockito.verify(reviews, org.mockito.Mockito.never()).migrationItems(reportId);
+        org.mockito.Mockito.verify(reviews, org.mockito.Mockito.never()).items(reportId);
+        org.mockito.Mockito.when(reviews.draft(reportId)).thenReturn(Optional.of(new ReviewWorkspaceRepository.Draft(
+                reportId, project, revisionId, "old", "CURRENT", 1, 1, true, null, null)));
+        assertThatThrownBy(() -> source.eligible(project)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+    }
+
+    @Test void mappingUsesReportItemIdentityAndLocationInsteadOfOriginalFinding() {
+        var row = item("SCANNER", "KB_FINDING", "stable", "src/a.c", 3, "high");
+        row.put("relativePath", "src/fixed.c"); row.put("startLine", 10); row.put("endLine", 12);
+        row.put("reviewState", "EXCLUDED");
+        var finding = AiMigrationReportItems.adapt(List.of(row)).findings().getFirst();
+        assertThat(finding.id()).isEqualTo(UUID.fromString(row.get("id").toString()));
+        assertThat(finding.id()).isNotEqualTo(UUID.fromString(row.get("sourceRefId").toString()));
+        assertThat(finding.filePath()).isEqualTo("src/fixed.c");
+        assertThat(finding.lineStart()).isEqualTo(10); assertThat(finding.lineEnd()).isEqualTo(12);
+    }
+
+    @Test void invalidScannerIdentitiesAreSkippedConsistentlyWithCountQuery() {
+        for (Object identity : List.of("", "  ", 42)) {
+            var row = Map.<String,Object>of("origin", "SCANNER", "title", "invalid",
+                    "originalSnapshot", Map.of("evidence", Map.of("scannerFindingId", identity)));
+            assertThat(AiMigrationReportItems.adapt(List.of(row)).findings()).isEmpty();
+        }
     }
 }

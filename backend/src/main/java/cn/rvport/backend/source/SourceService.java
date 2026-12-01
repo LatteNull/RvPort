@@ -51,6 +51,7 @@ public class SourceService {
     private final SourceArchiveExtractor archiveExtractor;
     private final OptimizationCycleService optimizationCycleService;
     private final TaskEventService taskEventService;
+    private final cn.rvport.backend.source.baseline.SourceImportService imports;
 
     public SourceService(
             SourceRepository sourceRepository,
@@ -63,7 +64,8 @@ public class SourceService {
             ProjectAccessService projectAccessService,
             SourceArchiveExtractor archiveExtractor,
             OptimizationCycleService optimizationCycleService,
-            TaskEventService taskEventService
+            TaskEventService taskEventService,
+            cn.rvport.backend.source.baseline.SourceImportService imports
     ) {
         this.sourceRepository = sourceRepository;
         this.projectRepository = projectRepository;
@@ -76,6 +78,7 @@ public class SourceService {
         this.archiveExtractor = archiveExtractor;
         this.optimizationCycleService = optimizationCycleService;
         this.taskEventService = taskEventService;
+        this.imports=imports;
     }
 
     @Transactional(readOnly = true)
@@ -91,7 +94,6 @@ public class SourceService {
         return PageResponse.of(items, page, pageSize, total);
     }
 
-    @Transactional
     public SourceArchiveResponse uploadArchive(
             UUID projectId,
             MultipartFile file,
@@ -104,6 +106,7 @@ public class SourceService {
     ) {
         ProjectView project = projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
         requireSourceInputType(project, ProjectSourceInputType.ARCHIVE);
+        var expected=imports.preflight(projectId,activate);
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "SOURCE_ARCHIVE_INVALID", "源码包不能为空");
         }
@@ -123,54 +126,35 @@ public class SourceService {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "SOURCE_ARCHIVE_SAVE_FAILED", "源码包保存失败");
         }
 
-        if (activate) {
-            sourceRepository.clearActive(projectId);
-        }
-        SourceRevisionView revision = sourceRepository.createArchive(
-                sourceRevisionId,
-                projectId,
-                versionLabel,
-                displayName,
-                target.toString(),
-                extraction.workingCopyPath().toString(),
-                versionNote,
-                activate,
-                actorUserId
-        );
-        SourceImportView sourceImport = sourceRepository.createImport(
-                projectId,
-                revision.id(),
-                SourceRevisionType.ARCHIVE,
-                TaskStatus.SUCCEEDED
-        );
-        projectRepository.lockSourceInputTypeIfEmpty(projectId, ProjectSourceInputType.ARCHIVE);
-        projectRepository.updateStage(projectId, ProjectStage.SOURCE_IMPORTED);
-        if (activate) {
-            optimizationCycleService.createOrReuseActiveCycle(projectId, revision.id());
-            publishActiveSourceChanged(projectId, revision.id(), "项目源码版本已更新");
+        SourceImportView sourceImport=sourceRepository.createImport(projectId,null,SourceRevisionType.ARCHIVE,TaskStatus.RUNNING);
+        SourceRevisionView revision;
+        try {
+            var origin=new SourceRevisionView(sourceRevisionId,projectId,SourceRevisionType.ARCHIVE,versionLabel,displayName,null,null,null,
+                    target.toString(),extraction.workingCopyPath().toString(),versionNote,false,actorUserId,java.time.OffsetDateTime.now());
+            revision=imports.publish(origin,sourceImport.id(),expected,null);
+        } catch(IOException ex) {
+            sourceRepository.failImport(sourceImport.id(),"源码导入失败");
+            throw new ApiException(HttpStatus.CONFLICT,"SOURCE_CONTEXT_UNAVAILABLE","源码导入失败",Map.of("messageEn","Source import failed"));
+        } catch(RuntimeException ex) {
+            sourceRepository.failImport(sourceImport.id(),"源码导入失败");throw ex;
         }
         auditLogService.record(projectId, actorUserId, "source.archive.upload", "source_revision", revision.id(),
                 Map.of("filename", displayName, "activate", activate), request);
-        return new SourceArchiveResponse(SourceRevisionResponse.from(revision), SourceImportResponse.from(sourceImport));
+        var completed=new SourceImportView(sourceImport.id(),projectId,revision.id(),null,SourceRevisionType.ARCHIVE,TaskStatus.SUCCEEDED,null,sourceImport.createdAt());
+        return new SourceArchiveResponse(SourceRevisionResponse.from(revision), SourceImportResponse.from(completed));
     }
 
     @Transactional
     public SourceRevisionResponse activate(UUID projectId, UUID sourceRevisionId, UUID actorUserId, boolean superAdmin, HttpServletRequest request) {
         projectAccessService.requireSourceRevisionAccess(projectId, sourceRevisionId, actorUserId, superAdmin);
-        sourceRepository.clearActive(projectId);
-        SourceRevisionView activated = sourceRepository.activate(projectId, sourceRevisionId);
-        projectRepository.updateStage(projectId, ProjectStage.SOURCE_IMPORTED);
-        optimizationCycleService.createOrReuseActiveCycle(projectId, sourceRevisionId);
-        publishActiveSourceChanged(projectId, sourceRevisionId, "项目源码版本已激活");
-        auditLogService.record(projectId, actorUserId, "source.activate", "source_revision", sourceRevisionId,
-                Map.of("revisionType", activated.revisionType().name()), request);
-        return SourceRevisionResponse.from(activated);
+        throw cn.rvport.backend.source.baseline.SourceWorkspace.conflict("SOURCE_BASELINE_CONFIRMATION_REQUIRED");
     }
 
     @Transactional
     public TaskResponse gitSync(UUID projectId, GitSyncRequest request, UUID actorUserId, boolean superAdmin, HttpServletRequest httpRequest) {
         ProjectView project = projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
         requireSourceInputType(project, ProjectSourceInputType.GIT);
+        var expected=imports.preflight(projectId,Boolean.TRUE.equals(request.activate()));
         String gitUrl = gitUrlValidator.sanitize(request.gitUrl());
         UUID credentialId = resolveGitCredential(projectId, gitUrl, request, actorUserId);
         SourceImportView sourceImport = sourceRepository.createImport(projectId, null, SourceRevisionType.GIT, TaskStatus.PENDING);
@@ -184,6 +168,8 @@ public class SourceService {
         input.put("versionLabel", blankToNull(request.versionLabel()));
         input.put("versionNote", blankToNull(request.versionNote()));
         input.put("activate", Boolean.TRUE.equals(request.activate()));
+        input.put("expectedHeadCommit",expected.headCommit());
+        input.put("expectedWorkspaceVersion",expected.workspaceVersion());
         TaskResponse task = taskService.create(new TaskCreateCommand(
                 projectId,
                 RvPortTaskTypes.SOURCE_GIT_SYNC,

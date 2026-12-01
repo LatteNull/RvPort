@@ -97,6 +97,21 @@ class TaskWorkerServiceTests {
     private TaskAttemptService attempts;
 
     @Test
+    void staleDeliveryCannotResetPersistedExecutionRetryBudget() {
+        TaskWorkerService service = service();
+        UUID taskId = UUID.randomUUID();
+        TasksRecord record = taskRecord(taskId, TaskStatus.RUNNING);
+        record.setRetryCount(2);
+        when(taskRepository.findRecordById(taskId)).thenReturn(Optional.of(record));
+        when(taskRepository.claim(taskId, "任务开始执行")).thenReturn(TaskView.from(record));
+        when(taskHandlerRegistry.find("KB_SCAN")).thenReturn(Optional.of(taskHandler));
+        when(taskHandler.handle(any())).thenThrow(new RuntimeException("boom"));
+        service.process(taskId, 1, 3);
+        verify(taskRepository, never()).markRetry(any(), anyInt(), any(), any(), any());
+        verify(taskRepository).completeIfActive(taskId, TaskStatus.FAILED, "boom", TaskErrorCode.HANDLER_FAILED, "boom");
+    }
+
+    @Test
     void skipsDuplicateOrTerminalMessageWhenTaskCannotBeClaimed() {
         TaskWorkerService service = service();
         UUID taskId = UUID.randomUUID();
@@ -323,7 +338,10 @@ class TaskWorkerServiceTests {
         when(taskRepository.findRecordById(taskId)).thenReturn(Optional.of(record));
         when(taskRepository.claim(taskId, "任务开始执行")).thenReturn(running);
         when(taskHandlerRegistry.find("KB_SCAN")).thenReturn(Optional.of(taskHandler));
-        when(taskHandler.handle(any(TaskExecutionContext.class))).thenThrow(new TaskCancelledException("cancelled"));
+        when(taskHandler.handle(any(TaskExecutionContext.class))).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            throw new TaskCancelledException("cancelled");
+        });
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(running));
         when(taskRepository.completeIfActive(taskId, TaskStatus.CANCELLED, "任务已取消", null, null)).thenReturn(cancelled);
 
@@ -331,6 +349,7 @@ class TaskWorkerServiceTests {
 
         verify(taskRepository).completeIfActive(taskId, TaskStatus.CANCELLED, "任务已取消", null, null);
         verify(taskSecretPayloadService).deleteByTaskId(taskId);
+        assertThat(Thread.currentThread().isInterrupted()).isFalse();
         verify(taskLogSseBroker).publishTerminal(cancelled);
     }
 
@@ -494,7 +513,8 @@ class TaskWorkerServiceTests {
                 taskLogEventService, taskLogSseBroker, new ObjectMapper(),
                 mailDeliveryService, mailConfigService, userRepository, runtimeHandleRepository,
                 taskSecretPayloadService,
-                new TaskExecutionRegistry(), new WorkerInstanceIdProvider(workerProperties()), attempts);
+                new TaskExecutionRegistry(), new WorkerInstanceIdProvider(workerProperties()), attempts,
+                org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceTaskGate.class));
     }
 
     private RvPortProperties properties() {

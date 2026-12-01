@@ -11,6 +11,12 @@ public record SourceGitSyncInput(
         UUID credentialId,
         String versionLabel,
         String versionNote,
-        boolean activate
+        boolean activate,
+        String expectedHeadCommit,
+        Long expectedWorkspaceVersion
 ) {
+    public SourceGitSyncInput(UUID projectId,UUID sourceImportId,String gitUrl,String gitBranch,String gitCommit,UUID credentialId,
+            String versionLabel,String versionNote,boolean activate) {
+        this(projectId,sourceImportId,gitUrl,gitBranch,gitCommit,credentialId,versionLabel,versionNote,activate,null,null);
+    }
 }

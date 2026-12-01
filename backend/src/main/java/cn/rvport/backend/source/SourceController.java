@@ -112,7 +112,7 @@ public class SourceController {
             @RequestPart("file") MultipartFile file,
             @RequestParam(required = false) String versionLabel,
             @RequestParam(required = false) String versionNote,
-            @RequestParam(defaultValue = "true") boolean activate,
+            @RequestParam(defaultValue = "false") boolean activate,
             HttpServletRequest request
     ) {
         return ApiResponse.ok(

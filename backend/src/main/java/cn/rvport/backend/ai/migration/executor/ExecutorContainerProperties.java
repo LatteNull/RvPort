@@ -9,9 +9,14 @@ import java.time.Duration;
  */
 public record ExecutorContainerProperties(
         String image,
-        Duration dockerTimeout) {
+        Duration dockerTimeout, ExecutorIsolationProperties isolation) {
+
+    public ExecutorContainerProperties(String image, Duration dockerTimeout) {
+        this(image, dockerTimeout, ExecutorIsolationProperties.defaults());
+    }
 
     public ExecutorContainerProperties {
+        isolation = isolation == null ? ExecutorIsolationProperties.defaults() : isolation;
         image = image == null || image.isBlank() ? "rvport-ai-executor:local" : image;
         dockerTimeout = dockerTimeout == null || dockerTimeout.isZero() || dockerTimeout.isNegative()
                 ? Duration.ofHours(2)

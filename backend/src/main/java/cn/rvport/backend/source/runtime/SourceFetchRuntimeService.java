@@ -45,6 +45,7 @@ public class SourceFetchRuntimeService {
     private final RvPortProperties properties;
     private final OptimizationCycleService optimizationCycleService;
     private final TaskEventService taskEventService;
+    private final cn.rvport.backend.source.baseline.SourceImportService imports;
 
     public SourceFetchRuntimeService(
             SourceRepository sourceRepository,
@@ -54,7 +55,8 @@ public class SourceFetchRuntimeService {
             ToolRunRepository toolRunRepository,
             RvPortProperties properties,
             OptimizationCycleService optimizationCycleService,
-            TaskEventService taskEventService
+            TaskEventService taskEventService,
+            cn.rvport.backend.source.baseline.SourceImportService imports
     ) {
         this.sourceRepository = sourceRepository;
         this.projectRepository = projectRepository;
@@ -64,11 +66,17 @@ public class SourceFetchRuntimeService {
         this.properties = properties;
         this.optimizationCycleService = optimizationCycleService;
         this.taskEventService = taskEventService;
+        this.imports=imports;
     }
 
     public SourceRevisionView sync(SourceGitSyncInput input, TaskExecutionContext context) {
         validate(input, context);
         context.throwIfCancellationRequested();
+        var replay=imports.replay(input.projectId(),context.task().createdBy(),input.sourceImportId(),context);
+        if(replay!=null)return replay;
+        var expected=new cn.rvport.backend.source.baseline.SourceImportService.Expected(input.expectedHeadCommit(),input.expectedWorkspaceVersion());
+        if(!expected.equals(imports.preflight(input.projectId(),input.activate())))
+            throw cn.rvport.backend.source.baseline.SourceWorkspace.conflict("SOURCE_INPUT_SUPERSEDED");
         UUID toolRunId = createToolRun(context);
         UUID revisionId = UUID.randomUUID();
         Path projectRoot = sourceRoot().resolve(input.projectId().toString()).normalize();
@@ -98,38 +106,11 @@ public class SourceFetchRuntimeService {
             }
             moveWorktree(tempDir, finalDir);
             context.throwIfCancellationRequested();
-            SourceRevisionView revision = context.publish(() -> {
-            if (input.activate()) {
-                sourceRepository.clearActive(input.projectId());
-            }
-            SourceRevisionView created = sourceRepository.createGit(
-                    revisionId,
-                    input.projectId(),
-                    input.versionLabel(),
-                    input.gitUrl(),
-                    input.gitBranch(),
-                    result.actualCommit(),
-                    finalDir.toString(),
-                    input.versionNote(),
-                    input.activate(),
-                    context.task().createdBy()
-            );
-            projectRepository.lockSourceInputTypeIfEmpty(input.projectId(), ProjectSourceInputType.GIT);
-            sourceRepository.completeImport(input.sourceImportId(), created.id());
-            projectRepository.updateStage(input.projectId(), ProjectStage.SOURCE_IMPORTED);
-            if (input.activate()) {
-                optimizationCycleService.createOrReuseActiveCycle(input.projectId(), created.id());
-                taskEventService.appendProjectContextChanged(
-                        input.projectId(),
-                        "context",
-                        TaskEventResource.of("source_revision", created.id()),
-                        java.util.List.of("activeSourceRevision"),
-                        "项目源码版本已更新"
-                );
-            }
-            toolRunRepository.finish(toolRunId, TaskStatus.SUCCEEDED, result.exitCode(), successSummary(input, created, result));
-            return created;
-            });
+            var origin=new SourceRevisionView(revisionId,input.projectId(),cn.rvport.backend.source.SourceRevisionType.GIT,input.versionLabel(),input.gitUrl(),
+                    input.gitUrl(),input.gitBranch(),result.actualCommit(),null,finalDir.toString(),input.versionNote(),false,context.task().createdBy(),OffsetDateTime.now());
+            SourceRevisionView revision=imports.publish(origin,input.sourceImportId(),
+                    new cn.rvport.backend.source.baseline.SourceImportService.Expected(input.expectedHeadCommit(),input.expectedWorkspaceVersion()),context);
+            context.publish(()->{toolRunRepository.finish(toolRunId,TaskStatus.SUCCEEDED,result.exitCode(),successSummary(input,revision,result));return null;});
             context.progress(90, "Git 源码同步完成");
             return revision;
         } catch (TaskAttemptLostException ex) {
@@ -138,6 +119,11 @@ public class SourceFetchRuntimeService {
             throw ex;
         } catch (TaskExecutionException ex) {
             deleteRecursively(tempDir);
+            throw ex;
+        } catch (cn.rvport.backend.common.error.ApiException ex) {
+            deleteRecursively(tempDir);
+            context.publish(()->{sourceRepository.failImport(input.sourceImportId(),ex.getMessage());
+                toolRunRepository.finish(toolRunId,TaskStatus.FAILED,null,Map.of("reasonCode",ex.code()));return null;});
             throw ex;
         } catch (Exception ex) {
             deleteRecursively(tempDir);

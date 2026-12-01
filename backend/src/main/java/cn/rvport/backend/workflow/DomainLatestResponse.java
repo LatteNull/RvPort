@@ -5,8 +5,17 @@ public record DomainLatestResponse<T>(
         DomainLatestFreshness freshness,
         DomainLatestExecutionResponse execution,
         T result,
-        T currentResult
+        T currentResult,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        java.util.Map<String,Object> sourceWorkspace
 ) {
+    public DomainLatestResponse(ProjectContextSnapshot context,DomainLatestFreshness freshness,
+            DomainLatestExecutionResponse execution,T result,T currentResult) {
+        this(context,freshness,execution,result,currentResult,null);
+    }
+    public DomainLatestResponse<T> withSourceWorkspace(java.util.Map<String,Object> workspace) {
+        return new DomainLatestResponse<>(context,freshness,execution,result,currentResult,workspace);
+    }
     public DomainLatestResponse(ProjectContextSnapshot context, DomainLatestFreshness freshness,
             DomainLatestExecutionResponse execution, T result) {
         this(context, freshness, execution, result, null);

@@ -8,7 +8,7 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 
 ### Requirement: 投影条目必须使用跨运行稳定身份并遵循过滤与映射规则
 
-后端 SHALL 将当前有效 `KB_SCAN` 运行的 findings 投影为 `scan_result.json` 条目集合，条目 `id` SHALL 使用 `evidence.scannerFindingId`，`sourceFindingIds` SHALL 携带当前运行 findings 的数据库 ID；投影 MUST NOT 以每运行变化的 `fingerprint` 或数据库 UUID 作为跨运行身份。
+后端 SHALL 将当前有效报告的全部可投影 SCANNER 条目 投影为 `scan_result.json` 条目集合，条目 `id` SHALL 使用 `evidence.scannerFindingId`，`sourceFindingIds` SHALL 携带对应报告条目 ID；投影 MUST NOT 以每运行变化的 `fingerprint` 或数据库 UUID 作为跨运行身份。
 
 #### Scenario: 过滤不可迁移条目
 - **WHEN** 某 finding 的 `evidence.actionable` 为 false、`conclusionStatus` 为 inactive，或 severity 为 info 且非 actionable
@@ -29,6 +29,10 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 #### Scenario: 一对多展开
 - **WHEN** 单个 finding 展开为多条目
 - **THEN** 子条目 SHALL 共享同一 `sourceFindingIds`
+#### Scenario: 报告为唯一输入
+- **WHEN** 构造迁移投影
+- **THEN** SHALL 按 migration-report-loop 读取冻结报告，不按复核状态筛选；MANUAL/缺稳定身份跳过，适配数、最终条数和过滤/去重原因分别记录
+- **AND** MUST NOT 从 KB latest 回填或用 sourceRefId 替代报告项ID；既有 solver 映射不因项目基线功能改写
 
 ### Requirement: 条目文件必须遵循 riscv-migrate 技能协议结构
 
@@ -44,10 +48,10 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 
 ### Requirement: 任务创建必须满足资格条件并固定执行身份
 
-后端 SHALL 仅在当前项目存在有效成功扫描、可投影条目大于零且触发者已绑定 `AI_MIGRATION` 阶段模型时允许创建；inputSnapshot SHALL 内嵌触发者模型选择，执行时 SHALL 复核归属与一致性。
+后端 SHALL 仅在项目源码工作区 READY、存在真实当前有效报告且可执行投影大于零且触发者已绑定 `AI_MIGRATION` 阶段模型时允许创建；inputSnapshot SHALL 内嵌触发者模型选择，执行时 SHALL 复核归属与一致性。
 
-#### Scenario: 无有效扫描或零条目
-- **WHEN** 当前扫描失效、失败或投影后条目为零
+#### Scenario: 无有效报告或零条目
+- **WHEN** 当前报告缺失/失效、源码不满足门禁或最终投影条目为零
 - **THEN** SHALL 拒绝创建并返回双语原因，不投递任务
 
 #### Scenario: 阶段未绑定
@@ -58,15 +62,18 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 #### Scenario: 防换绑
 - **WHEN** 执行时解析到的 taskId、profile 或 runtime 与持久化引用不一致
 - **THEN** SHALL 以业务错误失败，不使用新绑定继续
+#### Scenario: 冻结报告和源码
+- **WHEN** 任务创建及执行复检
+- **THEN** SHALL 校验持久报告 contextHash、投影版本/摘要、projectBaseCommit、sourceRevision 与个人选择，保存固定输入；不新增 KB 成功或确认清单前置
 
 ### Requirement: Agent 执行必须在隔离 workspace 内保持输入完整性
 
-后端 SHALL 在独立 workspace 内组装 `input/scan_result.json`、`input/manifest.json`、按投影涉及文件物化的 `source/` 与 `.opencode/agent/` 技能；执行前后 SHALL 对输入文件做 hash 校验；workspace 在产物入库后 SHALL 清理。
+后端 SHALL 在独立 workspace 内组装 `input/scan_result.json`、`input/manifest.json`、从冻结项目提交物化的完整受支持 `source/` 和只读 `baseline/` 与 `.opencode/agent/` 技能；执行前后 SHALL 对输入文件做 hash 校验；workspace 在产物入库后 SHALL 仅清理可再生临时物，保留运行仓库与历史引用。
 （容器模式的技能随执行器镜像内置、不释放到 workspace，见 `add-ai-migration-executor`；两种模式共用同一份条目文件，`file_path` 按各自模式下 agent 实际看到的 `source/` 位置定位。）
 
-#### Scenario: 只物化涉及文件
+#### Scenario: 固定完整源码物化
 - **WHEN** 组装 source 树
-- **THEN** SHALL 仅物化投影条目引用的文件，缺失文件计入 manifest 且不中断
+- **THEN** SHALL 物化固定提交的完整受支持源码树，投影定位缺失单独计入 manifest；不能用可变 workingCopyPath 或原压缩包代替已修复提交
 - **AND** 物化路径 MUST 经服务端路径校验且不跟随符号链接逃逸
 
 #### Scenario: 输入被篡改
@@ -76,6 +83,9 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 #### Scenario: stdout 合同
 - **WHEN** agent 执行完成
 - **THEN** 最终回复 SHALL 仅一行 `DONE` 或 `FAIL: <原因>`，全部结果 MUST 写入 `output/` 文件
+#### Scenario: 重试保护现场
+- **WHEN** 同 runId 重试且原租约被新 attempt 接管
+- **THEN** SHALL 验证固定基线和输入 hash、保留运行 source/ 修改与 marker；不得重新物化覆盖现场，旧 attempt 不得发布
 
 ### Requirement: 迁移结果必须经过校验并作为产物入库
 
@@ -92,6 +102,10 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 #### Scenario: 部分成功
 - **WHEN** 部分条目完成而其余为 PENDING 或 NO_WORK_NEEDED
 - **THEN** 任务 SHALL 允许成功并记录分类计数
+#### Scenario: 校验后发布项目源码
+- **WHEN** 结果合同及固定输入完整性校验成功
+- **THEN** SHALL 调用受控发布适配器，保存运行 source 树与项目提交映射；合法部分成功保留逐项状态，无源码变化不建空提交
+- **AND** 发布失败 SHALL 持久化可恢复 publicationState，不丢弃已验证结果重新调用模型，不宣称项目代码已更新
 
 ### Requirement: 失败语义必须区分基础设施错误与不可重试业务错误
 
@@ -107,7 +121,7 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 
 ### Requirement: 迁移执行不得改变扫描域状态
 
-`AI_MIGRATION` 执行 MUST NOT 修改 findings 状态、扫描运行记录或既有扫描产物；结果仅存在于运行产物与任务日志中。
+`AI_MIGRATION` 执行 MUST NOT 修改 findings 状态、扫描运行记录或既有扫描产物；结果 SHALL 保存在运行产物、日志、受控项目发布映射及独立报告迁移投影中；这些新增事实 MUST NOT 改写原始扫描证据或伪造构建验证。
 
 #### Scenario: 扫描数据只读
 - **WHEN** 迁移任务执行完成
@@ -115,11 +129,11 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 
 ### Requirement: 容器执行必须保持既有 workspace 完整性合同
 
-后端 SHALL 在隔离 workspace 内组装 `input/scan_result.json`、`input/manifest.json`、按投影涉及文件物化的 `source/` 与技能装载，并在独立执行器容器内执行；执行前后 SHALL 对输入文件做 hash 校验；workspace 在产物入库后 SHALL 清理。
+后端 SHALL 在隔离 workspace 内组装 `input/scan_result.json`、`input/manifest.json`、从冻结项目提交物化的完整受支持 `source/` 和只读 `baseline/` 与技能装载，并在独立执行器容器内执行；执行前后 SHALL 对输入文件做 hash 校验；workspace 在产物入库后 SHALL 仅清理可再生临时物，保留运行仓库与历史引用。
 
-#### Scenario: 只物化涉及文件
+#### Scenario: 固定完整源码物化
 - **WHEN** 组装 source 树
-- **THEN** SHALL 仅物化投影条目引用的文件，缺失文件计入 manifest 且不中断
+- **THEN** SHALL 物化固定提交的完整受支持源码树，投影定位缺失单独计入 manifest；不能用可变 workingCopyPath 或原压缩包代替已修复提交
 - **AND** 物化路径 MUST 经服务端路径校验且不跟随符号链接逃逸
 
 #### Scenario: 输入被篡改
@@ -129,3 +143,6 @@ TBD - created by archiving change add-ai-migration-task. Update Purpose after ar
 #### Scenario: stdout 合同
 - **WHEN** agent 执行完成
 - **THEN** 最终回复 SHALL 仅一行 `DONE` 或 `FAIL: <原因>`，全部结果 MUST 写入 `output/` 文件
+#### Scenario: 重试保护现场
+- **WHEN** 同 runId 重试且原租约被新 attempt 接管
+- **THEN** SHALL 验证固定基线和输入 hash、保留运行 source/ 修改与 marker；不得重新物化覆盖现场，旧 attempt 不得发布

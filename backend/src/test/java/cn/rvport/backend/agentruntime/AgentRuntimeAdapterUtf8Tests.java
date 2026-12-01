@@ -129,6 +129,21 @@ class AgentRuntimeAdapterUtf8Tests {
         }
     }
 
+    @Test void migrationSandboxKeepsProxyOutsideAndOnlyAllowsSourceWrites(@org.junit.jupiter.api.io.TempDir Path workspace)throws Exception {
+        var original=request("CODEX",workspace,"修复");
+        for(var wire:CodexProviderWireApi.values()) {
+            var model=new CodexProviderResolvedConfig(true,"codex",CodexProviderType.OPENAI_COMPATIBLE,
+                    "http://fixture.invalid/v1","personal-model",wire,"fixture-secret",1,60);
+            CodexProcessRunner inspect=(cmd,env,prompt,working,budget)->{
+                assertThat(env).containsEntry("RVPORT_SANDBOX_WRITABLE_SOURCE","1");
+                assertThat(env).containsKey(wire==CodexProviderWireApi.CHAT?"RVPORT_OCX_REVIEW_WORKSPACE":"RVPORT_REPORT_REVIEW_SANDBOX");
+                return new CodexProcessResult(0,false,"ok","");
+            };
+            assertThat(new CodexAgentRuntimeAdapter(inspect).run(new AgentRuntimeExecutionRequest(original.runtime(),model,workspace,
+                    original.prompt(),Duration.ofSeconds(5),false,true)).stdout()).isEqualTo("ok");
+        }
+    }
+
     @Test
     void codexUsesUtf8StdinInsteadOfPromptArgument() throws Exception {
         CapturingRunner runner = new CapturingRunner();
@@ -250,6 +265,18 @@ class AgentRuntimeAdapterUtf8Tests {
                 15,
                 60
         ), workspace, prompt, Duration.ofSeconds(5));
+    }
+
+    @Test void proxyQueueDeadlineDoesNotConsumeActiveModelExecutionTime() throws Exception {
+        var runner=new CapturingRunner();var original=request("CODEX",Files.createTempDirectory("report-queue-"),"prompt");
+        var chat=new CodexProviderResolvedConfig(true,"codex",CodexProviderType.OPENAI_COMPATIBLE,"http://fixture.invalid", "fixture",
+                CodexProviderWireApi.CHAT,"fake",15,60);
+        var request=new AgentRuntimeExecutionRequest(original.runtime(),chat,original.workspace(),"prompt",Duration.ofMillis(1),true);
+        var result=new CodexAgentRuntimeAdapter(runner,true,"unused",0).run(request);
+        assertThat(result.timedOut()).isTrue();assertThat(result.stderr()).isEqualTo("RVPORT_OCX_QUEUE_DEADLINE");
+        assertThat(result.diagnostics().executionMs()).isZero();assertThat(result.diagnostics().cleanupComplete()).isTrue();
+        assertThat(runner.command).isNull();
+        Files.delete(original.workspace());
     }
 
     private static final class CapturingRunner implements CodexProcessRunner {

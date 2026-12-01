@@ -29,10 +29,12 @@ class ExecutorContainerCommandFactoryTests {
                 env,
                 Map.of());
 
-        assertThat(command).startsWith("docker", "run", "--rm", "--network", "host");
+        assertThat(command).startsWith("docker", "run", "--rm", "--network", "bridge");
         assertThat(String.join(" ", command))
                 .contains("--name rvport-executor-11111111-2222-3333-4444-555555555555")
-                .contains("/tmp/ws:/app")
+                .contains("source=/tmp/ws/source,target=/app/source")
+                .contains("--cap-drop ALL --security-opt no-new-privileges")
+                .contains("--memory 2048m --cpus 2.0 --pids-limit 256")
                 .contains("-e API_KEY=secret-value")
                 .contains("-e MODEL=demo-model")
                 .contains("-e http_proxy=")
@@ -53,9 +55,13 @@ class ExecutorContainerCommandFactoryTests {
 
         assertThat(direct).noneMatch(e -> e.contains(SKILL_DIR));
         assertThat(withHost).noneMatch(e -> e.contains(SKILL_DIR));
-        // 唯一的 -v 挂载就是 workspace
-        assertThat(withHost.stream().filter("-v"::equals).count()).isEqualTo(1L);
-        assertThat(withHost).contains("/host/w:/app");
+        assertThat(withHost.stream().filter("--mount"::equals).count()).isEqualTo(5L);
+        assertThat(withHost).contains("type=bind,source=/host/w/input,target=/app/input,readonly",
+                "type=bind,source=/host/w/baseline,target=/app/baseline,readonly",
+                "type=bind,source=/host/w/.prompt.txt,target=/app/.prompt.txt,readonly",
+                "type=bind,source=/host/w/source,target=/app/source",
+                "type=bind,source=/host/w/output,target=/app/output");
+        assertThat(withHost).noneMatch(e -> e.contains(".git") || e.contains("docker.sock"));
     }
 
     @Test

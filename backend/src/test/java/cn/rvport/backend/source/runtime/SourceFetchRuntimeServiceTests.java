@@ -61,9 +61,32 @@ class SourceFetchRuntimeServiceTests {
 
     @Mock
     private TaskEventService taskEventService;
+    @Mock private cn.rvport.backend.source.baseline.SourceImportService imports;
+    @org.junit.jupiter.api.BeforeEach void importedResult() throws Exception {
+        org.mockito.Mockito.lenient().when(imports.preflight(any(),anyBoolean())).thenReturn(new cn.rvport.backend.source.baseline.SourceImportService.Expected(null,null));
+        org.mockito.Mockito.lenient().when(imports.publish(any(),any(),any(),any())).thenAnswer(call->{
+            TaskExecutionContext execution=call.getArgument(3);return execution.publish(()->(SourceRevisionView)call.getArgument(0));
+        });
+    }
 
     @TempDir
     private Path tempDir;
+
+    @Test void replayUsesRegisteredRevisionAndNeverFetchesAgain() {
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),importId=UUID.randomUUID();var execution=context(UUID.randomUUID(),project,actor);
+        var revision=new SourceRevisionView(UUID.randomUUID(),project,SourceRevisionType.GIT,null,null,null,null,"a".repeat(40),null,"fixed",null,false,actor,null);
+        when(imports.replay(project,actor,importId,execution)).thenReturn(revision);
+        var runtime=service(command->{throw new AssertionError("registered import fetched again");});
+        assertThat(runtime.sync(input(project,importId,null,null,false),execution)).isSameAs(revision);
+        verify(imports,never()).preflight(any(),anyBoolean());org.mockito.Mockito.verifyNoInteractions(toolRunRepository,sourceRepository);
+    }
+    @Test void changedExpectedWorkspaceStopsBeforeGitOrToolRun() {
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID();
+        when(imports.preflight(project,false)).thenReturn(new cn.rvport.backend.source.baseline.SourceImportService.Expected("a".repeat(40),2L));
+        var runtime=service(command->{throw new AssertionError("stale import fetched");});
+        assertThatThrownBy(()->runtime.sync(input(project,UUID.randomUUID(),null,null,false),context(UUID.randomUUID(),project,actor))).extracting("code").isEqualTo("SOURCE_INPUT_SUPERSEDED");
+        org.mockito.Mockito.verifyNoInteractions(toolRunRepository,sourceRepository);
+    }
 
     @Test
     void lostAttemptCannotActivateFetchedSourceOrOverwriteFailure() {
@@ -93,9 +116,6 @@ class SourceFetchRuntimeServiceTests {
         when(projectRepository.findById(projectId)).thenReturn(java.util.Optional.of(project(projectId, actorId, null)));
         when(toolRunRepository.create(eq(projectId), eq(taskId), eq("rvport-git-sync"), eq("1"), any(), eq(TaskStatus.RUNNING), any()))
                 .thenReturn(toolRunId);
-        when(sourceRepository.createGit(any(), eq(projectId), eq("v1"), eq("https://example.com/repo.git"), eq("main"), eq("abc123"),
-                any(), eq("note"), eq(true), eq(actorId)))
-                .thenAnswer(invocation -> revision(invocation.getArgument(0), projectId, invocation.getArgument(6), true, actorId));
 
         SourceFetchRuntimeService service = service(command -> {
             writeFile(command.worktreeDir(), "README.md", "demo");
@@ -105,18 +125,8 @@ class SourceFetchRuntimeServiceTests {
         SourceRevisionView revision = service.sync(input(projectId, importId, "main", null, true), context);
 
         assertThat(revision.gitCommit()).isEqualTo("abc123");
-        verify(sourceRepository).clearActive(projectId);
-        verify(sourceRepository).completeImport(importId, revision.id());
-        verify(projectRepository).lockSourceInputTypeIfEmpty(projectId, ProjectSourceInputType.GIT);
-        verify(projectRepository).updateStage(projectId, ProjectStage.SOURCE_IMPORTED);
-        verify(optimizationCycleService).createOrReuseActiveCycle(projectId, revision.id());
-        verify(taskEventService).appendProjectContextChanged(
-                eq(projectId),
-                eq("context"),
-                any(),
-                eq(java.util.List.of("activeSourceRevision")),
-                eq("项目源码版本已更新")
-        );
+        verify(imports).publish(any(),eq(importId),eq(new cn.rvport.backend.source.baseline.SourceImportService.Expected(null,null)),eq(context));
+        verify(sourceRepository,never()).clearActive(projectId);
         verify(toolRunRepository).finish(eq(toolRunId), eq(TaskStatus.SUCCEEDED), eq(0), any());
         verify(context).log(TaskLogType.STDOUT, "clone ok");
     }
@@ -159,8 +169,6 @@ class SourceFetchRuntimeServiceTests {
         when(toolRunRepository.create(any(), any(), any(), any(), any(), any(), any())).thenReturn(UUID.randomUUID());
         when(projectRepository.findById(projectId)).thenReturn(java.util.Optional.of(project(projectId, UUID.randomUUID(), null)));
         when(credentialService.gitRuntimeCredential(credentialId, projectId)).thenReturn(credential);
-        when(sourceRepository.createGit(any(), eq(projectId), any(), any(), any(), eq("abc123"), any(), any(), eq(false), any()))
-                .thenAnswer(invocation -> revision(invocation.getArgument(0), projectId, invocation.getArgument(6), false, invocation.getArgument(9)));
         SourceFetchRuntimeService service = service(command -> {
             assertThat(command.credential()).isSameAs(credential);
             try {
@@ -267,7 +275,7 @@ class SourceFetchRuntimeServiceTests {
         RvPortProperties defaults = new RvPortProperties(null, null, new RvPortProperties.Worker(false));
         SourceFetchRuntimeService defaultService = new SourceFetchRuntimeService(
                 sourceRepository, projectRepository, credentialService, command -> null, toolRunRepository,
-                defaults, optimizationCycleService, taskEventService);
+                defaults, optimizationCycleService, taskEventService,imports);
         Path root = ReflectionTestUtils.invokeMethod(defaultService, "sourceRoot");
         assertThat(root).isAbsolute().isEqualTo(Path.of("runtime", "sources").toAbsolutePath().normalize());
         assertThat((String) ReflectionTestUtils.invokeMethod(defaultService, "blankToNull", (String) null)).isNull();
@@ -280,7 +288,7 @@ class SourceFetchRuntimeServiceTests {
                 new RvPortProperties.Runtime("logs", "archives", "uploads", " "), null, new RvPortProperties.Worker(false));
         SourceFetchRuntimeService blankService = new SourceFetchRuntimeService(
                 sourceRepository, projectRepository, credentialService, command -> null, toolRunRepository,
-                blankRuntime, optimizationCycleService, taskEventService);
+                blankRuntime, optimizationCycleService, taskEventService,imports);
         assertThat((Path) ReflectionTestUtils.invokeMethod(blankService, "sourceRoot"))
                 .isEqualTo(root);
     }
@@ -319,7 +327,7 @@ class SourceFetchRuntimeServiceTests {
                 toolRunRepository,
                 new RvPortProperties(new RvPortProperties.Runtime("logs", "archives", "uploads", tempDir.toString()), null, new RvPortProperties.Worker(false)),
                 optimizationCycleService,
-                taskEventService
+                taskEventService,imports
         );
     }
 

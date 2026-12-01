@@ -319,12 +319,14 @@ class ProjectServiceTests {
     }
 
     private ProjectService service() {
+        var sourceWorkspaces=org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceWorkspaceQueryService.class);
+        lenient().when(sourceWorkspaces.facts(any(),any())).thenReturn(Map.of("state","READY"));
         lenient().when(projectRuntimeEnvironmentService.summary(any()))
                 .thenAnswer(invocation -> new ProjectRuntimeEnvironmentResponse(invocation.getArgument(0), null, null, 1L, false,
                         List.of("sourceEnvironment", "targetEnvironment"), null, null));
         return new ProjectService(projectRepository, sourceService, projectRuntimeEnvironmentService,
                 taskEventService, auditLogService, projectAccessService, projectContextService, workflowStatusService,
-                taskRepository);
+                taskRepository,sourceWorkspaces);
     }
 
     private TaskView task(UUID projectId, OffsetDateTime createdAt) {

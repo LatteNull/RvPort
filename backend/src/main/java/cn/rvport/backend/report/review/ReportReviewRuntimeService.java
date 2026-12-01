@@ -64,14 +64,24 @@ public class ReportReviewRuntimeService {
             if(ex instanceof InterruptedException) Thread.currentThread().interrupt();
             String code=ex instanceof cn.rvport.backend.common.error.ApiException api?api.code():safeCode(ex.getMessage());
             TaskStatus status=ex instanceof TaskCancelledException?TaskStatus.CANCELLED:TaskStatus.FAILED;
+            var failure=new LinkedHashMap<String,Object>();failure.put("errorCode",code);failure.put("attemptId",attempt.toString());
+            if(ex instanceof ReportAiFailure typed)failure.put("diagnostics",typed.diagnostics());
             context.publish(()->{
-                reports.updateStatus(report.id(),status,Map.of("errorCode",code,"attemptId",attempt.toString()));
-                reviews.finish(report.id(),"NOT_PUBLISHED",Map.of("execution","FAILED","errorCode",code)); return null;
+                reports.updateStatus(report.id(),status,failure);
+                var failedReview=new LinkedHashMap<>(failure);failedReview.remove("attemptId");failedReview.put("execution","FAILED");
+                reviews.finish(report.id(),"NOT_PUBLISHED",failedReview); return null;
             });
             if(ex instanceof TaskCancelledException cancelled) throw cancelled;
             if("REPORT_AI_SANDBOX_UNAVAILABLE".equals(code))
                 throw new cn.rvport.backend.task.TaskExecutionException(code,
                         "报告 AI 执行沙箱不可用 / The report AI execution sandbox is unavailable",ex);
+            if(ex instanceof ReportAiFailure typed) {
+                context.log(TaskLogType.STDERR,"REPORT_AI_FAILURE "+code+" "+typed.diagnostics());
+                throw new cn.rvport.backend.task.TaskExecutionException(code,
+                        typed.diagnostics().get("message")+" / "+typed.diagnostics().get("messageEn"),typed);
+            }
+            if(code.equals("REPORT_AI_TIMEOUT") || code.equals("REPORT_AI_EXECUTION_FAILED"))
+                throw new cn.rvport.backend.task.TaskExecutionException(code,"报告 AI 执行暂未成功 / Report AI execution did not succeed",ex);
             throw new IllegalStateException(code,ex);
         }
     }

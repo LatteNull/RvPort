@@ -12,6 +12,9 @@ public interface TaskExecutionContext {
 
     TaskView task();
 
+    /** 用于持久写会话 fencing；不具备真实领取身份的上下文不能创建任务源码租约。 */
+    default UUID attemptId() { throw new TaskAttemptLostException(); }
+
     <T> T input(Class<T> inputType);
 
     void progress(int progress, String message);

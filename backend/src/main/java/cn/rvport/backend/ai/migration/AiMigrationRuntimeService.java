@@ -43,12 +43,27 @@ public class AiMigrationRuntimeService {
     private final StoredArtifactService storedArtifactService;
     private final ArchiveCandidateRegistrar archiveCandidateRegistrar;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+    private final cn.rvport.backend.report.review.ReportSourceMaterializer fixedSources;
+    private final cn.rvport.backend.source.baseline.SourceAiPublicationService sourcePublication;
 
     public AiMigrationRuntimeService(AiMigrationRepository repository, KbScanRepository kbScanRepository,
             SourceRepository sourceRepository, AiMigrationReportSource reportSource,
             MigrationStatusWriter statusWriter, AiMigrationAgentRuntime agentRuntime,
             StoredArtifactService storedArtifactService, ArchiveCandidateRegistrar archiveCandidateRegistrar,
-            com.fasterxml.jackson.databind.ObjectMapper mapper) {
+            com.fasterxml.jackson.databind.ObjectMapper mapper,
+            cn.rvport.backend.report.review.ReportSourceMaterializer fixedSources) {
+        this(repository,kbScanRepository,sourceRepository,reportSource,statusWriter,agentRuntime,storedArtifactService,
+                archiveCandidateRegistrar,mapper,fixedSources,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiMigrationRuntimeService(AiMigrationRepository repository, KbScanRepository kbScanRepository,
+            SourceRepository sourceRepository, AiMigrationReportSource reportSource,
+            MigrationStatusWriter statusWriter, AiMigrationAgentRuntime agentRuntime,
+            StoredArtifactService storedArtifactService, ArchiveCandidateRegistrar archiveCandidateRegistrar,
+            com.fasterxml.jackson.databind.ObjectMapper mapper,
+            cn.rvport.backend.report.review.ReportSourceMaterializer fixedSources,
+            cn.rvport.backend.source.baseline.SourceAiPublicationService sourcePublication) {
         this.repository = repository;
         this.kbScanRepository = kbScanRepository;
         this.sourceRepository = sourceRepository;
@@ -58,6 +73,8 @@ public class AiMigrationRuntimeService {
         this.storedArtifactService = storedArtifactService;
         this.archiveCandidateRegistrar = archiveCandidateRegistrar;
         this.mapper = mapper;
+        this.fixedSources = fixedSources;
+        this.sourcePublication = sourcePublication;
     }
 
     public void migrate(AiMigrationInput input, TaskExecutionContext context) {
@@ -66,6 +83,18 @@ public class AiMigrationRuntimeService {
                 .orElseThrow(() -> new TaskExecutionException(TaskErrorCode.RESOURCE_NOT_FOUND, "迁移运行不存在", null));
         if (!Objects.equals(run.taskId(), context.task().id())) {
             throw new TaskExecutionException(TaskErrorCode.PROJECT_MISMATCH, "迁移运行与任务不匹配", null);
+        }
+        if(!run.id().equals(input.migrationRunId()))
+            throw new TaskExecutionException(TaskErrorCode.PROJECT_MISMATCH,"迁移输入与运行不匹配 / Migration run mismatch",null);
+        if(sourcePublication!=null) {
+            try {
+                var resumed=sourcePublication.resume(input,context);
+                if(resumed.isPresent()) {
+                    context.log(cn.rvport.backend.task.TaskLogType.STDOUT,"AI_MIGRATION_VALIDATED_RESULT_RESUMED");
+                    complete(input,run,resumed.get(),context);
+                    return;
+                }
+            } catch(IOException ex) {throw translate(ex);}
         }
         context.publish(() -> {
             repository.markRunning(run.id());
@@ -79,6 +108,9 @@ public class AiMigrationRuntimeService {
                                 input.reportContextHash());
         List<FindingView> findings;
         if (reportItems != null) {
+            if(sourcePublication!=null && (!sameVersion(input.executionContext().get("reportReviewRevision"),reportItems.reviewRevision())
+                    || !sameVersion(input.executionContext().get("reportMigrationProjectionVersion"),reportItems.migrationProjectionVersion())))
+                throw new ApiException(HttpStatus.CONFLICT,"AI_MIGRATION_REPORT_STALE","报告迁移投影已变化 / Report migration projection changed");
             findings = AiMigrationReportItems.adapt(reportItems.items()).findings();
         } else {
             // 兼容路径：旧运行（无报告输入键）按既有 findings 直读；新运行不落此分支
@@ -89,16 +121,27 @@ public class AiMigrationRuntimeService {
             throw new TaskExecutionException(TaskErrorCode.AI_MIGRATION_NO_ENTRIES,
                     "当前报告没有可迁移条目 / No projectable entries", null);
         }
+        if(sourcePublication!=null)context.publish(()->{
+            repository.freezeProjectedItems(run.id(),projection.suggestionClass().stream().map(AiMigrationProjector.Item::id).toList());return null;
+        });
         SourceRevisionView sourceRevision = sourceRepository.findById(input.sourceRevisionId())
                 .orElseThrow(() -> new TaskExecutionException(TaskErrorCode.RESOURCE_NOT_FOUND, "源码版本不存在", null));
-        Path sourceRoot = workingCopy(sourceRevision);
+        if (!input.projectId().equals(sourceRevision.projectId()))
+            throw new TaskExecutionException(TaskErrorCode.PROJECT_MISMATCH, "源码版本与项目不匹配 / Source revision belongs to another project", null);
         AiMigrationAgentRuntime.Executed executed;
-        try {
-            executed = agentRuntime.run(projection, sourceRoot, input.selection(), context, run.id());
+        cn.rvport.backend.source.baseline.SourceRepairSession session=null;
+        boolean validated=false;
+        try (var source = fixedSources.prepare(sourceRevision)) {
+            if(sourcePublication!=null)session=sourcePublication.begin(input,context);
+            executed = agentRuntime.run(projection, source.sourceRoot(), input.selection(), context, run.id());
+            if(executed.result().invalid() || executed.result().allMissing())throw new IOException("AGENT_OUTPUT_INVALID");
+            if(sourcePublication!=null)sourcePublication.checkpoint(input,context,session,executed);
+            validated=true;
         } catch (TaskExecutionException ex) {
             writeBackFailed(input, run, projection, context);
             throw ex;
         } catch (ApiException ex) {
+            if(ex.code().startsWith("SOURCE_") || ex.code().startsWith("AI_MIGRATION_"))throw ex;
             throw new TaskExecutionException(TaskErrorCode.AI_MIGRATION_MODEL_NOT_CONFIGURED, ex.getMessage(), null);
         } catch (IOException ex) {
             context.log(cn.rvport.backend.task.TaskLogType.STDERR,
@@ -108,9 +151,32 @@ public class AiMigrationRuntimeService {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED, "迁移执行被中断", null);
+        } finally {
+            if(session!=null && !validated) {
+                try {sourcePublication.abort(session,context);}
+                catch(RuntimeException cleanup) {context.log(cn.rvport.backend.task.TaskLogType.STDERR,"SOURCE_AI_SESSION_RELEASE_DEFERRED");}
+            }
         }
+        complete(input,run,executed,context);
+    }
+
+    private void complete(AiMigrationInput input,AiMigrationRunView run,AiMigrationAgentRuntime.Executed executed,
+            TaskExecutionContext context) {
         List<StoredArtifactView> artifacts = storeArtifacts(run, executed, context);
         Map<String, Object> summary = summary(executed);
+        if(sourcePublication!=null) {
+            summary.put("runViewVersion",1L);
+            summary.put("artifactVersion",1L);
+            summary.put("effectivePublicationVersion",1L);
+            try {summary.put("sourcePublication",sourcePublication.publish(input,context));}
+            catch(IOException ex) {throw translate(ex);}
+            if(input.reportId()!=null) {
+                @SuppressWarnings("unchecked") var publication=(Map<String,Object>)summary.get("sourcePublication");
+                var entries=executed.result().entries().stream().map(entry->new MigrationStatusWriter.StatusEntry(entry.id(),stateOf(entry.status()))).toList();
+                context.publish(()->{statusWriter.stage(input.reportId(),run.id(),1,publication,input.sourceRevisionId(),entries);return null;});
+                summary.put("migrationProjectionState","PENDING");
+            }
+        }
         context.publish(() -> {
             repository.finish(run.id(), "SUCCEEDED", executed.result().expectedCount(),
                     executed.result().doneCount(), executed.result().noWorkNeededCount(),
@@ -118,7 +184,9 @@ public class AiMigrationRuntimeService {
             return null;
         });
         // 回写报告条目迁移状态（loop change 2.2）：失败不阻塞终态（D6），快照重建兜底
-        writeBackStatuses(input, run, executed, context);
+        if(sourcePublication!=null && input.reportId()!=null)
+            context.publish(()->{statusWriter.apply(input.reportId(),run.id(),1);return null;});
+        if(sourcePublication==null)writeBackStatuses(input, run, executed, context);
         archiveCandidateRegistrar.registerAiMigration(run, summary, artifacts);
     }
 
@@ -128,11 +196,8 @@ public class AiMigrationRuntimeService {
         }
     }
 
-    private Path workingCopy(SourceRevisionView sourceRevision) {
-        if (sourceRevision.workingCopyPath() == null || sourceRevision.workingCopyPath().isBlank()) {
-            throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED, "源码工作副本不存在", null);
-        }
-        return Path.of(sourceRevision.workingCopyPath()).toAbsolutePath().normalize();
+    private static boolean sameVersion(Object value,long expected) {
+        return value instanceof Number number && number.longValue()==expected;
     }
 
     private List<StoredArtifactView> storeArtifacts(AiMigrationRunView run, AiMigrationAgentRuntime.Executed executed,
@@ -186,6 +251,12 @@ public class AiMigrationRuntimeService {
         summary.put("doneCount", executed.result().doneCount());
         summary.put("noWorkNeededCount", executed.result().noWorkNeededCount());
         summary.put("pendingCount", executed.result().pendingCount());
+        if(sourcePublication!=null) {
+            summary.put("artifactVersion",1L);
+            return storedArtifactService.storeImmutable(new cn.rvport.backend.artifact.StoredArtifactCreateCommand(
+                    run.projectId(),context.task().id(),StoredArtifactOwnerType.AI_MIGRATION,run.id(),artifactType+"_V1",
+                    contentType,Files.readAllBytes(file),summary,extension),context);
+        }
         return storedArtifactService.storeFile(run.projectId(), context.task().id(),
                 StoredArtifactOwnerType.AI_MIGRATION, run.id(), artifactType, file, contentType, summary, extension,
                 context);
@@ -250,6 +321,8 @@ public class AiMigrationRuntimeService {
     /** 失败/取消运行：全部投影条目置 MIGRATION_FAILED。 */
     private void writeBackFailed(AiMigrationInput input, AiMigrationRunView run,
             AiMigrationProjector.Projection projection, TaskExecutionContext context) {
+        // 生产路径由任务明确失败/取消后的协调器回写；瞬时 attempt 失败不改变报告。
+        if(sourcePublication!=null)return;
         if (input.reportId() == null) {
             return;
         }

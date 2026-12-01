@@ -30,6 +30,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class DefaultTaskExecutionContextTests {
+    @Test void sourceLeaseAttemptIdentityRequiresLiveWorkerFencing() {
+        var task=task(TaskStatus.RUNNING,0,"source");
+        assertThatThrownBy(()->context(task,JSONB.valueOf("{}")).attemptId()).isInstanceOf(TaskAttemptLostException.class);
+        var handles=org.mockito.Mockito.mock(TaskRuntimeHandleRepository.class);
+        var handle=new RunningTaskHandle(task.id(),UUID.randomUUID(),Thread.currentThread(),handles);
+        var value=new DefaultTaskExecutionContext(task,JSONB.valueOf("{}"),taskRepository,taskEventService,taskLogService,new ObjectMapper(),handle,null);
+        assertThatThrownBy(value::attemptId).isInstanceOf(TaskAttemptLostException.class);
+        var attempts=org.mockito.Mockito.mock(TaskAttemptService.class);value.withAttemptService(attempts);
+        assertThat(value.attemptId()).isEqualTo(handle.runtimeHandleId());
+        verify(attempts).publish(org.mockito.ArgumentMatchers.eq(task.id()),org.mockito.ArgumentMatchers.eq(handle.runtimeHandleId()),org.mockito.ArgumentMatchers.any());
+    }
     @Test
     void rejectedAttemptCannotAppendLogsOrProgress() {
         TaskView task = task(TaskStatus.RUNNING, 0, "test");

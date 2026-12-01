@@ -17,6 +17,25 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 
 class SourceRepositoryTests {
+    @Test void lateFailureDoesNotOverwriteSuccessfulImport() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            database.enqueueResult(database.result(SOURCE_IMPORTS.fields()));
+            assertThat(new SourceRepository(database.dsl()).failImport(IMPORT_ID,"late attempt")).isNull();
+            assertThat(database.lastExecution().normalizedSql()).contains("status <> ?");
+            assertThat(database.lastExecution().bindings()).contains("SUCCEEDED");database.verifyComplete();
+        }
+    }
+    @Test void managedRevisionKeepsOriginMetadataButUsesNewCommitAndIdentity() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            var repository=new SourceRepository(database.dsl());var origin=revision(SourceRevisionType.ARCHIVE,true);
+            UUID next=UUID.randomUUID();var result=revision(SourceRevisionType.ARCHIVE,false);result.setId(next);result.setGitCommit("a".repeat(40));
+            database.enqueueRecord(result);
+            var saved=repository.createManaged(next,SourceRevisionView.from(origin),"a".repeat(40),"fixed/source","repair",false,USER_ID);
+            assertThat(saved.id()).isEqualTo(next);assertThat(saved.gitCommit()).isEqualTo("a".repeat(40));assertThat(saved.active()).isFalse();
+            assertThat(database.lastExecution().bindings()).contains(next,PROJECT_ID,"ARCHIVE","a".repeat(40),"fixed/source","repair",false,USER_ID);
+            database.verifyComplete();
+        }
+    }
 
     private static final UUID PROJECT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
     private static final UUID REVISION_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");

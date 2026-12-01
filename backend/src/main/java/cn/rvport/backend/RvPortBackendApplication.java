@@ -21,8 +21,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableScheduling
 @EnableConfigurationProperties({
+        cn.rvport.backend.report.review.ReportAiBudget.class,
         RvPortProperties.class,
         cn.rvport.backend.ai.migration.executor.AiMigrationExecutorProperties.class,
+        cn.rvport.backend.ai.migration.executor.ExecutorIsolationProperties.class,
         CredentialCryptoProperties.class,
         RedisCacheProperties.class,
         TaskQueueProperties.class,

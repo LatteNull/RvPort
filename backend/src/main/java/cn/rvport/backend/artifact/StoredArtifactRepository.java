@@ -98,6 +98,19 @@ public class StoredArtifactRepository {
                 .execute();
     }
 
+    /** 版本化产物只允许首次插入；并发重放返回已有记录，由服务校验内容身份。 */
+    public StoredArtifactView insertImmutable(UUID id,StoredArtifactCreateCommand command,ObjectStoragePutResult put,String hash) {
+        dsl.insertInto(STORED_ARTIFACTS)
+                .set(STORED_ARTIFACTS.ID,id).set(STORED_ARTIFACTS.PROJECT_ID,command.projectId())
+                .set(STORED_ARTIFACTS.TASK_ID,command.taskId()).set(STORED_ARTIFACTS.OWNER_TYPE,command.ownerType().name())
+                .set(STORED_ARTIFACTS.OWNER_ID,command.ownerId()).set(STORED_ARTIFACTS.ARTIFACT_TYPE,command.artifactType())
+                .set(STORED_ARTIFACTS.BUCKET,put.bucket()).set(STORED_ARTIFACTS.OBJECT_KEY,put.objectKey())
+                .set(STORED_ARTIFACTS.CONTENT_TYPE,put.contentType()).set(STORED_ARTIFACTS.SIZE_BYTES,put.sizeBytes())
+                .set(STORED_ARTIFACTS.SHA256,hash).set(STORED_ARTIFACTS.SUMMARY,toJsonb(command.summary()))
+                .onConflict(STORED_ARTIFACTS.OWNER_TYPE,STORED_ARTIFACTS.OWNER_ID,STORED_ARTIFACTS.ARTIFACT_TYPE).doNothing().execute();
+        return findByOwner(command.ownerType(),command.ownerId(),command.artifactType()).orElseThrow();
+    }
+
     public void deleteByProject(UUID projectId) {
         dsl.deleteFrom(STORED_ARTIFACTS)
                 .where(STORED_ARTIFACTS.PROJECT_ID.eq(projectId))

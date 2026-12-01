@@ -56,6 +56,8 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class KbScanRuntimeService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     private static final String TOOL_NAME = "kb-scanner";
     private static final String DEFAULT_SCHEMA_VERSION = "2.0";
@@ -251,6 +253,7 @@ public class KbScanRuntimeService {
             }
             UUID completedToolId = toolRunId;
             context.publish(() -> {
+            if(sourceFacts!=null)sourceFacts.record(context,run.sourceRevisionId(),summary);
             kbScanRepository.markSucceeded(run.id(), summary);
             toolRunRepository.finish(completedToolId, TaskStatus.SUCCEEDED, process.exitCode(), sanitizeMap(Map.of(
                     "durationMs", process.duration().toMillis(),
