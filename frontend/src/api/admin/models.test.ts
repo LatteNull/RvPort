@@ -9,10 +9,7 @@ const { request } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('../request', () => ({
-  default: request,
-  LONG_RUNNING_REQUEST_TIMEOUT_MS: 3_600_000
-}))
+vi.mock('../request', () => ({ default: request }))
 
 import {
   getAgentRuntimes,
@@ -46,11 +43,7 @@ describe('model profile API contract', () => {
         { agentRuntimeId: 'runtime-1', modelProfileId: 'profile-1', stage: 'TEST_LOG_COMPARE' }
       ]
     })
-    expect(request.post).toHaveBeenCalledWith(
-      '/me/model-profiles/profile-1:test-connectivity',
-      undefined,
-      { timeout: 3_600_000 }
-    )
+    expect(request.post).toHaveBeenCalledWith('/me/model-profiles/profile-1:test-connectivity')
     expect(request.post).toHaveBeenCalledWith('/me/model-profiles/profile-1:test-agents', {
       agentRuntimeIds: ['runtime-1', 'runtime-2']
     })

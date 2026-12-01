@@ -4,7 +4,7 @@ import type {
   UploadProjectSourceArtifactRequest
 } from '@/types/project'
 
-import request, { UPLOAD_REQUEST_TIMEOUT_MS } from '../request'
+import request from '../request'
 import { type BackendTask } from './shared'
 
 export interface BackendSourceRevision {
@@ -54,8 +54,7 @@ export function uploadProjectSourceArtifact(
   if (versionNote) data.append('versionNote', versionNote)
   return request
     .post<BackendSourceArchiveResponse>(`/projects/${projectId}/sources/archive`, data, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: UPLOAD_REQUEST_TIMEOUT_MS
+      headers: { 'Content-Type': 'multipart/form-data' }
     })
     .then((response) => toProjectSourceArtifact(response.sourceRevision))
 }

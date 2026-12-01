@@ -8,7 +8,7 @@ import {
 } from './assets'
 
 const post = vi.hoisted(() => vi.fn())
-vi.mock('../request', () => ({ default: { post }, UPLOAD_REQUEST_TIMEOUT_MS: 300_000 }))
+vi.mock('../request', () => ({ default: { post } }))
 
 const versionCases: Array<[Partial<BackendSourceRevision>, string]> = [
   [{ versionLabel: 'release' }, 'release'],
@@ -83,8 +83,7 @@ describe('source asset API contracts', () => {
       expect(body.has('activate')).toBe(false)
       expect(body.get('versionNote')).toBe(versionNote ?? null)
       expect(options).toEqual({
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 300_000
+        headers: { 'Content-Type': 'multipart/form-data' }
       })
       expect(artifact.fileName).toBe('source.zip')
     }

@@ -9,10 +9,7 @@ const { request } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('../request', () => ({
-  default: request,
-  LONG_RUNNING_REQUEST_TIMEOUT_MS: 3_600_000
-}))
+vi.mock('../request', () => ({ default: request }))
 
 import {
   cancelAdminWorkerTask,

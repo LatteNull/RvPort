@@ -30,10 +30,10 @@ describe('source workspace API', () => {
     await getSourceAnalysisChain('project-1', 'chain-1', signal)
     expect(get.mock.calls).toEqual([
       [`${url}/commits`, { params: { cursor: 'history-cursor', limit: 20 }, signal }],
-      [`${url}/diff`, { params: { ...pair, cursor: null, limit: 100 }, signal, timeout: 45_000 }],
+      [`${url}/diff`, { params: { ...pair, cursor: null, limit: 100 }, signal }],
       [
         `${url}/diff/file%2Fkey`,
-        { params: { ...pair, cursor: 'lines-cursor', limit: 200 }, signal, timeout: 45_000 }
+        { params: { ...pair, cursor: 'lines-cursor', limit: 200 }, signal }
       ],
       [`${url}/analysis-chains/chain-1`, { signal }]
     ])

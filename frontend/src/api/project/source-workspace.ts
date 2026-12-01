@@ -12,7 +12,6 @@ import request from '../request'
 
 const workspaceUrl = (projectId: string) => `/projects/${projectId}/source-workspace`
 const writeConfig = (key: string) => ({ headers: { 'Idempotency-Key': key } })
-const sourceReadTimeout = 45_000
 
 export function listSourceCommits(projectId: string, cursor: string | null, signal?: AbortSignal) {
   return request.get<SourceCommitPage>(`${workspaceUrl(projectId)}/commits`, {
@@ -29,8 +28,7 @@ export function listSourceDiffFiles(
 ) {
   return request.get<SourceDiffPage>(`${workspaceUrl(projectId)}/diff`, {
     params: { ...pair, cursor, limit: 100 },
-    signal,
-    timeout: sourceReadTimeout
+    signal
   })
 }
 
@@ -43,7 +41,7 @@ export function getSourceDiffContent(
 ) {
   return request.get<SourceDiffContent>(
     `${workspaceUrl(projectId)}/diff/${encodeURIComponent(fileKey)}`,
-    { params: { ...pair, cursor, limit: 200 }, signal, timeout: sourceReadTimeout }
+    { params: { ...pair, cursor, limit: 200 }, signal }
   )
 }
 

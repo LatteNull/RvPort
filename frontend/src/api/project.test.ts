@@ -10,7 +10,7 @@ const { request } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('./request', () => ({ default: request, UPLOAD_REQUEST_TIMEOUT_MS: 300_000 }))
+vi.mock('./request', () => ({ default: request }))
 
 import {
   createProjectArchive,
@@ -612,8 +612,7 @@ describe('project API contract', () => {
       '/projects/project-1/sources/archive',
       expect.any(FormData),
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 300_000
+        headers: { 'Content-Type': 'multipart/form-data' }
       }
     )
     expect(request.post).toHaveBeenNthCalledWith(2, '/projects/project-1/sources/git-sync', {
