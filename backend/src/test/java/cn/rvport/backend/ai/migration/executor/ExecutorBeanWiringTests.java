@@ -20,6 +20,7 @@ class ExecutorBeanWiringTests {
             .withBean(AiMigrationExecutorProperties.class,
                     () -> AiMigrationExecutorProperties.forMode("process", null, null))
             .withBean(AuditLogService.class, () -> mock(AuditLogService.class))
+            .withBean(ExecutorIsolationProperties.class,ExecutorIsolationProperties::defaults)
             .withUserConfiguration(ExecutorContainerService.class);
 
     @Test
@@ -36,6 +37,7 @@ class ExecutorBeanWiringTests {
                 .withBean(AiMigrationExecutorProperties.class, () -> new AiMigrationExecutorProperties(
                         "container", "my-img:1", null, null, null, null, null, null, null, "/w", "/hw"))
                 .withBean(AuditLogService.class, () -> mock(AuditLogService.class))
+                .withBean(ExecutorIsolationProperties.class,ExecutorIsolationProperties::defaults)
                 .withUserConfiguration(ExecutorContainerService.class)
                 .run(context -> {
                     assertThat(context).hasNotFailed();

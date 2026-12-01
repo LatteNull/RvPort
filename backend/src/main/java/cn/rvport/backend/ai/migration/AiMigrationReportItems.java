@@ -58,8 +58,8 @@ final class AiMigrationReportItems {
                 synthEvidence.putIfAbsent("factKind", "manual");
                 findings.add(toManualFinding(item, original, Map.copyOf(synthEvidence), filePath));
             } else if ("SCANNER".equals(origin)) {
-                // ── 扫描条目：走既有逻辑 ──
-                if (evidence.get("scannerFindingId") == null) {
+                // ── 扫描条目：走既有逻辑（上游的 instanceof 空白校验形态） ──
+                if (!(evidence.get("scannerFindingId") instanceof String scannerId) || scannerId.isBlank()) {
                     // SCANNER 条目必带 scannerFindingId（快照工厂契约）；防御性跳过
                     skipped.add(text(item.get("title")));
                     continue;
@@ -75,7 +75,7 @@ final class AiMigrationReportItems {
     /** SCANNER 条目 → FindingView（原有逻辑，不改）。 */
     private static FindingView toFinding(Map<String, Object> item, Map<String, Object> original,
             Map<String, Object> evidence) {
-        UUID id = uuid(item.get("sourceRefId"));
+        UUID id = uuid(item.get("id"));
         return new FindingView(
                 id,
                 uuid(item.get("projectId")),
@@ -86,9 +86,9 @@ final class AiMigrationReportItems {
                 text(original.get("severity")),
                 text(original.get("title")),
                 text(original.get("description")),
-                text(original.get("filePath")),
-                integer(original.get("lineStart")),
-                integer(original.get("lineEnd")),
+                text(item.get("relativePath")),
+                integer(item.get("startLine")),
+                integer(item.get("endLine")),
                 text(evidence.get("symbol")) != null ? text(evidence.get("symbol")) : text(original.get("symbol")),
                 evidence,
                 text(original.get("suggestion")),

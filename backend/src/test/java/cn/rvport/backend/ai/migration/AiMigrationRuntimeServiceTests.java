@@ -37,6 +37,95 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class AiMigrationRuntimeServiceTests {
+    private AiMigrationRuntimeService wired(cn.rvport.backend.source.baseline.SourceAiPublicationService publication) {
+        return new AiMigrationRuntimeService(repository,kbScanRepository,sourceRepository,reportSource,statusWriter,agentRuntime,
+                storedArtifactService,archiveCandidateRegistrar,mapper,fixedSources,publication);
+    }
+    @Test void publishedReportProjectionIsStagedBeforeSuccessAndAppliedBeforeArchive()throws Exception {
+        UUID report=UUID.randomUUID();var request=new AiMigrationInput(project,runId,scanRun,revision,report,"ctx",selection,Map.of());
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        var result=new AiMigrationAgentRuntime.Executed(executedResult(),new byte[0]);
+        when(publication.resume(request,context)).thenReturn(Optional.of(result));
+        var receipt=Map.<String,Object>of("status","PUBLISHED","commit","b".repeat(40));when(publication.publish(request,context)).thenReturn(receipt);
+        wired(publication).migrate(request,context);
+        var order=org.mockito.Mockito.inOrder(publication,statusWriter,repository,archiveCandidateRegistrar);
+        order.verify(publication).resume(request,context);order.verify(publication).publish(request,context);
+        order.verify(statusWriter).stage(eq(report),eq(runId),eq(1L),eq(receipt),eq(revision),eq(List.of(
+                new MigrationStatusWriter.StatusEntry("finding:a","MIGRATED"),new MigrationStatusWriter.StatusEntry("finding:b","MIGRATION_NO_WORK"),new MigrationStatusWriter.StatusEntry("finding:c","MIGRATION_PENDING"))));
+        order.verify(repository).finish(eq(runId),eq("SUCCEEDED"),eq(3),eq(1),eq(1),eq(1),any());
+        order.verify(statusWriter).apply(report,runId,1);order.verify(archiveCandidateRegistrar).registerAiMigration(any(),any(),any());
+        org.mockito.Mockito.verifyNoInteractions(agentRuntime,reportSource);
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"review-missing","review-changed","projection-missing","projection-changed"})
+    void changedReviewOrMigrationProjectionCannotStartAgent(String scenario)throws Exception {
+        UUID report=UUID.randomUUID();var values=new java.util.LinkedHashMap<String,Object>();
+        values.put("reportReviewRevision",3L);values.put("reportMigrationProjectionVersion",4L);
+        String field=scenario.startsWith("review")?"reportReviewRevision":"reportMigrationProjectionVersion";
+        if(scenario.endsWith("missing"))values.remove(field);else values.put(field,100L);
+        var request=new AiMigrationInput(project,runId,scanRun,revision,report,"ctx",selection,values);
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        when(reportSource.requireUnchanged(project,report,"ctx")).thenReturn(new AiMigrationReportSource.ReportItems(report,"ctx",List.of(),3,4));
+        assertThatThrownBy(()->wired(publication).migrate(request,context)).extracting("code").isEqualTo("AI_MIGRATION_REPORT_STALE");
+        org.mockito.Mockito.verifyNoInteractions(agentRuntime,fixedSources);verify(publication,never()).begin(any(),any());
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"source-error","migration-error","io","abort-error"})
+    void unvalidatedExecutionReleasesLeaseAndPreservesFailureClassification(String scenario)throws Exception {
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        var session=new cn.rvport.backend.source.baseline.SourceRepairSession(UUID.randomUUID(),project,actor,taskId,UUID.randomUUID(),
+                cn.rvport.backend.source.baseline.SourceRepairSession.Kind.AI_REPAIR,"a".repeat(40),2,1,
+                cn.rvport.backend.source.baseline.SourceRepairSession.Status.ACTIVE,java.time.OffsetDateTime.now().plusMinutes(15),temporary.toString());
+        when(publication.begin(input,context)).thenReturn(session);
+        if(scenario.equals("source-error")||scenario.equals("migration-error")) {
+            String code=scenario.equals("source-error")?"SOURCE_INPUT_SUPERSEDED":"AI_MIGRATION_REPORT_STALE";
+            when(agentRuntime.run(any(),any(),any(),any(),any())).thenThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT,code,"fixture"));
+            assertThatThrownBy(()->wired(publication).migrate(input,context)).extracting("code").isEqualTo(code);
+        } else {
+            when(agentRuntime.run(any(),any(),any(),any(),any())).thenThrow(new IOException("AI_MIGRATION_AGENT_FAILED"));
+            if(scenario.equals("abort-error"))org.mockito.Mockito.doThrow(new IllegalStateException("retry cleanup")).when(publication).abort(session,context);
+            assertThatThrownBy(()->wired(publication).migrate(input,context)).extracting("errorCode").isEqualTo(TaskErrorCode.HANDLER_FAILED);
+        }
+        verify(publication).abort(session,context);verify(publication,never()).checkpoint(any(),any(),any(),any());verify(publication,never()).publish(any(),any());
+    }
+    @Test void checkpointRecoveryIoAndRunIdentityCannotCallModel()throws Exception {
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        when(publication.resume(input,context)).thenThrow(new IOException("SOURCE_COMMIT_UNAVAILABLE"));
+        assertThatThrownBy(()->wired(publication).migrate(input,context)).isInstanceOf(TaskExecutionException.class);
+        var wrong=new AiMigrationInput(project,UUID.randomUUID(),scanRun,revision,selection,Map.of());
+        assertThatThrownBy(()->wired(publication).migrate(wrong,context)).extracting("errorCode").isEqualTo(TaskErrorCode.PROJECT_MISMATCH);
+        org.mockito.Mockito.verifyNoInteractions(agentRuntime,fixedSources);
+    }
+    @Test void durableValidatedResultResumesPublicationWithoutCallingModelOrRevalidatingCurrentReport()throws Exception {
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        var executed=new AiMigrationAgentRuntime.Executed(executedResult(),new byte[0]);
+        when(publication.resume(input,context)).thenReturn(Optional.of(executed));
+        when(publication.publish(input,context)).thenReturn(Map.of("status","PUBLISHED","commit","b".repeat(40)));
+        var wired=new AiMigrationRuntimeService(repository,kbScanRepository,sourceRepository,reportSource,statusWriter,agentRuntime,
+                storedArtifactService,archiveCandidateRegistrar,mapper,fixedSources,publication);
+        wired.migrate(input,context);
+        verify(publication).publish(input,context);
+        org.mockito.Mockito.verifyNoInteractions(agentRuntime,fixedSources,reportSource);
+        verify(repository).finish(eq(runId),eq("SUCCEEDED"),any(Integer.class),any(Integer.class),any(Integer.class),any(Integer.class),any());
+    }
+    @Test void freshExecutionCheckpointsBeforePublicationAndDoesNotAbortValidatedLease()throws Exception {
+        var publication=mock(cn.rvport.backend.source.baseline.SourceAiPublicationService.class);
+        var session=new cn.rvport.backend.source.baseline.SourceRepairSession(UUID.randomUUID(),project,actor,taskId,UUID.randomUUID(),
+                cn.rvport.backend.source.baseline.SourceRepairSession.Kind.AI_REPAIR,"a".repeat(40),2,1,
+                cn.rvport.backend.source.baseline.SourceRepairSession.Status.ACTIVE,java.time.OffsetDateTime.now().plusMinutes(15),temporary.toString());
+        var executed=new AiMigrationAgentRuntime.Executed(executedResult(),new byte[0]);
+        when(publication.resume(input,context)).thenReturn(Optional.empty());when(publication.begin(input,context)).thenReturn(session);
+        when(agentRuntime.run(any(),any(),any(),eq(context),eq(runId))).thenReturn(executed);
+        when(publication.publish(input,context)).thenReturn(Map.of("status","NO_CHANGES"));
+        var wired=new AiMigrationRuntimeService(repository,kbScanRepository,sourceRepository,reportSource,statusWriter,agentRuntime,
+                storedArtifactService,archiveCandidateRegistrar,mapper,fixedSources,publication);
+        wired.migrate(input,context);
+        var ordered=org.mockito.Mockito.inOrder(publication,agentRuntime);
+        ordered.verify(publication).resume(input,context);ordered.verify(publication).begin(input,context);
+        ordered.verify(agentRuntime).run(any(),any(),any(),eq(context),eq(runId));
+        ordered.verify(publication).checkpoint(input,context,session,executed);ordered.verify(publication).publish(input,context);
+        verify(publication,never()).abort(any(),any());
+    }
 
     final UUID project = UUID.randomUUID();
     final UUID actor = UUID.randomUUID();
@@ -56,9 +145,11 @@ class AiMigrationRuntimeServiceTests {
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     final AiMigrationReportSource reportSource = mock(AiMigrationReportSource.class);
     final MigrationStatusWriter statusWriter = mock(MigrationStatusWriter.class);
+    final cn.rvport.backend.report.review.ReportSourceMaterializer fixedSources = mock(cn.rvport.backend.report.review.ReportSourceMaterializer.class);
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path temporary;
     final AiMigrationRuntimeService service = new AiMigrationRuntimeService(repository, kbScanRepository,
             sourceRepository, reportSource, statusWriter, agentRuntime, storedArtifactService,
-            archiveCandidateRegistrar, mapper);
+            archiveCandidateRegistrar, mapper, fixedSources);
     final ModelExecutionSelection selection = new ModelExecutionSelection(actor, profileId, runtimeId);
     final TaskExecutionContext context = mock(TaskExecutionContext.class);
     final AiMigrationInput input = new AiMigrationInput(project, runId, scanRun, revision, selection, Map.of());
@@ -74,10 +165,15 @@ class AiMigrationRuntimeServiceTests {
                 finding("finding:b", "macro_invocation"),
                 finding("finding:c", "compiler_flag")));
         when(sourceRepository.findById(revision)).thenReturn(Optional.of(revision()));
+        when(fixedSources.prepare(any())).thenAnswer(call->{
+            var root=java.nio.file.Files.createTempDirectory(temporary,"fixed-");
+            return new cn.rvport.backend.report.review.ReportSourceMaterializer.Materialized(root,root.resolve("source"),"git:fixed");
+        });
         doAnswer(invocation -> ((java.util.function.Supplier<?>) invocation.getArgument(0)).get())
                 .when(context).publish(any(java.util.function.Supplier.class));
         when(storedArtifactService.storeFile(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(artifact());
+        when(storedArtifactService.storeImmutable(any(),any())).thenReturn(artifact());
     }
 
     @Test
@@ -88,11 +184,11 @@ class AiMigrationRuntimeServiceTests {
     }
 
     @Test
-    void 工作副本缺失拒绝() throws Exception {
-        when(sourceRepository.findById(revision)).thenReturn(Optional.of(new SourceRevisionView(revision, project,
-                null, "v1", null, null, null, null, null, "  ", null, true, actor, null)));
+    void 固定源码缺失拒绝而不回退可变工作副本() throws Exception {
+        when(fixedSources.prepare(any())).thenThrow(new IOException("SOURCE_COMMIT_UNAVAILABLE"));
         assertThatThrownBy(() -> service.migrate(input, context))
-                .hasMessageContaining("源码工作副本不存在");
+                .hasMessageContaining("SOURCE_COMMIT_UNAVAILABLE");
+        verify(agentRuntime,never()).run(any(),any(),any(),any(),any());
     }
 
     @Test
@@ -133,6 +229,12 @@ class AiMigrationRuntimeServiceTests {
 
         service.migrate(input, context);
 
+        var fixedPath=org.mockito.ArgumentCaptor.forClass(java.nio.file.Path.class);
+        verify(agentRuntime).run(any(),fixedPath.capture(),eq(selection),eq(context),eq(runId));
+        assertThat(fixedPath.getValue().startsWith(temporary)).isTrue();
+        assertThat(fixedPath.getValue()).isNotEqualTo(java.nio.file.Path.of("/tmp/working-copy"));
+        assertThat(java.nio.file.Files.exists(fixedPath.getValue().getParent())).isFalse();
+
         verify(repository).markRunning(runId);
         verify(storedArtifactService).storeFile(eq(project), eq(taskId), eq(StoredArtifactOwnerType.AI_MIGRATION),
                 eq(runId), eq("MIGRATION_DIFF"), any(), contains("diff"), any(), eq(".patch"), eq(context));
@@ -140,6 +242,13 @@ class AiMigrationRuntimeServiceTests {
                 eq(runId), eq("MIGRATION_RESULT"), any(), eq("application/json"), any(), eq(".json"), eq(context));
         verify(repository).finish(eq(runId), eq("SUCCEEDED"), eq(3), eq(1), eq(1), eq(1), any());
         verify(archiveCandidateRegistrar).registerAiMigration(any(), any(), any());
+    }
+
+    @Test void 其他项目的源码身份不可物化() throws Exception {
+        when(sourceRepository.findById(revision)).thenReturn(Optional.of(new SourceRevisionView(revision,UUID.randomUUID(),
+                cn.rvport.backend.source.SourceRevisionType.ARCHIVE,"v1",null,null,null,null,null,"/tmp/untrusted",null,true,actor,null)));
+        assertThatThrownBy(()->service.migrate(input,context)).extracting("errorCode").isEqualTo(TaskErrorCode.PROJECT_MISMATCH);
+        verify(fixedSources,never()).prepare(any());
     }
 
     @Test

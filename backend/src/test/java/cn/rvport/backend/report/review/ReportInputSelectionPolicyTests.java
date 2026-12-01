@@ -14,6 +14,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ReportInputSelectionPolicyTests {
+    @Test void migrationIsVersionedProvenanceAndNeverDuplicatesDefects() {
+        UUID run=UUID.randomUUID();
+        when(sources.migration(project,revision)).thenReturn(Optional.of(Map.of("id",run,"status","SUCCEEDED","resultSchemaVersion","migration.v2:1")));
+        var first=policy.current(project);
+        var source=first.sources().stream().filter(s->s.type().equals("AI_MIGRATION_RESULT")).findFirst().orElseThrow();
+        assertThat(source.reasonCode()).isEqualTo("RESULT_PROVENANCE");assertThat(source.candidates()).isEmpty();assertThat(source.findings()).isEmpty();
+        verify(sources,never()).findings("AI_MIGRATION_RESULT",run);
+        when(sources.migration(project,revision)).thenReturn(Optional.of(Map.of("id",run,"status","SUCCEEDED","resultSchemaVersion","migration.v2:2")));
+        assertThat(policy.current(project).contextHash()).isNotEqualTo(first.contextHash());
+    }
     final UUID project=UUID.randomUUID(),revision=UUID.randomUUID(),sourceEnv=UUID.randomUUID(),targetEnv=UUID.randomUUID(),buildId=UUID.randomUUID();
     final KbScanContextService contexts=mock(KbScanContextService.class);
     final ProjectRuntimeEnvironmentRepository environments=mock(ProjectRuntimeEnvironmentRepository.class);

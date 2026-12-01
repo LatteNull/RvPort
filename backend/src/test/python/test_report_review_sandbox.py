@@ -56,6 +56,45 @@ def test_rejects_symlinks_and_nonroot_without_fallback(tmp_path):
             sandbox.restrict(tmp_path)
 
 
+def test_migration_child_can_edit_source_but_not_git_inputs_or_other_projects(tmp_path):
+    workspace = tmp_path / "migration"
+    for part in ("input", "baseline", "source", ".opencode", ".git"):
+        (workspace / part).mkdir(parents=True)
+    for part in ("input", "baseline", "source", ".git"):
+        (workspace / part / "probe").write_text("original")
+    executable = workspace / "source/build.sh"
+    executable.write_text("#!/bin/sh\nexit 0\n")
+    executable.chmod(0o755)
+    secret = tmp_path / "other-project"
+    secret.write_text("private")
+    code = """
+from pathlib import Path
+import os
+assert Path('source/probe').read_text() == 'original'
+Path('source/probe').write_text('edited')
+assert os.access('source/build.sh', os.X_OK)
+for name in ('input/probe', 'baseline/probe'):
+    assert Path(name).read_text() == 'original'
+    try: Path(name).write_text('corrupt')
+    except PermissionError: pass
+    else: raise AssertionError('immutable input writable')
+for name in ('.git/probe', SECRET):
+    try: Path(name).read_text()
+    except PermissionError: pass
+    else: raise AssertionError('private data readable')
+Path('output/result').write_text('ok')
+assert 'RVPORT_DATABASE_PASSWORD' not in os.environ
+""".replace('SECRET', repr(str(secret)))
+    # tmp_path 的父目录权限不构成测试的唯一防线；子进程以 cwd 读取受 Landlock 管理的路径。
+    env = dict(os.environ, RVPORT_REPORT_REVIEW_SANDBOX=str(workspace), RVPORT_SANDBOX_WRITABLE_SOURCE="1",
+               RVPORT_DATABASE_PASSWORD="fake")
+    result = subprocess.run([sys.executable, str(SCRIPT.resolve()), sys.executable, "-c", code], cwd=workspace,
+                            env=env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert (workspace / "source/probe").read_text() == "edited"
+    assert (workspace / ".git/probe").read_text() == "original"
+
+
 def test_missing_configuration_and_kernel_failure_are_explicit():
     with patch.dict(os.environ, {}, clear=True):
         assert sandbox.main([]) == 126

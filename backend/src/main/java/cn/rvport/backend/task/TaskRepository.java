@@ -26,6 +26,12 @@ public class TaskRepository {
         this.dsl = dsl;
     }
 
+    /** 只取已授权任务对应的安全失败诊断，不读取报告 manifest 或模型输出。 */
+    public Optional<JSONB> reportDiagnostics(UUID task) {
+        return dsl.fetchOptional("select summary->'diagnostics' as diagnostics from reports where task_id=? and jsonb_typeof(summary->'diagnostics')='object'",task)
+                .map(row->row.get("diagnostics",JSONB.class));
+    }
+
     public TaskView create(TaskCreateCommand command, String inputSnapshotJson) {
         TasksRecord record = dsl.insertInto(TASKS)
                 .set(TASKS.PROJECT_ID, command.projectId())
@@ -230,6 +236,22 @@ public class TaskRepository {
                         .and(TASKS.STATUS.eq(TaskStatus.RUNNING.name())))
                 .returning()
                 .fetchOne();
+        return record == null ? null : TaskView.from(record);
+    }
+
+    /** 检查点报告在旧 attempt 已被围栏后进入持久待投递；不重写原输入、操作者或累计预算。 */
+    public TaskView resumeReportWorkerLost(UUID taskId, int maxAttempts, String message) {
+        TasksRecord record = dsl.update(TASKS)
+                .set(TASKS.STATUS, TaskStatus.PENDING.name())
+                .set(TASKS.RETRY_COUNT, TASKS.RETRY_COUNT.add(1))
+                .set(TASKS.MESSAGE, message)
+                .set(TASKS.ERROR_CODE, TaskErrorCode.WORKER_LOST)
+                .set(TASKS.ERROR_MESSAGE, message)
+                .where(TASKS.ID.eq(taskId)
+                        .and(TASKS.TYPE.eq("REPORT_GENERATE"))
+                        .and(TASKS.STATUS.eq(TaskStatus.RUNNING.name()))
+                        .and(TASKS.RETRY_COUNT.lt(maxAttempts - 1)))
+                .returning().fetchOne();
         return record == null ? null : TaskView.from(record);
     }
 

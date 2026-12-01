@@ -32,7 +32,7 @@ def protect(path, writable=False):
             if entry.is_symlink():
                 raise ValueError("REPORT_AI_WORKSPACE_PATH_UNSAFE")
             os.chown(entry, UID if writable else 0, UID if writable else 0)
-            mode = 0o700 if entry.is_dir() else 0o600
+            mode = 0o700 if entry.is_dir() or entry.stat().st_mode & 0o111 else 0o600
             os.chmod(entry, mode if writable else (0o555 if entry.is_dir() else 0o444))
 
 
@@ -40,10 +40,13 @@ def restrict(workspace):
     if sys.platform != "linux" or os.geteuid() != 0:
         raise RuntimeError("REPORT_AI_SANDBOX_UNAVAILABLE")
     workspace = Path(workspace).resolve(strict=True)
-    for name in ("input", "source"):
+    migration = os.environ.get("RVPORT_SANDBOX_WRITABLE_SOURCE") == "1"
+    for name in (("input", "baseline", ".opencode") if migration else ("input", "source")):
         protect(workspace / name)
     os.chmod(workspace, 0o755)
     writable = [workspace / "output", workspace / ".runtime"]
+    if migration:
+        writable.append(workspace / "source")
     for path in writable:
         path.mkdir(exist_ok=True)
     (workspace / ".runtime/codex").mkdir(exist_ok=True)
@@ -65,7 +68,9 @@ def restrict(workspace):
     try:
         readonly = [Path(p) for p in ("/usr", "/bin", "/lib", "/lib64", "/opt", "/etc", "/proc/self",
                                      "/proc/cpuinfo", "/proc/meminfo", "/proc/sys", "/dev/urandom")]
-        for path, allowed in [(p, READ) for p in readonly + [workspace]] + [(p, handled) for p in writable] + [(Path("/dev/null"), READ | 2)]:
+        inputs = ([workspace / name for name in ("input", "baseline", ".opencode", "opencode.json", "dsh-rvport-provider.patch.yml")]
+                  if migration else [workspace])
+        for path, allowed in [(p, READ) for p in readonly + inputs] + [(p, handled) for p in writable] + [(Path("/dev/null"), READ | 2)]:
             if not path.exists():
                 continue
             fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
@@ -94,7 +99,7 @@ def main(argv):
                  "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "DEEPSEEK_API_KEY",
                  "RVPORT_AGENT_API_KEY", "RVPORT_AGENT_BASE_URL", "RVPORT_AGENT_MODEL",
                  "OPENCODE_CONFIG",
-                 "RVPORT_REPORT_REVIEW_SANDBOX"}
+                 "RVPORT_REPORT_REVIEW_SANDBOX", "RVPORT_SANDBOX_WRITABLE_SOURCE"}
     safe = {key: value for key, value in os.environ.items() if key in permitted}
     os.environ.clear()
     os.environ.update(safe)

@@ -3,6 +3,8 @@ package cn.rvport.backend.report.review;
 import cn.rvport.backend.source.SourceRevisionType;
 import cn.rvport.backend.source.SourceRevisionView;
 import cn.rvport.backend.source.archive.SourceArchiveExtractor;
+import cn.rvport.backend.source.baseline.ManagedSourceGit;
+import cn.rvport.backend.source.baseline.SourceWorkspaceRepository;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,8 +20,15 @@ import org.springframework.stereotype.Component;
 public class ReportSourceMaterializer {
     private final SourceArchiveExtractor extractor;
     private final GitArchive git;
-    @Autowired public ReportSourceMaterializer(SourceArchiveExtractor extractor) { this(extractor,ReportSourceMaterializer::archive); }
-    ReportSourceMaterializer(SourceArchiveExtractor extractor,GitArchive git) { this.extractor=extractor; this.git=git; }
+    private final SourceWorkspaceRepository workspaces;
+    private final ManagedSourceGit managedGit;
+    @Autowired public ReportSourceMaterializer(SourceArchiveExtractor extractor,SourceWorkspaceRepository workspaces,ManagedSourceGit managedGit) {
+        this.extractor=extractor; this.git=ReportSourceMaterializer::archive; this.workspaces=workspaces; this.managedGit=managedGit;
+    }
+    public ReportSourceMaterializer(SourceArchiveExtractor extractor) { this(extractor,ReportSourceMaterializer::archive); }
+    ReportSourceMaterializer(SourceArchiveExtractor extractor,GitArchive git) {
+        this.extractor=extractor; this.git=git; this.workspaces=null; this.managedGit=null;
+    }
     interface GitArchive { void write(Path repository,String commit,Path target) throws IOException,InterruptedException; }
     public record Materialized(Path temporaryRoot,Path sourceRoot,String sourceDigest) implements AutoCloseable {
         @Override public void close() throws IOException { remove(temporaryRoot); }
@@ -27,6 +36,19 @@ public class ReportSourceMaterializer {
     public Materialized prepare(SourceRevisionView revision) throws IOException,InterruptedException {
         Path temporary=Files.createTempDirectory("rvport-report-source-");
         try {
+            if(workspaces!=null) {
+                var fixed=workspaces.revision(revision.projectId(),revision.id());
+                if(fixed.isPresent()) {
+                    var workspace=workspaces.find(revision.projectId()).orElseThrow(()->new IOException("SOURCE_REPOSITORY_UNAVAILABLE"));
+                    Path repository=Path.of(workspace.repositoryPath());
+                    // 即使当前是 EDITING/PENDING，也必须能读取已登记历史；禁止用 active/head 替换固定身份。
+                    if(!fixed.get().tree().equals(managedGit.tree(repository,fixed.get().commit())))
+                        throw new IOException("SOURCE_OBJECT_IDENTITY_MISMATCH");
+                    Path source=temporary.resolve("source");
+                    managedGit.materialize(repository,fixed.get().commit(),source);
+                    return new Materialized(temporary,source,"git:"+fixed.get().commit());
+                }
+            }
             Path archive; String filename; String digest;
             if(revision.revisionType()==SourceRevisionType.ARCHIVE) {
                 if(revision.archivePath()==null) throw new IOException("SOURCE_ARCHIVE_UNAVAILABLE");

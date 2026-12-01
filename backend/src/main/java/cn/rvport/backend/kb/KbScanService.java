@@ -109,15 +109,10 @@ public class KbScanService {
         validateWorkingCopy(sourceRevision);
         KbScanContextService.Selection selection = scanContextService.resolve(projectId, sourceRevision.id());
 
-        String language = defaultText(request == null ? null : request.language(), defaultLanguage());
-        String targetArch = defaultText(properties.kbScan() == null ? null : properties.kbScan().targetArch(), "riscv64");
-        String sourceArch = normalizeSourceArch(defaultText(request == null ? null : request.sourceArch(), defaultSourceArch()));
-        String ruleVersion = blankToNull(request == null ? null : request.ruleVersion());
-        Map<String, Object> scanScope = scanScope(request == null ? null : request.scanScope());
-        List<String> excludePaths = excludePaths(request == null ? null : request.excludePaths());
-        var identity = cn.rvport.backend.analysis.AnalysisInputPlan.Identity.of(language,
-                defaultText(request == null ? null : request.sourceArch(), defaultSourceArch()), targetArch,
-                scanScope, excludePaths, rulesDigest());
+        var options=resolveOptions(request);
+        var identity=options.identity();
+        String language=String.join(",",identity.effectiveLanguages()),sourceArch=identity.effectiveSourceArch(),targetArch=identity.targetArch();
+        String ruleVersion=options.ruleVersion();Map<String,Object> scanScope=options.scanScope();List<String> excludePaths=options.excludePaths();
         var plan = sourcePlans.createKb(sourceRevision, identity);
         if (selection.ready()) {
             var artifact = storedArtifactService.findByOwner(cn.rvport.backend.artifact.StoredArtifactOwnerType.BUILD_VALIDATION,
@@ -188,6 +183,18 @@ public class KbScanService {
         try { return cn.rvport.backend.analysis.AnalysisDirectoryFingerprint.digest(rules.toAbsolutePath().normalize()); }
         catch (java.io.IOException ex) { throw new ApiException(HttpStatus.CONFLICT, "ANALYSIS_RULES_UNAVAILABLE", "扫描规则不可用 / Scan rules are unavailable"); }
     }
+
+    /** 与基线确认共用参数解析；只检查配置，不创建任务或读取用户远端。 */
+    public ResolvedOptions resolveOptions(KbScanRequest request) {
+        String language=defaultText(request==null?null:request.language(),defaultLanguage());
+        String target=defaultText(properties.kbScan()==null?null:properties.kbScan().targetArch(),"riscv64");
+        String arch=defaultText(request==null?null:request.sourceArch(),defaultSourceArch());
+        var scope=scanScope(request==null?null:request.scanScope());var excludes=excludePaths(request==null?null:request.excludePaths());
+        var identity=cn.rvport.backend.analysis.AnalysisInputPlan.Identity.of(language,arch,target,scope,excludes,rulesDigest());
+        return new ResolvedOptions(identity,blankToNull(request==null?null:request.ruleVersion()),scope,excludes);
+    }
+    public record ResolvedOptions(cn.rvport.backend.analysis.AnalysisInputPlan.Identity identity,String ruleVersion,
+            Map<String,Object> scanScope,List<String> excludePaths) { }
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public KbScanResponse get(UUID scanId, UUID actorUserId, boolean superAdmin) {

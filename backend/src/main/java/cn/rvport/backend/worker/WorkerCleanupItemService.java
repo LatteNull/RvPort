@@ -28,6 +28,7 @@ class WorkerCleanupItemService {
     private final TaskEventService taskEventService;
     private final TaskSecretPayloadService taskSecretPayloadService;
     private final TaskDomainFinalizationService domainFinalization;
+    private final int maxAttempts;
 
     WorkerCleanupItemService(
             WorkerInstanceRepository workerInstanceRepository,
@@ -37,12 +38,24 @@ class WorkerCleanupItemService {
             TaskSecretPayloadService taskSecretPayloadService,
             TaskDomainFinalizationService domainFinalization
     ) {
+        this(workerInstanceRepository, runtimeHandleRepository, taskRepository, taskEventService,
+                taskSecretPayloadService, domainFinalization,
+                new cn.rvport.backend.config.TaskQueueProperties("task", "task", "task", null, null, null, 3));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    WorkerCleanupItemService(WorkerInstanceRepository workerInstanceRepository,
+            TaskRuntimeHandleRepository runtimeHandleRepository, TaskRepository taskRepository,
+            TaskEventService taskEventService, TaskSecretPayloadService taskSecretPayloadService,
+            TaskDomainFinalizationService domainFinalization,
+            cn.rvport.backend.config.TaskQueueProperties queueProperties) {
         this.workerInstanceRepository = workerInstanceRepository;
         this.runtimeHandleRepository = runtimeHandleRepository;
         this.taskRepository = taskRepository;
         this.taskEventService = taskEventService;
         this.taskSecretPayloadService = taskSecretPayloadService;
         this.domainFinalization = domainFinalization;
+        this.maxAttempts = queueProperties.maxAttempts();
     }
 
     @Transactional
@@ -64,6 +77,13 @@ class WorkerCleanupItemService {
         }
         List<TaskView> failedTasks = new ArrayList<>();
         for (UUID taskId : taskIds) {
+            TaskView resumed = taskRepository.resumeReportWorkerLost(taskId, maxAttempts,
+                    "Worker 失联，等待从报告检查点恢复 / Worker lost; awaiting report checkpoint recovery");
+            if (resumed != null) {
+                taskEventService.append(resumed.projectId(), resumed.id(), TaskEventType.QUEUED,
+                        TaskStatus.PENDING, resumed.progress(), resumed.message());
+                continue;
+            }
             TaskView failed = taskRepository.failRunningWorkerLost(taskId, WORKER_LOST_MESSAGE);
             if (failed == null) {
                 continue;

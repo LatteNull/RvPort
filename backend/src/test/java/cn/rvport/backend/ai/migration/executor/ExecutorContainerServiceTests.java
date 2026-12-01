@@ -20,6 +20,7 @@ class ExecutorContainerServiceTests {
 
     /** 记录调用并按剧本回放的 docker stub。 */
     static class StubCli implements ExecutorContainerService.DockerCli {
+        @Override public boolean ownsContainer(String name) {return true;}
         final List<List<String>> commands = new ArrayList<>();
         /** 每条 kill 命令被下发时的时间戳（纳秒），用于断言 kill 相对超时的先后。 */
         final List<Long> killTimesNanos = new ArrayList<>();

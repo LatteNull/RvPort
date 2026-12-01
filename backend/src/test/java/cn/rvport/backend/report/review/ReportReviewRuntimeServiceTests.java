@@ -66,6 +66,20 @@ class ReportReviewRuntimeServiceTests {
         verify(reviews).finish(report,"NOT_PUBLISHED",Map.of("execution","FAILED","errorCode","REPORT_GENERATION_FAILED"));
         verifyNoInteractions(artifacts,publication,archives);
     }
+    @Test void resourceFailuresKeepTypedDiagnosticsAndTransientFailuresKeepRetryableCode() throws Exception {
+        var failure=new ReportAiFailure("REPORT_AI_REVIEW_INPUT_TOO_LARGE","MATERIALIZE","SIZE",100,90,"bytes",true)
+                .context(Map.of("totalItems",828,"validatedItems",0));
+        when(ai.run(manifest,bound,ctx)).thenThrow(failure);
+        assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOfSatisfying(TaskExecutionException.class,
+                error->{assertThat(error.errorCode()).isEqualTo("REPORT_AI_REVIEW_INPUT_TOO_LARGE");assertThat(new TaskRetryPolicy().shouldRetry(error.errorCode())).isFalse();});
+        verify(reviews).finish(report,"NOT_PUBLISHED",Map.of("execution","FAILED","errorCode",failure.getMessage(),"diagnostics",failure.diagnostics()));
+        for(String code:List.of("REPORT_AI_TIMEOUT","REPORT_AI_EXECUTION_FAILED")) {
+            doThrow(new IOException(code)).when(ai).run(manifest,bound,ctx);
+            assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOfSatisfying(TaskExecutionException.class,
+                    error->{assertThat(error.errorCode()).isEqualTo(code);assertThat(new TaskRetryPolicy().shouldRetry(error.errorCode())).isTrue();});
+        }
+        verifyNoInteractions(artifacts,publication,archives);
+    }
     @Test void leaseLossDoesNotLetOldWorkerMarkReportFailed() throws Exception {
         when(ai.run(manifest,bound,ctx)).thenThrow(new TaskAttemptLostException());
         assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOf(TaskAttemptLostException.class);

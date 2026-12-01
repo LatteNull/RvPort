@@ -108,6 +108,19 @@ class AiMigrationServiceTests {
     }
 
     @Test
+    void 专项分析报告无需额外KB成功记录() {
+        when(kbScanRepository.findLatestSucceededRunBySourceRevision(project, revision)).thenReturn(Optional.empty());
+        var task = service.create(project, null, actor, false, null);
+        verify(repository).createRun(any(UUID.class), eq(project), org.mockito.ArgumentMatchers.isNull(),
+                eq(revision), eq(task.id()), eq(profileId), eq(runtimeId), any(), any());
+        var command = ArgumentCaptor.forClass(TaskCreateCommand.class);
+        verify(taskService).create(command.capture());
+        assertThat(command.getValue().inputSnapshot().get("scanRunId")).isNull();
+        assertThat(command.getValue().inputSnapshot().get("sourceRevisionId")).isEqualTo(revision);
+        assertThat(command.getValue().inputSnapshot()).containsKey("reportId");
+    }
+
+    @Test
     void 任务输入里的运行id与实际创建的运行一致() {
         // 回归：运行 ID 此前在任务创建之后才生成，从不写入任务输入，
         // 导致所有 AI_MIGRATION 任务的 tasks.resource_id 恒为 NULL。
@@ -299,6 +312,31 @@ class AiMigrationServiceTests {
     private AiMigrationRunView runView() {
         return new AiMigrationRunView(runId, project, taskId, scanRun, revision, "SUCCEEDED",
                 Map.of(), 3, 2, 1, 0, profileId, runtimeId, null, null, null);
+    }
+    @Test void 版本化下载固定所选视图且原始模型结果永远保留第一版() {
+        var run=runView();when(repository.findRun(runId)).thenReturn(Optional.of(new AiMigrationRunView(run.id(),project,taskId,scanRun,revision,
+                "SUCCEEDED",Map.of("artifactVersion",3L),3,2,1,0,profileId,runtimeId,null,null,null)));
+        var resource=new org.springframework.core.io.ByteArrayResource("fixed".getBytes());
+        for(var kind:AiMigrationService.ArtifactKind.values()) {
+            String type=kind.artifactType()+"_V"+(kind==AiMigrationService.ArtifactKind.RESULT?1:3);
+            var artifact=new cn.rvport.backend.artifact.StoredArtifactView(UUID.randomUUID(),project,taskId,
+                    cn.rvport.backend.artifact.StoredArtifactOwnerType.AI_MIGRATION,runId,type,"bucket","key",kind.contentType(),5,"sha",Map.of(),null);
+            when(storedArtifactRepository.findByOwner(any(),eq(runId),eq(type))).thenReturn(Optional.of(artifact));
+            when(storedArtifactService.download(artifact.id())).thenReturn(new cn.rvport.backend.artifact.StoredArtifactResource(artifact,resource));
+            assertThat(service.downloadArtifact(runId,kind,actor,false,3L).resource()).isSameAs(resource);
+            assertThat(service.downloadArtifact(runId,kind,actor,false).resource()).isSameAs(resource);
+        }
+        for(long bad:new long[]{-1,0,4})assertThatThrownBy(()->service.downloadArtifact(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,bad))
+                .extracting("code").isEqualTo("AI_MIGRATION_ARTIFACT_NOT_FOUND");
+        assertThatThrownBy(()->service.downloadArtifact(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,2L))
+                .extracting("code").isEqualTo("AI_MIGRATION_ARTIFACT_NOT_FOUND");
+        // 旧版第一份产物保留原类型；新视图缺失不能误读该旧文件。
+        var legacy=new cn.rvport.backend.artifact.StoredArtifactView(UUID.randomUUID(),project,taskId,
+                cn.rvport.backend.artifact.StoredArtifactOwnerType.AI_MIGRATION,runId,"MIGRATION_DIFF","bucket","old-key","text/x-diff",5,"sha",Map.of(),null);
+        when(storedArtifactRepository.findByOwner(any(),eq(runId),eq("MIGRATION_DIFF"))).thenReturn(Optional.of(legacy));
+        when(storedArtifactService.download(legacy.id())).thenReturn(new cn.rvport.backend.artifact.StoredArtifactResource(legacy,resource));
+        assertThat(service.artifactContent(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,1L).content()).isEqualTo("fixed");
+        assertThatThrownBy(()->service.downloadArtifact(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,2L)).extracting("code").isEqualTo("AI_MIGRATION_ARTIFACT_NOT_FOUND");
     }
 
     private SourceRevisionView revision(String workingCopy) {

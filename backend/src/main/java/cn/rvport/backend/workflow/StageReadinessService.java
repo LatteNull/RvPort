@@ -40,6 +40,8 @@ public class StageReadinessService {
     private cn.rvport.backend.kb.KbScanContextService scanContextService;
     @Autowired
     private cn.rvport.backend.project.ProjectRepository analysisProjects;
+    @Autowired
+    private cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline;
 
     private final ProjectAccessService projectAccessService;
     private final ProjectContextService contextService;
@@ -155,6 +157,9 @@ public class StageReadinessService {
             case StageIds.AI_MIGRATION -> aiMigration(projectId, context);
             default -> throw new ApiException(HttpStatus.BAD_REQUEST, "STAGE_ID_INVALID", "阶段标识不正确");
         };
+        if(List.of(StageIds.KB,StageIds.RV_DEPENDENCY_ANALYSIS,StageIds.FLOATING_POINT_ANALYSIS,StageIds.MEMORY_ORDER_ANALYSIS,StageIds.REPORT,StageIds.AI_MIGRATION).contains(normalizedStageId)) {
+            var guarded=new ArrayList<>(prerequisites);guarded.add(sourceBaseline.readiness(projectId,context.sourceRevisionId()));prerequisites=List.copyOf(guarded);
+        }
         return new StageReadinessResponse(normalizedStageId, context, prerequisites);
     }
 

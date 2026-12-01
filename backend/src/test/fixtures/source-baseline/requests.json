@@ -1,0 +1,19 @@
+{
+  "description": "源码基线联调模板；变量来自本次响应，中文断言供人工或外部测试客户端实现",
+  "cases": [
+    {"id":"project-sse","method":"GET","path":"/api/projects/${projectId}/task-events","headers":{"Last-Event-ID":"${lastEventId}"},"assert":["按 text/event-stream 读取，断线后使用原游标","source.commit.updated/source.baseline.updated/source.workspace.updated 含双语和版本，人工事件 taskId 可空"]},
+    {"id":"workspace","method":"GET","path":"/api/projects/${projectId}/source-workspace","assert":["首次 initialCommit == baselineCommit == headCommit == A","候选 C 后 baselineCommit == A 且 pendingCommitCount == 2","摘要没有 diff 正文"]},
+    {"id":"begin-manual","method":"POST","path":"/api/projects/${projectId}/source-workspace/repair-sessions","body":{"expectedHeadCommit":"${headCommit}","expectedWorkspaceVersion":"${workspaceVersion:number}"},"status":201,"assert":["workspace.state == EDITING","保存返回 sessionId/baseCommit/workspaceVersion"]},
+    {"id":"save-C","method":"POST","path":"/api/projects/${projectId}/source-workspace/repair-sessions/${sessionId}/commits","body":{"expectedHeadCommit":"${baseCommit}","expectedWorkspaceVersion":"${sessionVersion:number}","summary":"补充人工修复","summaryEn":"Add manual repair","operations":[{"action":"UPSERT","path":"manual.c","content":"int fixed(void){return 0;}\n","expectedAbsent":true}]},"status":201,"assert":["同幂等键同请求返回原结果","同键异体拒绝","head=C，baseline=A"]},
+    {"id":"fixed-diff","method":"GET","path":"/api/projects/${projectId}/source-workspace/diff?baseCommit=${A}&targetCommit=${C}","assert":["固定 A/C 配对，确认后内容不变"]},
+    {"id":"confirm","method":"POST","path":"/api/projects/${projectId}/source-workspace/baseline-confirmations","body":{"expectedHeadCommit":"${headCommit}","expectedBaselineCommit":"${baselineCommit}","expectedWorkspaceVersion":"${workspaceVersion:number}","afterConfirm":"${NONE|KB_STANDARD|KB_AI_ENHANCED}"},"status":201,"assert":["只确认最新 head","NONE 的 chainId 为空","另两种链继承确认者，失败不回滚基线"]},
+    {"id":"chain","method":"GET","path":"/api/projects/${projectId}/source-workspace/analysis-chains/${chainId}","assert":["等待 SUCCEEDED/FAILED/BLOCKED/SUPERSEDED，不能只检查 HTTP 200"]},
+    {"id":"ai-publish-B","method":"POST","path":"/api/projects/${projectId}/ai-migrations","body":{},"assert":["使用当前触发者个人 AI_MIGRATION","实际执行器产物校验后才有项目 B","不要求确认清单，沿用当前可投影报告输入"]},
+    {"id":"run-history","method":"GET","path":"/api/ai-migrations/${runId}/history","assert":["运行 SHA 与项目 SHA 分开使用","回滚前取旧 result commit 后续读取"]},
+    {"id":"hard-revert","method":"POST","path":"/api/ai-migrations/${runId}/rollback","body":{"target":"hard","commitHash":"${runInitialCommit}","expectedProjectHeadCommit":"${headCommit}","expectedWorkspaceVersion":"${workspaceVersion:number}"},"assert":["项目追加 AI_REVERT，不重写历史","基线不自动移动","同幂等键只生成一次"]},
+    {"id":"history-source","method":"GET","path":"/api/ai-migrations/${runId}/repo-file?path=source%2Fa.c&ref=${oldRunResultCommit}","assert":["回滚后旧固定源码仍然可读"]},
+    {"id":"readiness","method":"GET","path":"/api/projects/${projectId}/reports/evaluation/readiness","assert":["SOURCE_BASELINE_PENDING 禁止新建报告","READY 大报告必须走完整继承计数","AI_MIGRATION_RESULT 可为 RESULT_PROVENANCE 且 candidateCount=0"]},
+    {"id":"report","method":"POST","path":"/api/projects/${projectId}/reports/evaluation","body":{"sourceRevisionId":"${sourceRevisionId}","mode":"${STANDARD|AI_ENHANCED}","selectionToken":"${selectionToken}","baseReportId":"${regenerationBaseReportId:nullable}","expectedDraftVersion":"${regenerationBaseDraftVersion:nullable-number}"},"assert":["选择 token 与基准草稿版本来自本次 readiness","828 项 AI 全部验证才发布成功","人工决定继承优先"]},
+    {"id":"cancel","method":"POST","path":"/api/tasks/${taskId}/cancel","body":{"reason":"独立本地取消验收"},"assert":["CANCELLED，无项目提交，租约释放，仅本任务容器清理"]}
+  ]
+}

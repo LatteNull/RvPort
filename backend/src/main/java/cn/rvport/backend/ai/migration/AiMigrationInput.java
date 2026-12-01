@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** AI_MIGRATION 任务的 inputSnapshot 反序列化形态。 */
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties("sourceBaseline")
 public record AiMigrationInput(
         UUID projectId,
         UUID migrationRunId,

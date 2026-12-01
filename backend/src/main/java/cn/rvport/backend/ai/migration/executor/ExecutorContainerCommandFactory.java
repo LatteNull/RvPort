@@ -9,7 +9,7 @@ import java.util.Map;
  * 执行器容器 docker run 命令的纯拼装逻辑（可单测，不触碰 docker）。
  *
  * <p>契约见 add-ai-migration-executor design E2：一次性容器（--rm）、任务唯一命名、
- * workspace bind mount 到 /app、凭据经 -e 显式传值、代理环境置空（wxai 直连、QEMU/编译不涉外网）。
+ * 仅挂载固定输入、基准、源码、输出和提示词，运行 Git 与 Docker socket 不进入执行器。
  * 迁移技能随镜像内置，这里不挂载任何技能卷。
  */
 public final class ExecutorContainerCommandFactory {
@@ -39,16 +39,34 @@ public final class ExecutorContainerCommandFactory {
             Path hostWorkspace,
             Map<String, String> environment,
             Map<String, String> proxyVariables) {
+        return runCommand(image, containerName, workspace, hostWorkspace, environment, proxyVariables,
+                ExecutorIsolationProperties.defaults());
+    }
+
+    public static List<String> runCommand(String image, String containerName, Path workspace, Path hostWorkspace,
+            Map<String,String> environment, Map<String,String> proxyVariables, ExecutorIsolationProperties isolation) {
         List<String> command = new ArrayList<>();
         command.add("docker");
         command.add("run");
         command.add("--rm");
         command.add("--network");
-        command.add("host");
+        command.add(isolation.network());
+        command.addAll(List.of("--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                "--memory", isolation.memoryMiB()+"m", "--cpus", isolation.cpus().toString(),
+                "--pids-limit", isolation.pidsLimit().toString(),
+                "--label", "rvport.role=ai-executor", "--label", "rvport.executor.name="+containerName,
+                "--label", "rvport.executor.network="+isolation.network()));
         command.add("--name");
         command.add(containerName);
-        command.add("-v");
-        command.add(hostWorkspace.toAbsolutePath().normalize() + ":" + WORKSPACE_MOUNT_TARGET);
+        String host = hostWorkspace.toAbsolutePath().normalize().toString();
+        if (host.contains(",") || host.contains("\n") || host.contains("\r"))
+            throw new IllegalArgumentException("AI_MIGRATION_SOURCE_PATH_UNSAFE");
+        for (String part : List.of("input", "baseline", "source", "output", ".prompt.txt")) {
+            boolean readOnly = !part.equals("source") && !part.equals("output");
+            command.add("--mount");
+            command.add("type=bind,source="+hostWorkspace.toAbsolutePath().normalize().resolve(part)
+                    +",target="+WORKSPACE_MOUNT_TARGET+"/"+part+(readOnly?",readonly":""));
+        }
         for (Map.Entry<String, String> entry : environment.entrySet()) {
             command.add("-e");
             command.add(entry.getKey() + "=" + (entry.getValue() == null ? "" : entry.getValue()));

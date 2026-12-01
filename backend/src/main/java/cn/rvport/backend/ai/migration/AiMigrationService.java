@@ -65,6 +65,7 @@ public class AiMigrationService {
     public TaskResponse create(UUID projectId, AiMigrationRequest request, UUID actorUserId, boolean superAdmin,
             HttpServletRequest httpRequest) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        reportSource.lock(projectId);
         SourceRevisionView sourceRevision = sourceRepository.findActive(projectId)
                 .orElseThrow(() -> badRequest("SOURCE_REVISION_ACTIVE_NOT_FOUND",
                         "项目没有可用的 active source revision / No active source revision"));
@@ -78,8 +79,9 @@ public class AiMigrationService {
             throw badRequest("AI_MIGRATION_NO_ENTRIES",
                     "当前报告没有可迁移条目 / The current report has no projectable entries");
         }
-        // scanRunId 仍随运行记录（追溯与历史运行合同），来源取当前报告条目的扫描运行
-        KbScanView scanRun = resolveScanRun(projectId, sourceRevision, null);
+        // 报告是权威输入；KB 仅为可空溯源，不阻止专项分析报告驱动迁移。
+        UUID scanRunId = kbScanRepository.findLatestSucceededRunBySourceRevision(projectId, sourceRevision.id())
+                .map(KbScanView::id).orElse(null);
         AgentModelRuntimeConfig config = resolveStageBinding(actorUserId);
 
         ModelExecutionSelection selection = ModelExecutionSelection.from(actorUserId, config);
@@ -87,9 +89,11 @@ public class AiMigrationService {
         UUID runId = UUID.randomUUID();
         Map<String, Object> inputSnapshot = new LinkedHashMap<>();
         inputSnapshot.put("projectId", projectId);
-        inputSnapshot.put("scanRunId", scanRun.id());
+        inputSnapshot.put("scanRunId", scanRunId);
         inputSnapshot.put("reportId", currentReport.reportId().toString());
         inputSnapshot.put("reportContextHash", currentReport.contextHash());
+        inputSnapshot.put("executionContext",Map.of("reportReviewRevision",currentReport.reviewRevision(),
+                "reportMigrationProjectionVersion",currentReport.migrationProjectionVersion()));
         inputSnapshot.put("sourceRevisionId", sourceRevision.id());
         inputSnapshot.put("migrationRunId", runId.toString());
         inputSnapshot.put("selection", Map.of(
@@ -104,11 +108,11 @@ public class AiMigrationService {
                 actorUserId,
                 null,
                 "AI 迁移任务已创建"));
-        repository.createRun(runId, projectId, scanRun.id(), sourceRevision.id(), task.id(),
+        repository.createRun(runId, projectId, scanRunId, sourceRevision.id(), task.id(),
                 selection.modelProfileId(), selection.agentRuntimeId(), currentReport.reportId(),
                 currentReport.contextHash());
         auditLogService.record(projectId, actorUserId, "kb.migration.create", "ai_migration_run", runId,
-                Map.of("taskId", task.id(), "scanRunId", scanRun.id()), httpRequest);
+                Map.of("taskId", task.id(), "reportId", currentReport.reportId()), httpRequest);
         return task;
     }
 
@@ -210,7 +214,11 @@ public class AiMigrationService {
     /** 读取某次运行的迁移产物文本，供页面内展示；归属校验与下载一致。 */
     @Transactional(readOnly = true)
     public ArtifactContent artifactContent(UUID runId, ArtifactKind kind, UUID actorUserId, boolean superAdmin) {
-        DownloadableArtifact artifact = downloadArtifact(runId, kind, actorUserId, superAdmin);
+        return artifactContent(runId,kind,actorUserId,superAdmin,null);
+    }
+
+    public ArtifactContent artifactContent(UUID runId,ArtifactKind kind,UUID actorUserId,boolean superAdmin,Long version) {
+        DownloadableArtifact artifact = downloadArtifact(runId, kind, actorUserId, superAdmin,version);
         try {
             byte[] bytes = artifact.resource().getInputStream().readAllBytes();
             String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
@@ -229,36 +237,30 @@ public class AiMigrationService {
     @Transactional(readOnly = true)
     public DownloadableArtifact downloadArtifact(
             UUID runId, ArtifactKind kind, UUID actorUserId, boolean superAdmin) {
+        return downloadArtifact(runId,kind,actorUserId,superAdmin,null);
+    }
+
+    @Transactional(readOnly = true)
+    public DownloadableArtifact downloadArtifact(UUID runId,ArtifactKind kind,UUID actorUserId,boolean superAdmin,Long version) {
         AiMigrationRunView run = repository.findRun(runId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
                         "迁移运行不存在 / Migration run not found"));
         projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
+        long latest=run.summary().get("artifactVersion") instanceof Number number?number.longValue():0;
+        long selected=version==null?latest:version;
+        if(selected<0 || (version!=null && selected<1) || selected>latest)
+            throw new ApiException(HttpStatus.NOT_FOUND,"AI_MIGRATION_ARTIFACT_NOT_FOUND","产物版本不存在 / Artifact version not found");
+        // 原始 Agent 结果始终是第一版；回滚不会伪造新的模型结论。
+        String type=kind.artifactType()+(selected>0?"_V"+(kind==ArtifactKind.RESULT?1:selected):"");
         StoredArtifactView artifact = storedArtifactRepository.findByOwner(
-                        StoredArtifactOwnerType.AI_MIGRATION, run.id(), kind.artifactType())
+                        StoredArtifactOwnerType.AI_MIGRATION, run.id(), type)
+                // 升级前已经保存的原始制品等价于第一版，回滚不能覆盖或隐藏它们。
+                .or(()->selected==1 || kind==ArtifactKind.RESULT && selected>0
+                        ?storedArtifactRepository.findByOwner(StoredArtifactOwnerType.AI_MIGRATION,run.id(),kind.artifactType()):java.util.Optional.empty())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
                         "迁移产物不存在 / Migration artifact not found"));
         return new DownloadableArtifact(kind.filename(), kind.contentType(),
                 storedArtifactService.download(artifact.id()).resource());
-    }
-
-    KbScanView resolveScanRun(UUID projectId, SourceRevisionView sourceRevision, UUID scanRunId) {
-        if (scanRunId != null) {
-            KbScanView run = kbScanRepository.findById(scanRunId)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "KB_SCAN_RUN_NOT_FOUND",
-                            "扫描运行不存在 / Scan run not found"));
-            if (!Objects.equals(run.projectId(), projectId)) {
-                throw new ApiException(HttpStatus.NOT_FOUND, "KB_SCAN_RUN_NOT_FOUND",
-                        "扫描运行不存在 / Scan run not found");
-            }
-            if (!cn.rvport.backend.task.TaskStatus.SUCCEEDED.equals(run.status())) {
-                throw badRequest("AI_MIGRATION_SCAN_NOT_SUCCEEDED",
-                        "指定扫描未成功 / The specified scan did not succeed");
-            }
-            return run;
-        }
-        return kbScanRepository.findLatestSucceededRunBySourceRevision(projectId, sourceRevision.id())
-                .orElseThrow(() -> badRequest("AI_MIGRATION_SCAN_NOT_SUCCEEDED",
-                        "当前源码版本没有成功扫描 / No succeeded scan for the current source revision"));
     }
 
     AgentModelRuntimeConfig resolveStageBinding(UUID actorUserId) {
@@ -266,7 +268,7 @@ public class AiMigrationService {
             return models.resolveAgentForStage(ModelProfileStage.AI_MIGRATION, actorUserId);
         } catch (ApiException ex) {
             throw badRequest("AI_MIGRATION_MODEL_NOT_CONFIGURED",
-                    "未绑定 AI 迁移阶段模型 / Bind a model profile for the KB migration stage first");
+                    "未绑定 AI 迁移阶段模型 / Bind a model profile for the AI migration stage first");
         }
     }
 

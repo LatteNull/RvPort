@@ -53,6 +53,8 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class SpecializedAnalysisRuntimeService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     private static final String REQUEST_ARTIFACT = "ANALYSIS_REQUEST_JSON";
     private static final String RESULT_JSON_ARTIFACT = "ANALYSIS_RESULT_JSON";
@@ -196,6 +198,7 @@ public class SpecializedAnalysisRuntimeService {
                     audit, "application/gzip", Map.of("analyzerType", input.analyzerType().name()), "tgz", context);
             StatusMapping mapped = mapStatus(input.analyzerType(), document, result.exitCode());
             context.publish(() -> {
+                if(sourceFacts!=null)sourceFacts.record(context,input.sourceRevisionId(),summary);
                 completionService.complete(input, mapped.status(), mapped.verdict(), result.exitCode(), summary,
                         requestArtifact, jsonArtifact, htmlArtifact, auditArtifact, findings);
                 return null;

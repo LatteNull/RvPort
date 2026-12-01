@@ -95,6 +95,13 @@ public class DefaultTaskExecutionContext implements TaskExecutionContext {
     }
 
     @Override
+    public UUID attemptId() {
+        if (runningTaskHandle == null || attempts == null) throw new TaskAttemptLostException();
+        publish(() -> null);
+        return runningTaskHandle.runtimeHandleId();
+    }
+
+    @Override
     public <T> T input(Class<T> inputType) {
         throwIfCancellationRequested();
         try {

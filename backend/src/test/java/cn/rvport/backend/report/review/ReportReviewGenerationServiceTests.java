@@ -34,12 +34,15 @@ class ReportReviewGenerationServiceTests {
     final ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();
     final PlatformTransactionManager transaction=mock(PlatformTransactionManager.class);
     final cn.rvport.backend.worker.ReportWorkerCapabilityService capabilities=mock(cn.rvport.backend.worker.ReportWorkerCapabilityService.class);
+    final cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline=mock(cn.rvport.backend.source.baseline.SourceBaselineEligibility.class);
+    final cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces=mock(cn.rvport.backend.source.baseline.SourceWorkspaceQueryService.class);
     final ReportReviewGenerationService service=new ReportReviewGenerationService(access,policy,reviews,sources,sourceSnapshots,
-            new ReviewSnapshotFactory(mapper),models,tasks,reports,mapper,transaction,capabilities);
+            new ReviewSnapshotFactory(mapper),models,tasks,reports,mapper,transaction,capabilities,sourceBaseline,sourceWorkspaces);
     final ReportInputSelectionPolicy.Selection selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of(
             new ReportInputSelectionPolicy.Source("KB_FINDING",UUID.randomUUID(),"SUCCEEDED",null,null,Map.of(),List.of(),List.of())));
     @BeforeEach void setup() {
         when(policy.current(project)).thenReturn(selection);
+        when(sourceBaseline.readiness(project,source)).thenReturn(new cn.rvport.backend.workflow.StagePrerequisiteResponse("SOURCE_BASELINE",cn.rvport.backend.workflow.StagePrerequisiteStatus.SATISFIED,source,null,Map.of()));
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(sources.findById(source)).thenReturn(Optional.of(new SourceRevisionView(source,project,SourceRevisionType.ARCHIVE,
                 "v1",null,null,null,null,null,null,null,true,actor,null)));
@@ -69,6 +72,23 @@ class ReportReviewGenerationServiceTests {
         var query=new ReviewItemQuery(1,10,null,null,null,null,null,null,null,"contract-evidence-only",null,null);
         assertThat(service.preview(project,source,query,actor,false).total()).isEqualTo(1);
     }
+    @Test void knownItemBudgetBlocksOnlyAiBeforeSourceIoOrTaskCreation() {
+        var configured=config();when(models.resolveAgentForStage(ModelProfileStage.REPORT_AI_REVIEW,actor)).thenReturn(configured);
+        when(capabilities.current(any(),anyBoolean())).thenReturn(Map.of("status","AVAILABLE"));
+        var candidates=new ArrayList<Map<String,Object>>();
+        for(int i=0;i<2;i++)candidates.add(Map.of("sourceType","KB_FINDING","sourceRunId",UUID.randomUUID(),"sourceRefId",UUID.randomUUID(),
+                "title","问题"+i,"evidence",Map.of("reason","evidence"+i)));
+        when(policy.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of(
+                new ReportInputSelectionPolicy.Source("KB_FINDING",UUID.randomUUID(),"SUCCEEDED",null,null,Map.of(),candidates,candidates))));
+        var limited=new ReportReviewGenerationService(access,policy,reviews,sources,sourceSnapshots,new ReviewSnapshotFactory(mapper),models,
+                tasks,reports,mapper,transaction,capabilities,sourceBaseline,sourceWorkspaces,new ReportAiBudget(1,65536,65536,1,1L<<30,32L<<20,7200));
+        var readiness=limited.readiness(project,source,actor,false);
+        assertThat(readiness).containsEntry("canGenerateAi",false).containsEntry("canGenerateStandard",true);
+        assertThat(((Map<?,?>)readiness.get("inputBudget")).get("limits")).isNotNull();
+        code("REPORT_AI_REVIEW_INPUT_TOO_LARGE",()->limited.create(project,request(ReportMode.AI_ENHANCED),"over-budget",actor,false));
+        verify(sourceSnapshots,never()).prepare(any());verifyNoInteractions(tasks,reports);
+        limited.create(project,request(ReportMode.STANDARD),"standard",actor,false);verify(tasks).create(any());
+    }
     @Test void standardZeroFindingsDoesNotRequireModelAndPersistsTriggerIdentityAndManifest() {
         var response=service.create(project,request(ReportMode.STANDARD),"key",actor,false);
         assertThat(response).containsEntry("id",task.toString()).containsKey("reportId");
@@ -78,6 +98,39 @@ class ReportReviewGenerationServiceTests {
         assertThat(command.getValue().inputSnapshot().get("modelExecution")).isNull();
         verify(reviews).createRun(any(),argThat(m->m.mode()==ReportMode.STANDARD && m.items().isEmpty() && m.source().sourceDigest().equals("digest")),eq(actor),isNull());
         verifyNoInteractions(models); verify(transaction).commit(any());
+    }
+    @Test void automaticAiUsesFrozenSelectionInsteadOfCurrentStageBindingAndRegistersAtomically() {
+        var config=config();var frozen=ModelExecutionSelection.from(actor,config);
+        when(models.resolveExecution(actor,project,frozen.modelProfileId(),frozen.agentRuntimeId())).thenReturn(config);
+        var callback=mock(ReportReviewGenerationService.AutomaticGeneration.class);
+        when(callback.modelSelection()).thenReturn(frozen);
+        var result=service.create(project,request(ReportMode.AI_ENHANCED),"chain",actor,false,callback);
+        verify(models,never()).resolveAgentForStage(any(),any());
+        verify(callback).validate(selection,frozen);
+        verify(callback).registered(task,UUID.fromString(result.get("reportId").toString()));
+        verify(reviews).createRun(any(),any(),eq(actor),eq(frozen));
+        verify(transaction).commit(any());
+    }
+    @Test void automaticAiRejectsAbsentOrForeignFrozenActorBeforeQueue() {
+        var callback=mock(ReportReviewGenerationService.AutomaticGeneration.class);
+        assertThatThrownBy(()->service.create(project,request(ReportMode.AI_ENHANCED),"chain-missing",actor,false,callback))
+                .isInstanceOf(ApiException.class);
+        var config=config();var foreign=ModelExecutionSelection.from(UUID.randomUUID(),config);
+        when(callback.modelSelection()).thenReturn(foreign);
+        assertThatThrownBy(()->service.create(project,request(ReportMode.AI_ENHANCED),"chain-foreign",actor,false,callback))
+                .isInstanceOf(ApiException.class);
+        verifyNoInteractions(tasks);verify(models,never()).resolveExecution(any(),any(),any(),any());
+    }
+    @Test void pendingBaselineBlocksBothModesAndPreviewBeforeSourceIoButKeepsConfigurationFact() {
+        when(models.resolveAgentForStage(ModelProfileStage.REPORT_AI_REVIEW,actor)).thenReturn(config());
+        when(sourceBaseline.readiness(project,source)).thenReturn(new cn.rvport.backend.workflow.StagePrerequisiteResponse("SOURCE_BASELINE",
+                cn.rvport.backend.workflow.StagePrerequisiteStatus.UNAVAILABLE,source,"SOURCE_BASELINE_PENDING",Map.of()));
+        var readiness=service.readiness(project,source,actor,false);
+        assertThat(readiness).containsEntry("canGenerateStandard",false).containsEntry("canGenerateAi",false).containsEntry("aiConfigurationReady",true);
+        when(sourceBaseline.requireReady(project,source)).thenThrow(cn.rvport.backend.source.baseline.SourceWorkspace.conflict("SOURCE_BASELINE_PENDING"));
+        for(var mode:ReportMode.values())code("SOURCE_BASELINE_PENDING",()->service.create(project,request(mode),mode.name(),actor,false));
+        code("SOURCE_BASELINE_PENDING",()->service.preview(project,source,new ReviewItemQuery(1,10,null,null,null,null,null,null,null,null,null,null),actor,false));
+        verifyNoInteractions(sourceSnapshots,tasks);
     }
     @Test void aiUsesOnlyTriggersPersonalAgentAndModelEvenForAdmin() {
         var config=config(); when(models.resolveAgentForStage(ModelProfileStage.REPORT_AI_REVIEW,actor)).thenReturn(config);
@@ -179,7 +232,7 @@ class ReportReviewGenerationServiceTests {
         assertThat(service.latest(project,source,actor,false)).containsEntry("regenerationBaseReportId",null)
                 .containsEntry("currentReportId",null);
         assertThat(service.create(project,request(ReportMode.STANDARD),"new-revision",actor,false)).containsKey("reportId");
-        verify(reviews,never()).items(old);
+        verify(reviews,never()).inheritanceItems(old);
     }
 
     @Test void regenerationPreviewSkipsOnlyReliablyInheritedHumanExclusions() {
@@ -201,7 +254,7 @@ class ReportReviewGenerationServiceTests {
         when(reviews.currentReport(project)).thenReturn(Optional.of(base));
         when(reviews.draft(base)).thenReturn(Optional.of(new ReviewWorkspaceRepository.Draft(base,project,source,"ctx","CURRENT",1,1,true,null,null)));
         when(sourceSnapshots.existing(source)).thenReturn(fixed);
-        when(reviews.items(base)).thenReturn(previous);
+        when(reviews.inheritanceItems(base)).thenReturn(previous);
         var query = new ReviewItemQuery(1,10,null,null,null,null,null,null,null,null,null,null);
         var preview = service.preview(project,source,query,actor,false).items();
         assertThat(preview).hasSize(2);

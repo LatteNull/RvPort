@@ -48,12 +48,18 @@ public class AiMigrationAgentRuntime {
      * 非 git 模式后两者为 null，服务层跳过入库。
      */
     public record Executed(AiMigrationResultValidator.Result result, byte[] diffPatch,
-            byte[] sourceSnapshot, byte[] patchSeries) {
+            byte[] sourceSnapshot, byte[] patchSeries, RunSource runSource) {
+
+        public Executed(AiMigrationResultValidator.Result result, byte[] diffPatch, byte[] sourceSnapshot, byte[] patchSeries) {
+            this(result,diffPatch,sourceSnapshot,patchSeries,null);
+        }
 
         public Executed(AiMigrationResultValidator.Result result, byte[] diffPatch) {
             this(result, diffPatch, null, null);
         }
     }
+
+    public record RunSource(String repositoryPath,String baseCommit,String resultCommit) { }
 
     private final ModelProfileService models;
     private final AgentRuntimeAdapterRegistry adapters;
@@ -148,22 +154,16 @@ public class AiMigrationAgentRuntime {
         Path workspace = createWorkspace(runId);
         // 任务级 git 仓库（design D1/D2）：有 repo 服务且带 runId 时启用持久仓库与提交挂点。
         boolean gitBacked = repo != null && runId != null;
+        boolean fresh = !gitBacked || !repo.isInitialized(workspace);
         String baselineCommit = null;
         try {
             if (gitBacked) {
-                boolean fresh = !repo.isInitialized(workspace);
                 if (fresh) {
                     repo.initialize(workspace);
                 }
                 // 物化在仓库内进行（source/ baseline/），首次物化后打基线提交
                 Files.createDirectories(workspace.resolve("source"));
                 Files.createDirectories(workspace.resolve("baseline"));
-                if (fresh) {
-                    // 物化完成后的基线提交在文件写入后统一执行（见下方 baselineCommit 赋值处）
-                } else {
-                    // 重试复用：上次半成品先入库再记中断（intermediate marker），随后 agent-start
-                    repo.commitIntermediate(workspace, "intermediate-error");
-                }
             }
             Path input = Files.createDirectories(workspace.resolve("input"));
             Path source = Files.createDirectories(workspace.resolve("source"));
@@ -174,8 +174,20 @@ public class AiMigrationAgentRuntime {
             // 全量物化：source/ 与 baseline/ 承载完整源码树。agent 能读取构建配置与条件编译
             // （技能协议要求按此做必要性分析）；SOURCE 产物即迁移后全量源码快照。
             // 授权面不扩大：执行后 diff 范围守卫保证改动仍只落在条目涉及的文件上（见执行后校验）。
-            materializeTree(sourceRoot, source);
-            materializeTree(sourceRoot, baseline);
+            if (fresh) {
+                materializeTree(sourceRoot, source);
+                materializeTree(sourceRoot, baseline);
+            } else {
+                // 不覆盖上次执行留下的 source；先证明原始 baseline 仍对应同一输入。
+                Path expected = Files.createTempDirectory(workspace.getParent(), "baseline-check-");
+                try {
+                    materializeTree(sourceRoot, expected);
+                    if (!treeDigest(expected).equals(treeDigest(baseline)))
+                        throw new IOException("AI_MIGRATION_BASELINE_MODIFIED");
+                } finally {
+                    removeTree(expected);
+                }
+            }
             java.util.Set<String> entryFiles = new java.util.LinkedHashSet<>();
             for (AiMigrationProjector.Item item : projection.suggestionClass()) {
                 if (item.file() == null || item.file().isBlank()) {
@@ -193,16 +205,15 @@ public class AiMigrationAgentRuntime {
             }
             Path entries = input.resolve("scan_result.json");
             // 条目的 file_path 必须是 agent 实际能打开的路径，两种执行通道看到的工作区位置不同。
-            mapper.writerWithDefaultPrettyPrinter().writeValue(entries.toFile(),
-                    projection.withSourceRoot(agentVisibleSourceRoot(workspace)));
+            writeOrVerifyInput(entries, projection.withSourceRoot(agentVisibleSourceRoot(workspace)), fresh);
             Path manifestFile = input.resolve("manifest.json");
-            mapper.writerWithDefaultPrettyPrinter().writeValue(manifestFile.toFile(), java.util.Map.of(
+            writeOrVerifyInput(manifestFile, java.util.Map.of(
                     "schemaVersion", "ai-migration.v1",
                     "expectedCount", projection.suggestionClass().size(),
                     "entriesFile", "input/scan_result.json",
                     "sourceRoot", "source",
                     "outputFile", "output/migration_result.json",
-                    "missingFiles", missingFiles));
+                    "missingFiles", missingFiles), fresh);
             String entriesHash = sha256(entries);
             String manifestHash = sha256(manifestFile);
             // baseline/ 是补丁的比对基准，且对 agent 可写：运行前记下指纹，运行后复核，
@@ -211,8 +222,14 @@ public class AiMigrationAgentRuntime {
             String baselineHash = treeDigest(baseline);
             if (gitBacked) {
                 baselineCommit = repo.commitFirstInit(workspace);
+                if (!fresh) {
+                    repo.verifyBaselineUntouched(workspace, baselineCommit);
+                    repo.commitIntermediate(workspace, "intermediate-error");
+                }
                 repo.commitAgentStart(workspace);
             }
+            // 旧 attempt 的输出不能充当本次执行的成功结果。
+            Files.deleteIfExists(workspace.resolve("output/migration_result.json"));
             context.throwIfCancellationRequested();
             var execution = executeAgent(config, workspace, context.task().id(), context);
             // agent 结束（含失败/取消路径）：worker 侧统一收尾提交（design D2）。
@@ -286,7 +303,8 @@ public class AiMigrationAgentRuntime {
                     context.log(TaskLogType.STDERR, "MIGRATION_REPO_MARKER_FAILED " + commitEx.getMessage());
                 }
             }
-            return new Executed(result, patch, snapshot, series);
+            return new Executed(result, patch, snapshot, series,gitBacked?new RunSource(workspace.resolve(".git").toString(),
+                    baselineCommit,repo.headHash(workspace).orElseThrow(()->new IOException("MIGRATION_REPO_COMMIT_NO_HEAD"))):null);
         } finally {
             // git 模式保留仓库与输入（历史/审计/重试复用），仅清临时物；非 git 模式整目录删除。
             if (gitBacked) {
@@ -298,6 +316,15 @@ public class AiMigrationAgentRuntime {
             } else {
                 removeTree(workspace);
             }
+        }
+    }
+
+    private void writeOrVerifyInput(Path file, Object value, boolean fresh) throws IOException {
+        if (fresh) {
+            mapper.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), value);
+        } else if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                || !mapper.valueToTree(value).equals(mapper.readTree(file.toFile()))) {
+            throw new IOException("AI_MIGRATION_INPUT_MODIFIED");
         }
     }
 
@@ -397,7 +424,7 @@ public class AiMigrationAgentRuntime {
         releaseSkills(workspace.resolve(".opencode").resolve("agent"));
         return adapters.get(config.runtime().getAgentType()).run(new AgentRuntimeExecutionRequest(
                 config.runtime(), config.model(), workspace, prompt(),
-                Duration.ofSeconds(config.model().maxRuntimeSeconds())));
+                Duration.ofSeconds(config.model().maxRuntimeSeconds()),false,true));
     }
 
     /** 容器路径：平台指令落 workspace（.prompt.txt），凭据经 -e 显式注入执行器容器。 */
@@ -415,12 +442,12 @@ public class AiMigrationAgentRuntime {
         environment.put("API_KEY", config.model().apiKey());
         environment.put("MODEL", config.model().model());
         environment.put("BASE_URL", config.model().baseUrl());
-        cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result = executorContainers.execute(
+        cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result = executorContainers.executeAttempt(
                 taskId, workspace, hostWorkspace(workspace), environment,
                 cn.rvport.backend.ai.migration.executor.ExecutorContainerService.CancellationToken.none(),
                 // 用户取消任务时由任务框架先终止执行器容器，再中断 worker 线程；
                 // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
-                killContainer -> context.registerCancellableResource(killContainer::run));
+                killContainer -> context.registerCancellableResource(killContainer::run),context.attemptId());
         return new cn.rvport.backend.codexprovider.CodexProcessResult(
                 result.exitCode(), result.timedOut(), result.stdout(), result.stderr(), result.mergedOutput());
     }

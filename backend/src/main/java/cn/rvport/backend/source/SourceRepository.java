@@ -134,6 +134,20 @@ public class SourceRepository {
                 .execute();
     }
 
+    /** 受管提交新增不可变 revision；保留来源元数据，固定物化内容由项目 Git 提供。 */
+    public SourceRevisionView createManaged(UUID id,SourceRevisionView origin,String commit,String workingCopyPath,
+            String note,boolean active,UUID actor) {
+        SourceRevisionsRecord record=dsl.insertInto(SOURCE_REVISIONS)
+                .set(SOURCE_REVISIONS.ID,id).set(SOURCE_REVISIONS.PROJECT_ID,origin.projectId())
+                .set(SOURCE_REVISIONS.REVISION_TYPE,origin.revisionType().name())
+                .set(SOURCE_REVISIONS.VERSION_LABEL,origin.versionLabel()).set(SOURCE_REVISIONS.SOURCE_URI,origin.sourceUri())
+                .set(SOURCE_REVISIONS.GIT_URL,origin.gitUrl()).set(SOURCE_REVISIONS.GIT_BRANCH,origin.gitBranch())
+                .set(SOURCE_REVISIONS.GIT_COMMIT,commit).set(SOURCE_REVISIONS.ARCHIVE_PATH,origin.archivePath())
+                .set(SOURCE_REVISIONS.WORKING_COPY_PATH,workingCopyPath).set(SOURCE_REVISIONS.VERSION_NOTE,note)
+                .set(SOURCE_REVISIONS.IS_ACTIVE,active).set(SOURCE_REVISIONS.CREATED_BY,actor).returning().fetchOne();
+        return SourceRevisionView.from(record);
+    }
+
     public SourceRevisionView activate(UUID projectId, UUID sourceRevisionId) {
         SourceRevisionsRecord record = dsl.update(SOURCE_REVISIONS)
                 .set(SOURCE_REVISIONS.IS_ACTIVE, true)
@@ -180,10 +194,10 @@ public class SourceRepository {
         SourceImportsRecord record = dsl.update(SOURCE_IMPORTS)
                 .set(SOURCE_IMPORTS.STATUS, TaskStatus.FAILED.name())
                 .set(SOURCE_IMPORTS.ERROR_MESSAGE, truncate(errorMessage, 500))
-                .where(SOURCE_IMPORTS.ID.eq(sourceImportId))
+                .where(SOURCE_IMPORTS.ID.eq(sourceImportId).and(SOURCE_IMPORTS.STATUS.ne(TaskStatus.SUCCEEDED.name())))
                 .returning()
                 .fetchOne();
-        return SourceImportView.from(record);
+        return record==null?null:SourceImportView.from(record);
     }
 
     private Condition filter(UUID projectId, SourceRevisionType revisionType, Boolean active) {

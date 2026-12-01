@@ -38,6 +38,24 @@ class WorkerCleanupItemServiceTests {
     }
 
     @Test
+    void resumesCheckpointReportWithoutFinalizingOrDeletingSecrets() {
+        OffsetDateTime cutoff = OffsetDateTime.now().minusMinutes(5);
+        UUID taskId = UUID.randomUUID();
+        TaskView pending = task(taskId, TaskStatus.PENDING);
+        when(workerRepository.lockIfStillStale("worker-1", cutoff)).thenReturn(true);
+        when(handleRepository.markWorkerLostByWorker("worker-1", WorkerCleanupItemService.WORKER_LOST_MESSAGE))
+                .thenReturn(List.of(handle(taskId), handle(taskId)));
+        when(taskRepository.resumeReportWorkerLost(Mockito.eq(taskId), Mockito.eq(3), Mockito.anyString())).thenReturn(pending);
+        var result = service.reconcile("worker-1", cutoff);
+        assertThat(result.failedTasks()).isEmpty();
+        verify(taskRepository).resumeReportWorkerLost(Mockito.eq(taskId), Mockito.eq(3), Mockito.anyString());
+        verify(taskRepository, never()).failRunningWorkerLost(Mockito.any(), Mockito.anyString());
+        verify(eventService).append(pending.projectId(), taskId, TaskEventType.QUEUED, TaskStatus.PENDING,
+                pending.progress(), pending.message());
+        Mockito.verifyNoInteractions(secretService, domainService);
+    }
+
+    @Test
     void reconcilesHandlesAndFailsEachRunningTaskOnce() {
         OffsetDateTime cutoff = OffsetDateTime.now().minusMinutes(5);
         UUID taskId = UUID.randomUUID();

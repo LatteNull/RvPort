@@ -18,6 +18,32 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 
 class TaskRepositoryTests {
+    @Test void resumesOnlyRunningReportWithinRetryBudgetAndPreservesInputIdentity() throws Exception {
+        try (var database = new JooqMockDatabase()) {
+            var repository = new TaskRepository(database.dsl());
+            database.enqueueRecord(taskRecord(TaskStatus.PENDING));
+            assertThat(repository.resumeReportWorkerLost(TestDataFixtures.TASK_ID, 3, "recover").status()).isEqualTo(TaskStatus.PENDING);
+            assertThat(database.lastExecution().normalizedSql()).contains("retry_count = (tasks.retry_count + ?)", "retry_count < ?", "type = ?", "status = ?")
+                    .doesNotContain("input_snapshot =", "created_by =", "finished_at =");
+            assertThat(database.lastExecution().bindings()).contains("PENDING", "REPORT_GENERATE", "RUNNING", 2, "WORKER_LOST");
+            database.enqueueResult(database.result(cn.rvport.backend.jooq.tables.Tasks.TASKS.fields()));
+            assertThat(repository.resumeReportWorkerLost(TestDataFixtures.TASK_ID, 1, "recover")).isNull();
+            assertThat(database.lastExecution().bindings()).contains(0);
+            database.verifyComplete();
+        }
+    }
+
+    @Test void failureDiagnosticsProjectionNeverReadsManifest() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            var field=DSL.field("diagnostics",JSONB.class);var rows=database.result(new Field<?>[]{field});
+            var row=database.dsl().newRecord(field);row.set(field,JSONB.valueOf("{\"limitKind\":\"ITEM_COUNT\"}"));rows.add(row);database.enqueueResult(rows);
+            var repository=new TaskRepository(database.dsl());UUID task=UUID.randomUUID();
+            assertThat(repository.reportDiagnostics(task).orElseThrow().data()).contains("ITEM_COUNT");
+            assertThat(database.lastExecution().sql()).contains("summary->'diagnostics'","task_id=?").doesNotContain("manifest");
+            assertThat(database.lastExecution().bindings()).containsExactly(task);
+            database.enqueueResult(database.result(new Field<?>[]{field}));assertThat(repository.reportDiagnostics(task)).isEmpty();database.verifyComplete();
+        }
+    }
 
     @Test
     void createsTaskAndNormalizesOptionalMetadata() throws Exception {

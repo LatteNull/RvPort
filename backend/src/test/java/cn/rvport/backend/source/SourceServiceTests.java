@@ -79,6 +79,10 @@ class SourceServiceTests {
 
     @Mock
     private TaskEventService taskEventService;
+    @Mock private cn.rvport.backend.source.baseline.SourceImportService imports;
+    @org.junit.jupiter.api.BeforeEach void importDefaults() {
+        org.mockito.Mockito.lenient().when(imports.preflight(any(),anyBoolean())).thenReturn(new cn.rvport.backend.source.baseline.SourceImportService.Expected(null,null));
+    }
 
     @TempDir
     private Path tempDir;
@@ -182,17 +186,18 @@ class SourceServiceTests {
     }
 
     @Test
-    void uploadsArchiveAndDoesNotExposeLocalPath() {
+    void uploadsArchiveAndDoesNotExposeLocalPath() throws Exception {
         UUID projectId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         SourceService service = service();
         when(projectAccessService.requireProjectAccess(projectId, actorId, false)).thenReturn(project(projectId, actorId));
         when(archiveExtractor.extract(any(), eq("source.zip"), any()))
                 .thenAnswer(invocation -> new SourceArchiveExtraction(invocation.getArgument(2), 1));
-        when(sourceRepository.createArchive(any(), eq(projectId), eq("v1"), eq("source.zip"), any(), any(), eq("note"), eq(true), eq(actorId)))
-                .thenAnswer(invocation -> sourceRevision(invocation.getArgument(0), projectId, "source.zip", true, actorId));
-        when(sourceRepository.createImport(eq(projectId), any(), eq(SourceRevisionType.ARCHIVE), eq(TaskStatus.SUCCEEDED)))
-                .thenAnswer(invocation -> sourceImport(UUID.randomUUID(), projectId, invocation.getArgument(1), null, TaskStatus.SUCCEEDED));
+        when(imports.publish(any(),any(),any(),eq(null))).thenAnswer(invocation->{
+            SourceRevisionView origin=invocation.getArgument(0);assertThat(origin.versionLabel()).isEqualTo("v1");
+            assertThat(origin.versionNote()).isEqualTo("note");return sourceRevision(origin.id(),projectId,"source.zip",true,actorId);});
+        when(sourceRepository.createImport(eq(projectId), any(), eq(SourceRevisionType.ARCHIVE), eq(TaskStatus.RUNNING)))
+                .thenAnswer(invocation -> sourceImport(UUID.randomUUID(), projectId, null, null, TaskStatus.RUNNING));
 
         SourceArchiveResponse response = service.uploadArchive(
                 projectId,
@@ -207,14 +212,9 @@ class SourceServiceTests {
 
         assertThat(response.sourceRevision().sourceUri()).isEqualTo("source.zip");
         assertThat(response.sourceRevision().toString()).doesNotContain(tempDir.toString());
-        verify(sourceRepository).clearActive(projectId);
-        verify(taskEventService).appendProjectContextChanged(
-                eq(projectId),
-                eq("context"),
-                any(),
-                eq(java.util.List.of("activeSourceRevision")),
-                eq("项目源码版本已更新")
-        );
+        assertThat(response.sourceImport().status()).isEqualTo(TaskStatus.SUCCEEDED);
+        verify(imports).preflight(projectId,true);
+        verify(sourceRepository,never()).clearActive(projectId);
     }
 
     @Test
@@ -271,17 +271,16 @@ class SourceServiceTests {
     }
 
     @Test
-    void uploadArchiveDoesNotClearActiveWhenActivateIsFalse() {
+    void uploadArchiveDoesNotClearActiveWhenActivateIsFalse() throws Exception {
         UUID projectId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         SourceService service = service();
         when(projectAccessService.requireProjectAccess(projectId, actorId, false)).thenReturn(project(projectId, actorId));
         when(archiveExtractor.extract(any(), eq("source.zip"), any()))
                 .thenAnswer(invocation -> new SourceArchiveExtraction(invocation.getArgument(2), 1));
-        when(sourceRepository.createArchive(any(), eq(projectId), eq("v1"), eq("source.zip"), any(), any(), eq(null), eq(false), eq(actorId)))
-                .thenAnswer(invocation -> sourceRevision(invocation.getArgument(0), projectId, "source.zip", false, actorId));
-        when(sourceRepository.createImport(eq(projectId), any(), eq(SourceRevisionType.ARCHIVE), eq(TaskStatus.SUCCEEDED)))
-                .thenAnswer(invocation -> sourceImport(UUID.randomUUID(), projectId, invocation.getArgument(1), null, TaskStatus.SUCCEEDED));
+        when(imports.publish(any(),any(),any(),eq(null))).thenAnswer(invocation->sourceRevision(((SourceRevisionView)invocation.getArgument(0)).id(),projectId,"source.zip",false,actorId));
+        when(sourceRepository.createImport(eq(projectId), any(), eq(SourceRevisionType.ARCHIVE), eq(TaskStatus.RUNNING)))
+                .thenAnswer(invocation -> sourceImport(UUID.randomUUID(), projectId, null, null, TaskStatus.RUNNING));
 
         SourceArchiveResponse response = service.uploadArchive(
                 projectId,
@@ -542,34 +541,20 @@ class SourceServiceTests {
                 projectAccessService,
                 archiveExtractor,
                 optimizationCycleService,
-                taskEventService
+                taskEventService,imports
         );
     }
 
     @Test
-    void activatesSourceRevisionAndPublishesContextChangedEvent() {
+    void oldActivationRequiresExplicitBaselineConfirmationWithoutSideEffects() {
         UUID projectId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         UUID revisionId = UUID.randomUUID();
         SourceService service = service();
-        SourceRevisionView revision = sourceRevision(revisionId, projectId, "source.zip", true, actorId);
-        when(sourceRepository.activate(projectId, revisionId)).thenReturn(revision);
-
-        SourceRevisionResponse response = service.activate(projectId, revisionId, actorId, false, new MockHttpServletRequest());
-
-        assertThat(response.id()).isEqualTo(revisionId);
-        assertThat(response.active()).isTrue();
+        assertThatThrownBy(()->service.activate(projectId,revisionId,actorId,false,new MockHttpServletRequest()))
+                .isInstanceOfSatisfying(ApiException.class,error->assertThat(error.code()).isEqualTo("SOURCE_BASELINE_CONFIRMATION_REQUIRED"));
         verify(projectAccessService).requireSourceRevisionAccess(projectId, revisionId, actorId, false);
-        verify(sourceRepository).clearActive(projectId);
-        verify(projectRepository).updateStage(projectId, ProjectStage.SOURCE_IMPORTED);
-        verify(optimizationCycleService).createOrReuseActiveCycle(projectId, revisionId);
-        verify(taskEventService).appendProjectContextChanged(
-                eq(projectId),
-                eq("context"),
-                any(),
-                eq(java.util.List.of("activeSourceRevision")),
-                eq("项目源码版本已激活")
-        );
+        org.mockito.Mockito.verifyNoInteractions(sourceRepository,projectRepository,optimizationCycleService,taskEventService);
     }
 
     private ProjectView project(UUID projectId, UUID createdBy) {

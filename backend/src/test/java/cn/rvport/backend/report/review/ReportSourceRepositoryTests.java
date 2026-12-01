@@ -41,16 +41,16 @@ class ReportSourceRepositoryTests {
         }
     }
     @Test void migrationJoinsScanRunsForRevisionAndBindsProject() throws Exception {
-        // loop change：AI_MIGRATION_RESULT 查询经 kb_scan_runs join 取 sourceRevision（表无该列）
+        // 来源必须绑定已发布且已协调的输入/结果源码身份，不再依赖可空 KB 运行。
         UUID project=UUID.randomUUID(),source=UUID.randomUUID();
         try(var db=new JooqMockDatabase()) {
             var repo=new ReportSourceRepository(db.dsl(),new ReviewWorkspaceRepository(db.dsl(),new ObjectMapper()));
             ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("id",source));
             assertThat(repo.migration(project,source)).isPresent();
             assertThat(db.lastExecution().sql())
-                    .contains("join kb_scan_runs","k.source_revision_id=?","status='SUCCEEDED'")
-                    .doesNotContain("ai_migration_runs where project_id=? and source_revision_id");
-            assertThat(db.lastExecution().bindings()).containsExactly(project,source);
+                    .contains("source_ai_validated_results","report_migration_projection_jobs","j.state='APPLIED'","RESULT_PROVENANCE","status='SUCCEEDED'")
+                    .doesNotContain("join kb_scan_runs");
+            assertThat(db.lastExecution().bindings()).containsExactly(project,source,source);
             db.verifyComplete();
         }
     }

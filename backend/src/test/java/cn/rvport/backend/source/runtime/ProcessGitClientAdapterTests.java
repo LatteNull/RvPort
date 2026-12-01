@@ -264,4 +264,29 @@ class ProcessGitClientAdapterTests {
         when(process.destroyForcibly()).thenReturn(process);
         return process;
     }
+
+    @Test void tokenAndPasswordUsernamesKeepSecretsOutOfSanitizedOutput() {
+        var adapter=new ProcessGitClientAdapter((args,configurer)->mock(Process.class));
+        for(var kind:List.of(CredentialKind.GIT_TOKEN,CredentialKind.GIT_PASSWORD))for(String username:java.util.Arrays.asList(null," ","alice")) {
+            var environment=new HashMap<String,String>();var credential=new CredentialService.GitRuntimeCredential(UUID.randomUUID(),kind,username,"private-fixture");
+            ReflectionTestUtils.invokeMethod(adapter,"prepareEnvironment",environment,credential,Path.of("askpass"));
+            assertThat(environment).containsEntry("RVPORT_GIT_USERNAME","alice".equals(username)?"alice":"oauth2");
+            var command=new GitSyncCommand("url",null,null,null,credential,Duration.ZERO,null);
+            assertThat((String)ReflectionTestUtils.invokeMethod(adapter,"sanitize","private-fixture error",command)).isEqualTo("**** error");
+        }
+        var noSecret=new GitSyncCommand("url",null,null,null,new CredentialService.GitRuntimeCredential(UUID.randomUUID(),CredentialKind.GIT_TOKEN,null,null),Duration.ZERO,null);
+        assertThat((String)ReflectionTestUtils.invokeMethod(adapter,"sanitize","visible",noSecret)).isEqualTo("visible");
+    }
+
+    @Test void windowsAskPassTemplateReferencesEnvironmentWithoutEmbeddingCredentials()throws Exception {
+        var adapter=new ProcessGitClientAdapter((args,configurer)->mock(Process.class));String original=System.getProperty("os.name");
+        Path directory=Files.createTempDirectory("askpass-windows-test-");Path script=null;
+        try {
+            System.setProperty("os.name","Windows 11");script=ReflectionTestUtils.invokeMethod(adapter,"createAskPassScript",directory);
+            assertThat(script).hasFileName("askpass.cmd");assertThat(Files.readString(script)).contains("%RVPORT_GIT_USERNAME%","%RVPORT_GIT_PASSWORD%","findstr");
+        } finally {
+            if(original==null)System.clearProperty("os.name");else System.setProperty("os.name",original);
+            if(script!=null)Files.deleteIfExists(script);Files.delete(directory);
+        }
+    }
 }

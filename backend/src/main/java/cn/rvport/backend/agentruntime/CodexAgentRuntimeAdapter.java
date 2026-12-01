@@ -66,13 +66,13 @@ public class CodexAgentRuntimeAdapter implements AgentRuntimeAdapter {
             throws IOException, InterruptedException {
         if (!worker) { throw new IOException("OPENCODEX_WORKER_REQUIRED"); }
         if (!slots.tryAcquire(budget.remaining().toNanos(), TimeUnit.NANOSECONDS)) {
-            return new CodexProcessResult(-1, true, "", "RVPORT_OCX_QUEUE_DEADLINE");
+            return queueDeadline(budget);
         }
         try (var lease = homes.create()) {
-            if (budget.expired()) { return new CodexProcessResult(-1, true, "", "RVPORT_OCX_QUEUE_DEADLINE"); }
+            if (budget.expired()) { return queueDeadline(budget); }
             Path home = lease.path();
             var resources = new ArrayList<>(List.of("opencodex_runtime.py", "opencodex_guard.py", "apply_patch.lark"));
-            if (request.readOnlyInputs()) {
+            if (request.sandboxed()) {
                 resources.add("report_review_sandbox.py");
             }
             for (String name : resources) {
@@ -88,8 +88,9 @@ public class CodexAgentRuntimeAdapter implements AgentRuntimeAdapter {
             environment.put("RVPORT_OCX_EXECUTABLE", proxyExecutable);
             environment.put("RVPORT_OCX_TIMEOUT_SECONDS", Double.toString(budget.remaining().toNanos() / 1_000_000_000.0));
             // 代理监管器须读取自己的监听状态；仅实际读取源码的 CLI 进入报告沙箱。
-            if (request.readOnlyInputs()) {
+            if (request.sandboxed()) {
                 environment.put("RVPORT_OCX_REVIEW_WORKSPACE", request.workspace().toAbsolutePath().toString());
+                if(request.writableSource())environment.put("RVPORT_SANDBOX_WRITABLE_SOURCE","1");
             }
             CodexProcessResult result = processRunner.run(command, environment, request.prompt(), request.workspace(), budget.remaining());
             return result.exitCode() == 124 ? new CodexProcessResult(result.exitCode(), true, result.stdout(), result.stderr(),
@@ -107,5 +108,11 @@ public class CodexAgentRuntimeAdapter implements AgentRuntimeAdapter {
                 request.workspace(),
                 budget.remaining()
         );
+    }
+
+    private CodexProcessResult queueDeadline(ExecutionBudget budget) {
+        long elapsed=java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(budget.elapsedNanos());
+        return new CodexProcessResult(-1,true,"","RVPORT_OCX_QUEUE_DEADLINE","RVPORT_OCX_QUEUE_DEADLINE",
+                new cn.rvport.backend.codexprovider.ProcessExecutionDiagnostics(elapsed+budget.remaining().toMillis(),0,0,elapsed,true));
     }
 }

@@ -17,6 +17,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @ExtendWith(MockitoExtension.class)
 class TaskEventServiceTests {
+    @Test void sourceEventBroadcastOccursOnlyAfterCommit() {
+        var service=new TaskEventService(taskEventRepository,taskSseBroker,taskSseEventBroadcaster);
+        var event=contextEvent().withSource(java.util.Map.of("workspaceVersion",2),"Source updated");
+        when(taskEventRepository.appendSource(event.projectId(),null,TaskEventType.SOURCE_BASELINE_UPDATED,event.source(),"更新",event.messageEn())).thenReturn(event);
+        TransactionSynchronizationManager.initSynchronization();
+        service.appendSource(event.projectId(),null,TaskEventType.SOURCE_BASELINE_UPDATED,event.source(),"更新",event.messageEn());
+        TransactionSynchronizationManager.getSynchronizations().forEach(sync->sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        verify(taskSseBroker,never()).publish(event);verify(taskSseEventBroadcaster,never()).publishTaskEvent(event);
+        TransactionSynchronizationManager.clearSynchronization();TransactionSynchronizationManager.initSynchronization();
+        service.appendSource(event.projectId(),null,TaskEventType.SOURCE_BASELINE_UPDATED,event.source(),"更新",event.messageEn());
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(taskSseBroker).publish(event);verify(taskSseEventBroadcaster).publishTaskEvent(event);
+    }
 
     @Mock
     private TaskEventRepository taskEventRepository;

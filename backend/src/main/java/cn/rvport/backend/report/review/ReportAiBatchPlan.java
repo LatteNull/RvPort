@@ -2,48 +2,46 @@ package cn.rvport.backend.report.review;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.List;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.util.*;
 
-/** 分母固定；预算不足明确失败，绝不截断输入后发布成功。 */
-public record ReportAiBatchPlan(String digest, List<List<ReviewItemSnapshot>> batches, int totalItems) {
-    public static ReportAiBatchPlan create(ReportReviewManifest manifest, ObjectMapper mapper) throws java.io.IOException {
-        return create(manifest, mapper, 32, 256 * 1024, 16 * 1024 * 1024, 10000);
+/** 完整分母与稳定条目批次。大证据只影响磁盘配额，不再被当作单次模型输入拒绝。 */
+public record ReportAiBatchPlan(String digest,List<List<ReviewItemSnapshot>> batches,int totalItems) {
+    public static ReportAiBatchPlan create(ReportReviewManifest manifest,ObjectMapper mapper) throws IOException {
+        return create(manifest,mapper,ReportAiBudget.defaults());
     }
-
-    static ReportAiBatchPlan create(ReportReviewManifest manifest, ObjectMapper mapper,
-            int maxItems, int maxBatchBytes, int maxTotalBytes, int maxTotalItems) throws java.io.IOException {
-        var expected = manifest.items().stream().filter(item -> "SCANNER".equals(item.origin())
-                && item.decision().state() != ReviewState.EXCLUDED).sorted(Comparator.comparing(item -> item.id().toString())).toList();
-        if (maxItems < 1 || maxBatchBytes < 1 || maxTotalBytes < 1 || expected.size() > maxTotalItems)
-            throw new java.io.IOException("REPORT_AI_REVIEW_INPUT_TOO_LARGE");
-        var ids = new HashSet<java.util.UUID>();
-        var batches = new ArrayList<List<ReviewItemSnapshot>>();
-        var batch = new ArrayList<ReviewItemSnapshot>();
-        long totalBytes = 0, batchBytes = 0;
-        for (var item : expected) {
-            if (!ids.add(item.id())) throw new java.io.IOException("REPORT_AI_REVIEW_INPUT_INVALID");
-            int bytes = mapper.writeValueAsBytes(item).length + 1024;
-            if (manifest.selection() != null) bytes += mapper.writeValueAsBytes(manifest.selection().sources().stream()
-                    .filter(s -> java.util.Objects.equals(s.runId(), item.sourceRunId()))
-                    .map(ReportInputSelectionPolicy.Source::execution).findFirst().orElse(java.util.Map.of())).length;
-            totalBytes += bytes;
-            if (bytes > maxBatchBytes || totalBytes > maxTotalBytes) throw new java.io.IOException("REPORT_AI_REVIEW_INPUT_TOO_LARGE");
-            if (!batch.isEmpty() && (batch.size() >= maxItems || batchBytes + bytes > maxBatchBytes)) {
-                batches.add(List.copyOf(batch)); batch.clear(); batchBytes = 0;
-            }
-            batch.add(item); batchBytes += bytes;
+    public static ReportAiBatchPlan create(ReportReviewManifest manifest,ObjectMapper mapper,ReportAiBudget budget) throws IOException {
+        var expected=manifest.items().stream().filter(item->"SCANNER".equals(item.origin()) && item.decision().state()!=ReviewState.EXCLUDED)
+                .sorted(Comparator.comparing(item->item.id().toString())).toList();
+        if(expected.size()>budget.maxTotalItems())throw new ReportAiFailure("REPORT_AI_REVIEW_INPUT_TOO_LARGE","PLAN","COUNT",
+                expected.size(),budget.maxTotalItems(),"items",false);
+        var ids=new HashSet<UUID>();var batches=new ArrayList<List<ReviewItemSnapshot>>();
+        for(var item:expected)if(!ids.add(item.id()))throw ReportAiFailure.invalid("REPORT_AI_REVIEW_INPUT_INVALID");
+        for(int start=0;start<expected.size();start+=budget.maxBatchItems())
+            batches.add(List.copyOf(expected.subList(start,Math.min(expected.size(),start+budget.maxBatchItems()))));
+        var canonical=mapper.copy().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        var ordered=new ReportReviewManifest(manifest.projectId(),manifest.sourceRevisionId(),manifest.contextHash(),manifest.mode(),
+                manifest.selection(),manifest.source(),manifest.items().stream().sorted(Comparator.comparing(item->item.id().toString())).toList(),
+                manifest.baseReportId(),manifest.baseReviewRevision(),manifest.sourceMetadata(),manifest.displayEvidence());
+        return new ReportAiBatchPlan(hash(canonical,Map.of("protocol",ReportAiBudget.PROTOCOL,"reader",ReportAiBudget.READER,
+                "readerDigest",readerDigest(),"budget",budget,"manifest",ordered,"ids",expected.stream().map(ReviewItemSnapshot::id).toList())),List.copyOf(batches),expected.size());
+    }
+    private static String readerDigest() throws IOException {
+        try(var input=ReportEvidenceReader.class.getResourceAsStream("ReportEvidenceReader.class")) {
+            if(input==null)throw ReportAiFailure.invalid("REPORT_AI_READER_UNAVAILABLE");return SourceSelection.hash(input.readAllBytes());
         }
-        if (!batch.isEmpty()) batches.add(List.copyOf(batch));
-        var canonical = mapper.copy().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
-        var orderedManifest = new ReportReviewManifest(manifest.projectId(), manifest.sourceRevisionId(), manifest.contextHash(),
-                manifest.mode(), manifest.selection(), manifest.source(), manifest.items().stream()
-                .sorted(Comparator.comparing(item -> item.id().toString())).toList(), manifest.baseReportId(), manifest.baseReviewRevision());
-        String digest = SourceSelection.hash(canonical.writeValueAsBytes(java.util.Map.of(
-                "version", 1, "manifest", orderedManifest, "ids", expected.stream().map(ReviewItemSnapshot::id).toList(),
-                "maxItems", maxItems, "maxBatchBytes", maxBatchBytes)));
-        return new ReportAiBatchPlan(digest, List.copyOf(batches), expected.size());
+    }
+    static String hash(ObjectMapper mapper,Object value) throws IOException {
+        try {
+            var digest=MessageDigest.getInstance("SHA-256");
+            // Map.of 的遍历顺序在不同 JVM 间可能不同；配置检查点也必须采用规范顺序。
+            try(var output=new DigestOutputStream(OutputStream.nullOutputStream(),digest)) {
+                mapper.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValue(output,value);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch(java.security.NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
     }
 }

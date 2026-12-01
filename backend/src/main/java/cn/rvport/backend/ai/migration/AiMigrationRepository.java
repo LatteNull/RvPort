@@ -16,6 +16,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AiMigrationRepository {
 
+    static final org.jooq.Field<UUID> SOURCE_REVISION = org.jooq.impl.DSL.field(
+            org.jooq.impl.DSL.name("ai_migration_runs", "source_revision_id"), UUID.class);
+    static final org.jooq.Field<UUID> EFFECTIVE_SOURCE = org.jooq.impl.DSL.coalesce(
+            SOURCE_REVISION, KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID).as("effective_source_revision_id");
+
     private final DSLContext dsl;
     private final ObjectMapper mapper;
 
@@ -47,6 +52,7 @@ public class AiMigrationRepository {
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.ID, runId)
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.PROJECT_ID, projectId)
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID, scanRunId)
+                    .set(SOURCE_REVISION, sourceRevisionId)
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.REPORT_ID, reportId)
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.REPORT_CONTEXT_HASH, reportContextHash)
                     .set(AiMigrationRuns.AI_MIGRATION_RUNS.TASK_ID, taskId)
@@ -91,9 +97,21 @@ public class AiMigrationRepository {
                 .map(row -> row.get("report_id", UUID.class));
     }
 
+    public void freezeProjectedItems(UUID runId,List<String> ids) {
+        String json;try {json=mapper.writeValueAsString(ids);}catch(java.io.IOException ex) {throw new IllegalArgumentException(ex);}
+        if(dsl.execute("""
+                update ai_migration_runs set summary=coalesce(summary,'{}'::jsonb) || jsonb_build_object('projectedItemIds',?::jsonb)
+                where id=? and status='RUNNING' and (not jsonb_exists(coalesce(summary,'{}'::jsonb),'projectedItemIds') or summary->'projectedItemIds'=?::jsonb)
+                """,json,runId,json)!=1)throw cn.rvport.backend.source.baseline.SourceWorkspace.conflict("SOURCE_INPUT_SUPERSEDED");
+    }
+
     /** 报告复核工作台条目（供回滚状态重算；evidence 在 original_snapshot）。 */
     public List<Map<String, Object>> reportItemsFor(UUID reportId) {
-        return dsl.fetch("select original_snapshot from report_review_items where report_id=?",
+        return dsl.fetch("""
+                select jsonb_build_object('filePath',relative_path,'evidence',jsonb_build_object(
+                    'scannerFindingId',original_snapshot->'evidence'->>'scannerFindingId')) as original_snapshot
+                from report_review_items where report_id=? and origin='SCANNER'
+                """,
                 reportId).map(record -> {
             Map<String, Object> merged = new LinkedHashMap<>();
             Object original = record.get("original_snapshot");
@@ -110,35 +128,35 @@ public class AiMigrationRepository {
     }
 
     public Optional<AiMigrationRunView> findRun(UUID runId) {
-        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID)
+        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), EFFECTIVE_SOURCE)
                 .from(AiMigrationRuns.AI_MIGRATION_RUNS)
-                .join(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
+                .leftJoin(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
                 .where(AiMigrationRuns.AI_MIGRATION_RUNS.ID.eq(runId))
                 .fetch()
                 .stream().findFirst()
                 .map(record -> AiMigrationRunView.from(
                         record.into(AiMigrationRuns.AI_MIGRATION_RUNS),
-                        record.get(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID),
+                        record.get(EFFECTIVE_SOURCE),
                         fromJsonb(record.get(AiMigrationRuns.AI_MIGRATION_RUNS.SUMMARY))));
     }
 
     public Optional<AiMigrationRunView> findByTaskId(UUID taskId) {
-        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID)
+        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), EFFECTIVE_SOURCE)
                 .from(AiMigrationRuns.AI_MIGRATION_RUNS)
-                .join(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
+                .leftJoin(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
                 .where(AiMigrationRuns.AI_MIGRATION_RUNS.TASK_ID.eq(taskId))
                 .fetch()
                 .stream().findFirst()
                 .map(record -> AiMigrationRunView.from(
                         record.into(AiMigrationRuns.AI_MIGRATION_RUNS),
-                        record.get(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID),
+                        record.get(EFFECTIVE_SOURCE),
                         fromJsonb(record.get(AiMigrationRuns.AI_MIGRATION_RUNS.SUMMARY))));
     }
 
     public List<AiMigrationRunView> listRuns(UUID projectId, int offset, int limit) {
-        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID)
+        return dsl.select(AiMigrationRuns.AI_MIGRATION_RUNS.asterisk(), EFFECTIVE_SOURCE)
                 .from(AiMigrationRuns.AI_MIGRATION_RUNS)
-                .join(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
+                .leftJoin(KbScanRuns.KB_SCAN_RUNS).on(KbScanRuns.KB_SCAN_RUNS.ID.eq(AiMigrationRuns.AI_MIGRATION_RUNS.SCAN_RUN_ID))
                 .where(AiMigrationRuns.AI_MIGRATION_RUNS.PROJECT_ID.eq(projectId))
                 .orderBy(AiMigrationRuns.AI_MIGRATION_RUNS.CREATED_AT.desc())
                 .offset(offset)
@@ -146,7 +164,7 @@ public class AiMigrationRepository {
                 .fetch()
                 .map(record -> AiMigrationRunView.from(
                         record.into(AiMigrationRuns.AI_MIGRATION_RUNS),
-                        record.get(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID),
+                        record.get(EFFECTIVE_SOURCE),
                         fromJsonb(record.get(AiMigrationRuns.AI_MIGRATION_RUNS.SUMMARY))));
     }
 

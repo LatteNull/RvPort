@@ -32,22 +32,47 @@ public class ReportReviewGenerationService {
     private final ObjectMapper mapper;
     private final TransactionTemplate transaction;
     private final cn.rvport.backend.worker.ReportWorkerCapabilityService capabilities;
+    private final cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline;
+    private final cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces;
+    private final ReportAiBudget aiBudget;
     public ReportReviewGenerationService(ProjectAccessService access,ReportInputSelectionPolicy policy,ReviewWorkspaceRepository reviews,
             SourceRepository sources,ReportSourceSnapshotService sourceSnapshots,ReviewSnapshotFactory snapshots,ModelProfileService models,
             TaskService tasks,ReportRepository reports,ObjectMapper mapper,PlatformTransactionManager transactionManager,
-            cn.rvport.backend.worker.ReportWorkerCapabilityService capabilities) {
+            cn.rvport.backend.worker.ReportWorkerCapabilityService capabilities,
+            cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline,cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces) {
+        this(access,policy,reviews,sources,sourceSnapshots,snapshots,models,tasks,reports,mapper,transactionManager,capabilities,sourceBaseline,sourceWorkspaces,ReportAiBudget.defaults());
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReportReviewGenerationService(ProjectAccessService access,ReportInputSelectionPolicy policy,ReviewWorkspaceRepository reviews,
+            SourceRepository sources,ReportSourceSnapshotService sourceSnapshots,ReviewSnapshotFactory snapshots,ModelProfileService models,
+            TaskService tasks,ReportRepository reports,ObjectMapper mapper,PlatformTransactionManager transactionManager,
+            cn.rvport.backend.worker.ReportWorkerCapabilityService capabilities,
+            cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline,cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces,ReportAiBudget aiBudget) {
         this.access=access; this.policy=policy; this.reviews=reviews; this.sources=sources; this.sourceSnapshots=sourceSnapshots;
         this.snapshots=snapshots; this.models=models; this.tasks=tasks; this.reports=reports; this.mapper=mapper;
         this.transaction=new TransactionTemplate(transactionManager);
         this.capabilities=capabilities;
+        this.sourceBaseline=sourceBaseline;this.sourceWorkspaces=sourceWorkspaces;
+        this.aiBudget=aiBudget;
     }
     public Map<String,Object> create(UUID project,ReportGenerateRequest request,String key,UUID actor,boolean admin) {
+        return create(project,request,key,actor,admin,null);
+    }
+    /** 服务端自动链回调只在短事务内校验与登记；源码物化保持在事务外。 */
+    public interface AutomaticGeneration {
+        ModelExecutionSelection modelSelection();
+        void validate(ReportInputSelectionPolicy.Selection selection,ModelExecutionSelection model);
+        void registered(UUID taskId,UUID reportId);
+    }
+    public Map<String,Object> create(UUID project,ReportGenerateRequest request,String key,UUID actor,boolean admin,AutomaticGeneration automatic) {
         access.requireProjectAccess(project,actor,admin);
         if(request==null || request.mode()==null || request.selectionToken()==null || request.selectionToken().isBlank()
                 || key==null || key.isBlank() || key.length()>200) throw bad("REPORT_REQUEST_INVALID");
         String hash=hash(request);
         var replay=replay(project,actor,key,hash); if(replay!=null) return replay;
         var selected=policy.current(project); validate(selected,request);
+        sourceBaseline.requireReady(project,selected.sourceRevisionId());
+        if(request.mode()==ReportMode.AI_ENHANCED)requireAiCount(previewRows(selected,actor).stream().filter(i->!Boolean.TRUE.equals(i.get("inheritedExcluded"))).count());
         var revision=sources.findById(selected.sourceRevisionId()).orElseThrow(()->conflict("REPORT_SOURCE_REQUIRED"));
         // 源码 IO 在事务外完成；事务内重新校验选择令牌和草稿基线。
         var source=sourceSnapshots.prepare(revision);
@@ -55,16 +80,28 @@ public class ReportReviewGenerationService {
             reviews.lockProject(project);
             var repeated=replay(project,actor,key,hash); if(repeated!=null) return repeated;
             var current=policy.current(project); validate(current,request);
+            sourceBaseline.requireReady(project,current.sourceRevisionId());
             if(reviews.activeGeneration(project)) throw conflict("REPORT_GENERATION_IN_PROGRESS");
             var base=regenerationBase(project,current);
             UUID baseId=base==null?null:base.reportId();
             if(!Objects.equals(baseId,request.baseReportId())) throw conflict("REPORT_REVIEW_BASE_CHANGED");
             if(base!=null && !Objects.equals(request.expectedDraftVersion(),base.version())) throw conflict("REPORT_DRAFT_CONFLICT");
             if(base==null && request.expectedDraftVersion()!=null) throw bad("REPORT_REQUEST_INVALID");
-            AgentModelRuntimeConfig configured=request.mode()==ReportMode.AI_ENHANCED?ai(actor):null;
+            AgentModelRuntimeConfig configured=null;
+            if(request.mode()==ReportMode.AI_ENHANCED) {
+                if(automatic==null)configured=ai(actor);
+                else {
+                    var frozen=automatic.modelSelection();
+                    if(frozen==null)throw ModelExecutionSelection.missing();
+                    frozen.requireActor(actor);
+                    configured=models.resolveExecution(actor,project,frozen.modelProfileId(),frozen.agentRuntimeId());
+                }
+            }
             ModelExecutionSelection model=configured==null?null:ModelExecutionSelection.from(actor,configured);
-            List<Map<String,Object>> previous=base==null?List.of():reviews.items(baseId);
+            if(automatic!=null)automatic.validate(current,model);
+            List<Map<String,Object>> previous=base==null?List.of():reviews.inheritanceItems(baseId);
             var items=snapshots.create(current,source,actor,base,previous);
+            if(configured!=null)requireAiCount(items.stream().filter(i->"SCANNER".equals(i.origin()) && i.decision().state()!=ReviewState.EXCLUDED).count());
             boolean executionRequired=items.stream().anyMatch(item->"SCANNER".equals(item.origin()) && item.decision().state()!=ReviewState.EXCLUDED);
             if(configured!=null && "UNAVAILABLE".equals(capabilities.current(configured.runtime(),executionRequired).get("status")))
                 throw new ApiException(HttpStatus.CONFLICT,"REPORT_AI_SANDBOX_UNAVAILABLE","报告 AI 执行沙箱不可用",
@@ -72,7 +109,7 @@ public class ReportReviewGenerationService {
             var manifest=new ReportReviewManifest(project,current.sourceRevisionId(),current.contextHash(),request.mode(),current,source,
                     items,baseId,base==null?null:base.reviewRevision(),
                     cn.rvport.backend.report.SourceVersionMetadata.of(revision.versionLabel(),revision.gitCommit(),"SNAPSHOT"),
-                    ReasonDescriptionResolver.snapshot(items,current));
+                    ReasonDescriptionResolver.snapshot(items,current),base==null?null:base.migrationProjectionVersion());
             UUID reportId=UUID.randomUUID();
             Map<String,Object> input=new LinkedHashMap<>(); input.put("projectId",project); input.put("sourceRevisionId",current.sourceRevisionId());
             input.put("reportId",reportId); input.put("modelExecution",model);
@@ -84,6 +121,7 @@ public class ReportReviewGenerationService {
             Map<String,Object> response=mapper.convertValue(task,new TypeReference<LinkedHashMap<String,Object>>(){});
             response.put("reportId",reportId);
             reviews.remember(actor,project,"GENERATE",key,hash,response);
+            if(automatic!=null)automatic.registered(task.id(),reportId);
             return response;
         });
     }
@@ -92,6 +130,8 @@ public class ReportReviewGenerationService {
         access.requireProjectAccess(project,actor,admin);
         var selected=policy.current(project);
         if(requestedSource!=null && !Objects.equals(requestedSource,selected.sourceRevisionId())) throw conflict("REPORT_CONTEXT_CHANGED");
+        var baseline=sourceBaseline.readiness(project,selected.sourceRevisionId());
+        boolean sourceReady=baseline.status()==cn.rvport.backend.workflow.StagePrerequisiteStatus.SATISFIED;
         boolean aiReady=true; List<Map<String,Object>> blockers=new ArrayList<>();
         AgentModelRuntimeConfig configured=null;
         try { configured=ai(actor); } catch(ApiException ex) {
@@ -100,17 +140,27 @@ public class ReportReviewGenerationService {
         }
         var preview=previewRows(selected,actor);
         boolean executionRequired=preview.stream().anyMatch(item->!Boolean.TRUE.equals(item.get("inheritedExcluded")));
+        long aiCount=preview.stream().filter(item->!Boolean.TRUE.equals(item.get("inheritedExcluded"))).count();
+        boolean budgetBlocked=aiCount>aiBudget.maxTotalItems();
+        if(budgetBlocked)blockers.add(Map.of("category","EXECUTION","code","REPORT_AI_REVIEW_INPUT_TOO_LARGE",
+                "message","待复核条目数超过任务上限","messageEn","The number of review items exceeds the task limit",
+                "recoveryAction","ADJUST_INPUT_OR_CONFIGURATION","actual",aiCount,"limit",aiBudget.maxTotalItems()));
         var capability=capabilities.current(configured==null?null:configured.runtime(),executionRequired);
         boolean executionBlocked="UNAVAILABLE".equals(capability.get("status"));
         if(executionBlocked) blockers.add(Map.of("category","EXECUTION","code","REPORT_AI_SANDBOX_UNAVAILABLE",
                 "message","报告 AI 执行沙箱不可用","messageEn","The report AI execution sandbox is unavailable","recoveryAction","CHECK_WORKER_ENVIRONMENT"));
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("sourceRevisionId",selected.sourceRevisionId()); result.put("selectionToken",selected.contextHash());
-        result.put("canGenerate",selected.canGenerate()); result.put("canGenerateStandard",selected.canGenerate());
+        result.put("canGenerate",selected.canGenerate() && sourceReady); result.put("canGenerateStandard",selected.canGenerate() && sourceReady);
         result.put("aiConfigurationReady",aiReady);result.put("aiExecutionCapability",capability);
         result.put("aiWarnings","UNKNOWN".equals(capability.get("status"))?List.of(capability):List.of());
-        result.put("canGenerateAi",selected.canGenerate() && aiReady && !executionBlocked);
-        result.put("recommendedMode",selected.canGenerate() && aiReady && !executionBlocked?"AI_ENHANCED":"STANDARD");
+        result.put("canGenerateAi",selected.canGenerate() && sourceReady && aiReady && !executionBlocked && !budgetBlocked);
+        result.put("recommendedMode",selected.canGenerate() && sourceReady && aiReady && !executionBlocked && !budgetBlocked?"AI_ENHANCED":"STANDARD");
+        var inputBudget=new LinkedHashMap<String,Object>();inputBudget.put("status",budgetBlocked?"EXCEEDED":"UNKNOWN");
+        var basis=new LinkedHashMap<String,Object>();basis.put("sourceRevisionId",selected.sourceRevisionId());basis.put("selectionToken",selected.contextHash());
+        inputBudget.put("basis",basis);inputBudget.put("items",aiCount);inputBudget.put("materializedBytes",null);
+        inputBudget.put("limits",aiBudget);inputBudget.put("protocol",ReportAiBudget.PROTOCOL);result.put("inputBudget",inputBudget);
+        result.put("sourceBaseline",baseline);result.put("sourceWorkspace",sourceWorkspaces.facts(project,actor));
         result.put("aiBlockers",blockers); result.put("generationInProgress",reviews.activeGeneration(project));
         result.put("sources",selected.sources().stream().map(source->{
             Map<String,Object> value=new LinkedHashMap<>(); value.put("type",source.type()); value.put("available",source.available());
@@ -126,6 +176,13 @@ public class ReportReviewGenerationService {
         return result;
     }
 
+    private void requireAiCount(long count) {
+        if(count>aiBudget.maxTotalItems()) {
+            var failure=new ReportAiFailure("REPORT_AI_REVIEW_INPUT_TOO_LARGE","CREATE","COUNT",count,aiBudget.maxTotalItems(),"items",false);
+            throw new ApiException(HttpStatus.CONFLICT,failure.getMessage(),"待复核条目数超过任务上限",failure.diagnostics());
+        }
+    }
+
     /** 阅读报告不解析查看者的模型；只有生成资格才需要个人绑定。 */
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> latest(UUID project, UUID requestedSource, UUID actor, boolean admin) {
@@ -134,6 +191,7 @@ public class ReportReviewGenerationService {
         if(requestedSource!=null && !requestedSource.equals(selected.sourceRevisionId())) throw conflict("REPORT_CONTEXT_CHANGED");
         var result=reportFacts(project,selected);
         result.put("sourceRevisionId",selected.sourceRevisionId());
+        result.put("sourceWorkspace",sourceWorkspaces.facts(project,actor));
         return result;
     }
     private Map<String,Object> reportFacts(UUID project, ReportInputSelectionPolicy.Selection selected) {
@@ -157,13 +215,14 @@ public class ReportReviewGenerationService {
         access.requireProjectAccess(project,actor,admin);
         var selection=policy.current(project);
         if(source!=null && !source.equals(selection.sourceRevisionId())) throw conflict("REPORT_CONTEXT_CHANGED");
+        sourceBaseline.requireReady(project,selection.sourceRevisionId());
         return query.apply(previewRows(selection,actor));
     }
     private List<Map<String,Object>> previewRows(ReportInputSelectionPolicy.Selection selected,UUID actor) {
         var base=regenerationBase(selected.projectId(),selected);
         var fixed=base==null?new ReportSourceSnapshotService.Manifest(selected.sourceRevisionId(),null,List.of(),null):
                 sourceSnapshots.existing(selected.sourceRevisionId());
-        var items=snapshots.create(selected,fixed,actor,base,base==null?List.of():reviews.items(base.reportId()));
+        var items=snapshots.create(selected,fixed,actor,base,base==null?List.of():reviews.inheritanceItems(base.reportId()));
         return items.stream().filter(item->"SCANNER".equals(item.origin())).map(item->{
             Map<String,Object> row=new LinkedHashMap<>();
             row.put("id",item.sourceRefId()); row.put("sourceType",item.sourceType()); row.put("sourceRunId",item.sourceRunId());

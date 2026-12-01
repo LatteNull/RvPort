@@ -19,6 +19,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class TaskEventRepository {
+    private static final org.jooq.Field<JSONB> SOURCE=org.jooq.impl.DSL.field(org.jooq.impl.DSL.name("task_events","source"),JSONB.class);
+    private static final org.jooq.Field<String> MESSAGE_EN=org.jooq.impl.DSL.field(org.jooq.impl.DSL.name("task_events","message_en"),String.class);
 
     private final DSLContext dsl;
     private final ObjectMapper objectMapper;
@@ -52,6 +54,22 @@ public class TaskEventRepository {
     ) {
         return append(projectId, null, TaskEventType.PROJECT_CONTEXT_CHANGED, null, null, message, null, null,
                 stageId, resource, changedFields);
+    }
+
+    public TaskEventView appendSource(UUID projectId,UUID taskId,TaskEventType type,Map<String,Object> source,String message,String messageEn) {
+        if(!List.of(TaskEventType.SOURCE_COMMIT_UPDATED,TaskEventType.SOURCE_BASELINE_UPDATED,TaskEventType.SOURCE_WORKSPACE_UPDATED).contains(type))
+            throw new IllegalArgumentException("SOURCE_EVENT_TYPE_INVALID");
+        final String payload;
+        try { payload=objectMapper.writeValueAsString(source); }
+        catch(JsonProcessingException ex) { throw new IllegalArgumentException("SOURCE_EVENT_PAYLOAD_INVALID",ex); }
+        var row=dsl.fetchOne("""
+                insert into task_events(event_id,project_id,task_id,event_type,message,message_en,stage_id,resource,changed_fields,source,occurred_at)
+                values(?,?,?,?,?,?,'assets',?::jsonb,'["sourceWorkspace","readiness"]',?::jsonb,now()) returning *
+                ""","evt_"+UUID.randomUUID(),projectId,taskId,type.value(),message,messageEn,toJson(TaskEventResource.of("source_workspace",projectId).toMap()),payload);
+        var event=row.into(TASK_EVENTS);
+        var metadata=taskId==null?TaskEventMetadata.empty():metadataForTask(taskId);
+        return TaskEventView.from(event,metadata.taskType(),"assets",TaskEventResource.of("source_workspace",projectId),List.of("sourceWorkspace","readiness"))
+                .withSource(source,messageEn);
     }
 
     private TaskEventView append(
@@ -89,6 +107,7 @@ public class TaskEventRepository {
 
     public List<TaskEventView> listAfter(UUID projectId, long lastEventId, int limit) {
         return dsl.select(TASK_EVENTS.fields())
+                .select(SOURCE,MESSAGE_EN)
                 .select(TASKS.TYPE)
                 .select(TASKS.STAGE_ID)
                 .select(TASKS.RESOURCE_TYPE)
@@ -106,6 +125,7 @@ public class TaskEventRepository {
 
     public Optional<TaskEventView> findByProjectIdAndId(UUID projectId, long eventId) {
         return dsl.select(TASK_EVENTS.fields())
+                .select(SOURCE,MESSAGE_EN)
                 .select(TASKS.TYPE)
                 .select(TASKS.STAGE_ID)
                 .select(TASKS.RESOURCE_TYPE)
@@ -137,8 +157,13 @@ public class TaskEventRepository {
                 record.get(TASKS.RESOURCE_MODE),
                 record.get(TASKS.ENVIRONMENT_ROLE)
         );
-        return TaskEventView.from(event, record.get(TASKS.TYPE), record.get(TASKS.STAGE_ID),
+        var result=TaskEventView.from(event, record.get(TASKS.TYPE), record.get(TASKS.STAGE_ID),
                 resource(event, taskResource), changedFields(event));
+        if(record.field(SOURCE)!=null && record.get(SOURCE)!=null) {
+            try { return result.withSource(objectMapper.readValue(record.get(SOURCE).data(),new TypeReference<Map<String,Object>>(){}),record.get(MESSAGE_EN)); }
+            catch(JsonProcessingException ex) { throw new IllegalStateException("SOURCE_EVENT_PAYLOAD_INVALID",ex); }
+        }
+        return result;
     }
 
     private TaskEventMetadata metadataForTask(UUID taskId) {

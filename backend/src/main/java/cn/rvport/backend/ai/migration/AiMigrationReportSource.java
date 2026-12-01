@@ -28,12 +28,16 @@ public class AiMigrationReportSource {
     }
 
     /** 当前报告定位结果：报告 id 与创建时冻结的 contextHash（供执行时复检）。 */
-    public record CurrentReport(UUID reportId, String contextHash, long projectableCount) {
+    public record CurrentReport(UUID reportId, String contextHash, long projectableCount,long reviewRevision,long migrationProjectionVersion) {
+        public CurrentReport(UUID reportId,String contextHash,long projectableCount){this(reportId,contextHash,projectableCount,0,0);}
     }
 
     /** current 报告 + 全部条目（SCANNER 与 MANUAL 均返回，适配层区分处理）。 */
-    public record ReportItems(UUID reportId, String contextHash, List<Map<String, Object>> items) {
+    public record ReportItems(UUID reportId, String contextHash, List<Map<String, Object>> items,long reviewRevision,long migrationProjectionVersion) {
+        public ReportItems(UUID reportId,String contextHash,List<Map<String,Object>> items){this(reportId,contextHash,items,0,0);}
     }
+
+    public void lock(UUID projectId) {reviews.lockProject(projectId);}
 
     /** 项目当前报告及其全部条目；无 current 报告为空。 */
     public Optional<ReportItems> currentItems(UUID projectId) {
@@ -41,22 +45,34 @@ public class AiMigrationReportSource {
         if (reportId.isEmpty()) {
             return Optional.empty();
         }
-        String contextHash = policy.current(projectId).contextHash();
-        return Optional.of(new ReportItems(reportId.get(), contextHash, reviews.items(reportId.get())));
+        var draft = requireCurrent(projectId, reportId.get());
+        return Optional.of(new ReportItems(reportId.get(), draft.contextHash(), reviews.migrationItems(reportId.get()),draft.reviewRevision(),draft.migrationProjectionVersion()));
     }
 
     /** 创建资格：current 报告存在且可投影条目（SCANNER 且带 scannerFindingId）大于零。 */
     public Optional<CurrentReport> eligible(UUID projectId) {
-        return currentItems(projectId).map(source -> {
-            AiMigrationReportItems.Adapted adapted = AiMigrationReportItems.adapt(source.items());
-            return new CurrentReport(source.reportId(), source.contextHash(), adapted.findings().size());
+        return reviews.currentReport(projectId).map(report -> {
+            var draft = requireCurrent(projectId, report);
+            return new CurrentReport(report, draft.contextHash(), reviews.migrationItemCount(report),draft.reviewRevision(),draft.migrationProjectionVersion());
         });
+    }
+
+    private ReviewWorkspaceRepository.Draft requireCurrent(UUID projectId, UUID reportId) {
+        var current = policy.current(projectId);
+        var draft = reviews.draft(reportId).orElseThrow(() -> stale("报告复核记录不存在 / Report draft unavailable"));
+        if (!projectId.equals(draft.projectId()) || !"CURRENT".equals(draft.publishState())
+                || !java.util.Objects.equals(current.sourceRevisionId(), draft.sourceRevisionId())
+                || !java.util.Objects.equals(current.contextHash(), draft.contextHash())) {
+            throw stale("报告上下文已变化 / Report context changed");
+        }
+        return draft;
     }
 
     /**
      * 执行时复检：报告上下文未变化且条目仍可投影。
      * contextHash 不一致 → {@code AI_MIGRATION_REPORT_STALE}（不可重试，已决事项 3）。
      */
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ReportItems requireUnchanged(UUID projectId, UUID expectedReportId, String expectedContextHash) {
         ReportItems current = currentItems(projectId).orElseThrow(
                 () -> stale("报告已不存在 / Report no longer current"));

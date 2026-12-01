@@ -53,7 +53,7 @@ class AiMigrationGitRuntimeTests {
     final AgentRuntimeAdapterRegistry registry = mock(AgentRuntimeAdapterRegistry.class);
     final AgentRuntimeAdapter adapter = mock(AgentRuntimeAdapter.class);
     final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
-    final MigrationRepoService repo = new MigrationRepoService(new Cli());
+    final MigrationRepoService repo = new MigrationRepoService();
     final ModelExecutionSelection selection = new ModelExecutionSelection(actor, profileId, runtimeId);
     final TaskExecutionContext context = mock(TaskExecutionContext.class);
 
@@ -178,7 +178,11 @@ class AiMigrationGitRuntimeTests {
     void 失败路径仍有事件锚点与仓库保留() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         prepareSource();
-        when(adapter.run(any())).thenReturn(new CodexProcessResult(1, false, "", "agent boom"));
+        when(adapter.run(any())).thenAnswer(call->{
+            AgentRuntimeExecutionRequest request=call.getArgument(0);
+            Files.writeString(request.workspace().resolve("source/src/a.c"),"partial repair\n");
+            return new CodexProcessResult(1, false, "", "agent boom");
+        });
 
         assertThatThrownBy(() -> service.run(projection(), sourceRoot, selection, context, migrationRunId))
                 .isInstanceOf(IOException.class)
@@ -201,6 +205,7 @@ class AiMigrationGitRuntimeTests {
     void 重试复用同一仓库并打中断标记() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         prepareSource();
+        var fixedProjection = projection();
         AtomicReference<AgentRuntimeExecutionRequest> captured = new AtomicReference<>();
         org.mockito.Mockito.doAnswer(invocation -> {
             AgentRuntimeExecutionRequest request = invocation.getArgument(0);
@@ -210,12 +215,22 @@ class AiMigrationGitRuntimeTests {
             return new CodexProcessResult(1, false, "", "agent boom");
         }).when(adapter).run(any());
         // captured 首次桩捕获后即可断言 workspace 非 null（桩已生效）
-        assertThatThrownBy(() -> service.run(projection(), sourceRoot, selection, context, migrationRunId))
+        assertThatThrownBy(() -> service.run(fixedProjection, sourceRoot, selection, context, migrationRunId))
                 .hasMessage("AI_MIGRATION_AGENT_FAILED");
 
         // 第二次（重试）：agent 成功
-        stubSuccessfulAgent();
-        var executed = service.run(projection(), sourceRoot, selection, context, migrationRunId);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            AgentRuntimeExecutionRequest request = invocation.getArgument(0);
+            assertThat(Files.readString(request.workspace().resolve("source/src/a.c"))).isEqualTo("half-done\n");
+            assertThat(Files.readString(request.workspace().resolve("baseline/src/a.c"))).isEqualTo("int a;\n");
+            assertThat(Files.exists(request.workspace().resolve("output/migration_result.json"))).isFalse();
+            Files.writeString(request.workspace().resolve("source/src/a.c"), "finished\n");
+            Files.writeString(request.workspace().resolve("output/migration_result.json"),
+                    "{\"entries\":[{\"id\":\"finding:a\",\"status\":\"DONE\"}]}");
+            return new CodexProcessResult(0, false, "DONE", "");
+        }).when(adapter).run(any());
+        Files.writeString(captured.get().workspace().resolve("output/migration_result.json"), "stale-output");
+        var executed = service.run(fixedProjection, sourceRoot, selection, context, migrationRunId);
         assertThat(executed.result().doneCount()).isEqualTo(1);
 
         Path runRepo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
@@ -227,6 +242,27 @@ class AiMigrationGitRuntimeTests {
         assertThat(reasons).contains("intermediate-error");
         // first-init 只有一条（幂等）
         assertThat(reasons.stream().filter("first-init"::equals).count()).isEqualTo(1);
+    }
+
+    @Test
+    void 重试拒绝改变输入或基线且不再次调用Agent() throws Exception {
+        prepareSource();
+        var fixed = projection();
+        stubSuccessfulAgent();
+        service.run(fixed, sourceRoot, selection, context, migrationRunId);
+        org.mockito.Mockito.clearInvocations(adapter);
+        Path workspace = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        String original = Files.readString(workspace.resolve("input/scan_result.json"));
+        Files.writeString(workspace.resolve("input/scan_result.json"), "{}");
+        assertThatThrownBy(() -> service.run(fixed, sourceRoot, selection, context, migrationRunId))
+                .hasMessage("AI_MIGRATION_INPUT_MODIFIED");
+        Files.writeString(workspace.resolve("input/scan_result.json"), original);
+        assertThatThrownBy(() -> service.run(projection(), sourceRoot, selection, context, migrationRunId))
+                .hasMessage("AI_MIGRATION_INPUT_MODIFIED");
+        Files.writeString(workspace.resolve("baseline/src/a.c"), "tampered\n");
+        assertThatThrownBy(() -> service.run(fixed, sourceRoot, selection, context, migrationRunId))
+                .hasMessage("AI_MIGRATION_BASELINE_MODIFIED");
+        org.mockito.Mockito.verifyNoInteractions(adapter);
     }
 
     /** 与 MigrationRepoServiceTests.Cli 同实现（真实 git）。 */

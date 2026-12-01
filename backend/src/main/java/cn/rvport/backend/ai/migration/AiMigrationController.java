@@ -67,7 +67,7 @@ public class AiMigrationController {
             HttpServletRequest request
     ) {
         return ApiResponse.ok(
-                historyService.rollback(runId, body, principal.id(), principal.superAdmin()),
+                historyService.rollback(runId, body, principal.id(), principal.superAdmin(),request.getHeader("Idempotency-Key")),
                 TraceIdFilter.currentTraceId(request));
     }
 
@@ -124,9 +124,10 @@ public class AiMigrationController {
             @PathVariable String kind,
             HttpServletRequest request
     ) {
+        Long version=artifactVersion(request);
         return ApiResponse.ok(
-                aiMigrationService.artifactContent(runId, requireArtifactKind(kind), principal.id(),
-                        principal.superAdmin()),
+                version==null?aiMigrationService.artifactContent(runId, requireArtifactKind(kind), principal.id(),principal.superAdmin())
+                    :aiMigrationService.artifactContent(runId,requireArtifactKind(kind),principal.id(),principal.superAdmin(),version),
                 TraceIdFilter.currentTraceId(request));
     }
 
@@ -139,8 +140,9 @@ public class AiMigrationController {
             HttpServletRequest request
     ) {
         AiMigrationService.ArtifactKind artifactKind = requireArtifactKind(kind);
-        AiMigrationService.DownloadableArtifact artifact = aiMigrationService.downloadArtifact(
-                runId, artifactKind, principal.id(), principal.superAdmin());
+        Long version=artifactVersion(request);
+        AiMigrationService.DownloadableArtifact artifact = version==null?aiMigrationService.downloadArtifact(
+                runId, artifactKind, principal.id(), principal.superAdmin()):aiMigrationService.downloadArtifact(runId,artifactKind,principal.id(),principal.superAdmin(),version);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(artifact.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
@@ -148,5 +150,11 @@ public class AiMigrationController {
                         .build()
                         .toString())
                 .body(artifact.resource());
+    }
+
+    private Long artifactVersion(HttpServletRequest request) {
+        String value=request.getParameter("artifactVersion");if(value==null)return null;
+        try {long version=Long.parseLong(value);if(version<1)throw new NumberFormatException();return version;}
+        catch(NumberFormatException invalid) {throw new ApiException(HttpStatus.BAD_REQUEST,"AI_MIGRATION_ARTIFACT_VERSION_INVALID","产物版本必须为正整数 / Artifact version must be a positive integer");}
     }
 }

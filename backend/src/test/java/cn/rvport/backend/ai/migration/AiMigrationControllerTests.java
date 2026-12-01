@@ -20,6 +20,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class AiMigrationControllerTests {
+    @Test void explicitArtifactVersionIsValidatedAndForwardedForContentAndDownload() {
+        var resource=new org.springframework.core.io.ByteArrayResource(new byte[]{1});
+        when(service.artifactContent(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,2L)).thenReturn(new AiMigrationService.ArtifactContent("diff","v2.patch","fixed",false));
+        when(service.downloadArtifact(runId,AiMigrationService.ArtifactKind.DIFF,actor,false,2L)).thenReturn(new AiMigrationService.DownloadableArtifact("v2.patch","text/x-diff",resource));
+        request.setParameter("artifactVersion","2");assertThat(controller.artifactContent(principal,runId,"diff",request).data().content()).isEqualTo("fixed");
+        assertThat(controller.downloadArtifact(principal,runId,"diff",request).getBody()).isSameAs(resource);
+        for(String invalid:List.of("0","-1","abc","9223372036854775808")) {
+            request.setParameter("artifactVersion",invalid);
+            assertThatThrownBy(()->controller.artifactContent(principal,runId,"diff",request)).extracting("code").isEqualTo("AI_MIGRATION_ARTIFACT_VERSION_INVALID");
+        }
+    }
 
     final AiMigrationService service = mock(AiMigrationService.class);
     final AiMigrationHistoryService historyService = mock(AiMigrationHistoryService.class);
@@ -114,7 +125,7 @@ class AiMigrationControllerTests {
                 org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn("int a;\n");
         when(historyService.rollback(org.mockito.ArgumentMatchers.eq(runId), any(),
-                org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.eq(false)))
+                org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.eq(false),org.mockito.ArgumentMatchers.isNull()))
                 .thenReturn(new AiMigrationHistoryService.RollbackResponse("headhash", List.of()));
 
         assertThat(controller.history(principal, runId, request).data()).isEmpty();
@@ -124,6 +135,6 @@ class AiMigrationControllerTests {
                 .isEqualTo("headhash");
         verify(historyService).history(runId, actor, false);
         verify(historyService).repoFile(runId, "source/src/a.c", null, actor, false);
-        verify(historyService).rollback(runId, new AiMigrationHistoryService.RollbackRequest("working-tree", null), actor, false);
+        verify(historyService).rollback(runId, new AiMigrationHistoryService.RollbackRequest("working-tree", null), actor, false,null);
     }
 }

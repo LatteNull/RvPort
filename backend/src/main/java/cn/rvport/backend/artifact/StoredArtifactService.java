@@ -81,6 +81,36 @@ public class StoredArtifactService {
         }
     }
 
+    /** 不可变版本不走 upsert，不删除历史对象。context 为空仅用于受控回滚发布端口。 */
+    public StoredArtifactView storeImmutable(StoredArtifactCreateCommand command,TaskExecutionContext context) {
+        validate(command);
+        String hash=sha256(command.content());
+        var existing=repository.findByOwner(command.ownerType(),command.ownerId(),command.artifactType()).orElse(null);
+        if(existing!=null)return requireSame(existing,command,hash);
+        UUID id=UUID.randomUUID();
+        var put=objectStorageService.put(objectKey(command,id),command.contentType(),command.content());
+        try {
+            java.util.function.Supplier<StoredArtifactView> register=()->{
+                var stored=requireSame(repository.insertImmutable(id,command,put,hash),command,hash);
+                if(!stored.id().equals(id))cleanupUploaded(put);
+                else if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+                    org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                @Override public void afterCompletion(int status) {if(status==STATUS_ROLLED_BACK)cleanupUploaded(put);}
+                            });
+                return stored;
+            };
+            return context==null?register.get():context.publish(register);
+        } catch(RuntimeException ex) {cleanupUploaded(put);throw ex;}
+    }
+
+    private StoredArtifactView requireSame(StoredArtifactView stored,StoredArtifactCreateCommand command,String hash) {
+        if(!stored.projectId().equals(command.projectId()) || !stored.sha256().equals(hash)
+                || !stored.contentType().equals(command.contentType()))
+            throw new ApiException(HttpStatus.CONFLICT,"ARTIFACT_VERSION_CONFLICT","产物版本内容冲突 / Artifact version content conflicts");
+        return stored;
+    }
+
     private void cleanupUploaded(ObjectStoragePutResult put) {
         try {
             objectStorageService.delete(put.bucket(), put.objectKey());

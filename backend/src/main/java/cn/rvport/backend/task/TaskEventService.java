@@ -65,6 +65,11 @@ public class TaskEventService {
         return taskEventRepository.listAfter(projectId, lastEventId, limit);
     }
 
+    public TaskEventView appendSource(UUID project,UUID task,TaskEventType type,java.util.Map<String,Object> source,String message,String messageEn) {
+        var event=taskEventRepository.appendSource(project,task,type,source,message,messageEn);
+        publishAfterCommit(event);return event;
+    }
+
     public long latestEventId(UUID projectId) {
         return taskEventRepository.latestId(projectId);
     }

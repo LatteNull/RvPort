@@ -17,6 +17,32 @@ import org.junit.jupiter.api.io.TempDir;
 class ReportSourceSnapshotTests {
     @TempDir Path directory;
     final UUID revisionId=UUID.randomUUID(),project=UUID.randomUUID();
+    @Test void managedArchiveReadsRegisteredCommitWhileHeadIsPendingAndNeverReextractsUpload() throws Exception {
+        var workspaces=mock(cn.rvport.backend.source.baseline.SourceWorkspaceRepository.class);
+        var git=mock(cn.rvport.backend.source.baseline.ManagedSourceGit.class);
+        var extractor=mock(SourceArchiveExtractor.class);
+        String base="a".repeat(40),head="b".repeat(40),tree="c".repeat(40);
+        var workspace=new cn.rvport.backend.source.baseline.SourceWorkspace(project,"ARCHIVE",base,base,head,
+                UUID.randomUUID(),revisionId,cn.rvport.backend.source.baseline.SourceWorkspace.State.BASELINE_PENDING,2,1,1,directory.toString());
+        when(workspaces.find(project)).thenReturn(Optional.of(workspace));
+        when(workspaces.revision(project,revisionId)).thenReturn(Optional.of(new cn.rvport.backend.source.baseline.SourceWorkspaceRepository.Commit(
+                head,base,tree,revisionId,2,"MANUAL_REPAIR",project,null,"修复","Repair")));
+        when(git.tree(directory,head)).thenReturn(tree);
+        doAnswer(call->{Path target=call.getArgument(2);Files.createDirectory(target);Files.writeString(target.resolve("fixed.c"),"fixed");return null;})
+                .when(git).materialize(eq(directory),eq(head),any());
+        var service=new ReportSourceMaterializer(extractor,workspaces,git);
+        try(var result=service.prepare(revision(SourceRevisionType.ARCHIVE,null,null))) {
+            assertThat(result.sourceDigest()).isEqualTo("git:"+head);
+            assertThat(Files.readString(result.sourceRoot().resolve("fixed.c"))).isEqualTo("fixed");
+        }
+        verifyNoInteractions(extractor);
+        when(git.tree(directory,head)).thenReturn(base);
+        assertThatThrownBy(()->service.prepare(revision(SourceRevisionType.ARCHIVE,null,null))).hasMessage("SOURCE_OBJECT_IDENTITY_MISMATCH");
+        when(workspaces.find(project)).thenReturn(Optional.empty());
+        assertThatThrownBy(()->service.prepare(revision(SourceRevisionType.ARCHIVE,null,null))).hasMessage("SOURCE_REPOSITORY_UNAVAILABLE");
+        when(workspaces.revision(project,revisionId)).thenReturn(Optional.empty());
+        assertThatThrownBy(()->service.prepare(revision(SourceRevisionType.ARCHIVE,null,null))).hasMessage("SOURCE_ARCHIVE_UNAVAILABLE");
+    }
     @Test void extractsSavedArchiveInsteadOfChangedWorkingCopyAndRemovesTemporaryFiles() throws Exception {
         Path archive=directory.resolve("source.zip");
         try(var zip=new ZipOutputStream(Files.newOutputStream(archive))) {
