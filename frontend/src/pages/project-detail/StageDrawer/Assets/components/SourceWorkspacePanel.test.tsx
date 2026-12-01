@@ -145,6 +145,36 @@ describe('source workspace drawer', () => {
     expect(api.confirmSourceBaseline).not.toHaveBeenCalled()
   })
 
+  it('keeps the selected diff in the preview when browsing a long, paginated file list', async () => {
+    const user = userEvent.setup()
+    const files = Array.from({ length: 45 }, (_, index) => ({
+      ...modified,
+      diffFileKey: `changed-${index + 1}`,
+      newPath: `src/changed-${index + 1}.c`
+    }))
+    api.listSourceDiffFiles.mockImplementation(async (_, __, cursor) => ({
+      items: cursor ? files.slice(40) : files.slice(0, 40),
+      total: files.length,
+      nextCursor: cursor ? null : 'more-files'
+    }))
+    api.getSourceDiffContent.mockImplementation(async (_, __, fileKey) => ({
+      ...modified,
+      lines: [{ hunk: 1, kind: 'ADDED', oldLine: null, newLine: 1, text: `diff for ${fileKey}` }],
+      nextCursor: null
+    }))
+
+    renderWithQueryClient(<Panel />)
+    const preview = within(await screen.findByRole('region', { name: '选中文件差异' }))
+    expect(await preview.findByText('diff for changed-1')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '加载更多文件' }))
+    expect(preview.getByText('diff for changed-1')).toBeVisible()
+    const lastFile = await screen.findByRole('button', { name: /src\/changed-45\.c/ })
+    await user.click(lastFile)
+    expect(lastFile).toHaveAttribute('aria-pressed', 'true')
+    expect(preview.getByRole('heading', { name: 'src/changed-45.c' })).toBeVisible()
+    expect(await preview.findByText('diff for changed-45')).toBeVisible()
+  })
+
   it('confirms the latest commit rather than the selected history row and transmits the chosen mode', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<Panel />)

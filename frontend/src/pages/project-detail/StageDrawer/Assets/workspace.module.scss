@@ -3,6 +3,7 @@
 .workspace {
   display: grid;
   gap: 20px;
+  container: source-workspace / inline-size;
 }
 
 .status {
@@ -46,7 +47,7 @@
 
 .historyLayout {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: clamp(200px, 22%, 280px) minmax(0, 1fr);
   gap: 20px;
 
   > section {
@@ -165,6 +166,7 @@
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--ant-color-border-secondary);
+  container: source-diff / inline-size;
 
   h4,
   p {
@@ -178,6 +180,29 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+}
+
+.diffLayout {
+  display: grid;
+  grid-template-columns: clamp(176px, 28%, 256px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.filePane {
+  min-width: 0;
+  max-height: clamp(224px, 48dvh, 480px);
+  overflow: auto;
+}
+
+.preview {
+  min-width: 0;
+}
+
+.previewTitle {
+  @include type.helper-text;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
 }
 
 .fileButton {
@@ -200,6 +225,7 @@
 }
 
 .diffBody {
+  max-height: clamp(224px, 48dvh, 480px);
   overflow: auto;
   background: var(--ant-color-fill-quaternary);
   border-radius: var(--ant-border-radius);
@@ -226,6 +252,33 @@
   &[data-kind='DELETED'] {
     color: var(--ant-color-error-text);
     background: var(--ant-color-error-bg);
+  }
+}
+
+@container source-workspace (max-width: 880px) {
+  .historyLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .timeline {
+    max-height: 168px;
+    overflow: auto;
+  }
+
+  .detail {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+@container source-diff (max-width: 600px) {
+  .diffLayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .filePane {
+    max-height: clamp(88px, 18dvh, 136px);
   }
 }
 

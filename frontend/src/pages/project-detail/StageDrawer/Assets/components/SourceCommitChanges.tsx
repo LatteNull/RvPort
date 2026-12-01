@@ -17,6 +17,12 @@ import styles from '../workspace.module.scss'
 const changeLabels = { ADDED: '新增', MODIFIED: '修改', DELETED: '删除', RENAMED: '重命名' }
 const lineMarkers = { ADDED: '+', DELETED: '−', CONTEXT: ' ' }
 
+function changePath(file: SourceDiffFile) {
+  return file.changeType === 'RENAMED'
+    ? `${file.oldPath} → ${file.newPath}`
+    : (file.newPath ?? file.oldPath)
+}
+
 function unavailable(file: SourceDiffFile) {
   if (file.binary || file.reasonCode === 'BINARY_FILE') return '二进制文件，无法显示文本差异'
   if (file.reasonCode === 'INVALID_UTF8') return '文件无法按 UTF-8 读取'
@@ -122,6 +128,16 @@ function SourceDiffFiles({
   const files = query.data?.pages.flatMap((page) => page.items) ?? []
   const selected = files.find((file) => file.diffFileKey === fileKey) ?? files[0]
   const count = query.data?.pages[0]?.total
+  const loadMoreFiles =
+    query.hasNextPage && !query.isFetchNextPageError ? (
+      <Button
+        size="small"
+        loading={query.isFetchingNextPage}
+        onClick={() => void query.fetchNextPage()}
+      >
+        加载更多文件
+      </Button>
+    ) : null
   return (
     <div className={styles.changes}>
       <div className={styles.heading}>
@@ -150,43 +166,42 @@ function SourceDiffFiles({
       {query.isSuccess && files.length === 0 && !query.hasNextPage ? (
         <p role="status">无文件变更</p>
       ) : null}
-      <ul className={styles.files} aria-label="变更文件">
-        {files.map((file) => (
-          <li key={file.diffFileKey}>
-            <button
-              aria-pressed={selected?.diffFileKey === file.diffFileKey}
-              className={styles.fileButton}
-              type="button"
-              onClick={() => selectFile(file.diffFileKey)}
-            >
-              <span>{changeLabels[file.changeType]}</span>
-              <code>
-                {file.changeType === 'RENAMED'
-                  ? `${file.oldPath} → ${file.newPath}`
-                  : (file.newPath ?? file.oldPath)}
-              </code>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {query.hasNextPage && !query.isFetchNextPageError ? (
-        <Button
-          size="small"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          加载更多文件
-        </Button>
-      ) : null}
       {selected ? (
-        <SourceFileDiff
-          key={selected.diffFileKey}
-          pair={pair}
-          file={selected}
-          projectId={projectId}
-          visible={visible}
-        />
-      ) : null}
+        <div className={styles.diffLayout}>
+          <div className={styles.filePane}>
+            <ul className={styles.files} aria-label="变更文件">
+              {files.map((file) => (
+                <li key={file.diffFileKey}>
+                  <button
+                    aria-pressed={selected.diffFileKey === file.diffFileKey}
+                    className={styles.fileButton}
+                    type="button"
+                    onClick={() => selectFile(file.diffFileKey)}
+                  >
+                    <span>{changeLabels[file.changeType]}</span>
+                    <code>{changePath(file)}</code>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {loadMoreFiles}
+          </div>
+          <section className={styles.preview} aria-label="选中文件差异">
+            <h5 className={styles.previewTitle}>
+              <code>{changePath(selected)}</code>
+            </h5>
+            <SourceFileDiff
+              key={selected.diffFileKey}
+              pair={pair}
+              file={selected}
+              projectId={projectId}
+              visible={visible}
+            />
+          </section>
+        </div>
+      ) : (
+        loadMoreFiles
+      )}
     </div>
   )
 }
