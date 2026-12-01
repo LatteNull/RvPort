@@ -1,8 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { useBeforeUnload, useBlocker, useNavigate, useParams } from 'react-router'
+import {
+  Link,
+  useBeforeUnload,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useParams
+} from 'react-router'
 import { Button, Modal, Segmented } from 'antd'
 
+import { isKbPreviewProject } from '@/api/project/kbPreview'
 import ContentState from '@/components/ContentState'
+import { projectViewFeatures } from '@/config/project-views'
 
 import ProjectSummary from './components/ProjectSummary'
 import { ProjectOverviewContext } from './ProjectOverviewContext'
@@ -51,7 +60,9 @@ function ProjectTaskEventSubscription({
 
 export default function ProjectPipelineWorkbenchPage() {
   const { projectId, '*': viewPath } = useParams()
+  const preview = isKbPreviewProject(projectId ?? '')
   const navigate = useNavigate()
+  const { search, hash } = useLocation()
   const viewLocation = useMemo(() => resolveProjectView(viewPath), [viewPath])
   const { overview, workflowStatus, isError, isLoading, isFetching, refetch } =
     useProjectPipelineData(projectId)
@@ -60,7 +71,13 @@ export default function ProjectPipelineWorkbenchPage() {
     [viewLocation.stageId, workflowStatus]
   )
 
-  const isStepView = viewLocation.view === 'steps'
+  const runId = viewLocation.migrationRunId
+  const reportSearch = viewLocation.stageId === 'report' ? new URLSearchParams(search) : undefined
+  const reportId = reportSearch?.get('reportId')
+  const assessmentReportId = reportId && /^[a-z0-9-]+$/i.test(reportId) ? reportId : undefined
+  const regenerateAssessment = reportSearch?.get('regenerate') === '1'
+  const isStepView = projectViewFeatures.step && viewLocation.view === 'steps'
+  const redirectStepView = !projectViewFeatures.step && viewLocation.view === 'steps'
   const [workflowFocus, setWorkflowFocus] = useState<{
     projectId: string
     stageId: string
@@ -83,9 +100,22 @@ export default function ProjectPipelineWorkbenchPage() {
   )
 
   useEffect(() => {
-    if (viewLocation.valid || !projectId) return
-    navigate(projectViewPath(projectId, 'workflow'), { replace: true })
-  }, [navigate, projectId, viewLocation.valid])
+    if (!projectId || (viewLocation.valid && !redirectStepView)) return
+    const pathname = projectViewPath(
+      projectId,
+      'workflow',
+      redirectStepView ? viewLocation.stageId : undefined
+    )
+    navigate(redirectStepView ? { pathname, search, hash } : pathname, { replace: true })
+  }, [
+    hash,
+    navigate,
+    projectId,
+    redirectStepView,
+    search,
+    viewLocation.stageId,
+    viewLocation.valid
+  ])
 
   useEffect(() => {
     if (overview && !isStepView) void preloadEnvironmentStage().catch(() => undefined)
@@ -114,6 +144,7 @@ export default function ProjectPipelineWorkbenchPage() {
     },
     [isStepView, navigate, projectId]
   )
+  const handleResubmitSource = useCallback(() => handleStageChange('assets'), [handleStageChange])
   const handleViewChange = useCallback(
     (view: ProjectView) => {
       if (!projectId || view === viewLocation.view) return
@@ -151,20 +182,21 @@ export default function ProjectPipelineWorkbenchPage() {
       workflowStatus?.currentStageId
     ]
   )
-  const viewSwitcher = overview ? (
-    <div aria-label="视图切换" className={styles.viewModeSwitcher} role="group">
-      <Segmented
-        aria-label="项目视图"
-        options={[
-          { label: 'Workflow', value: 'workflow' },
-          { label: 'Step', value: 'steps' }
-        ]}
-        size="small"
-        value={viewLocation.view}
-        onChange={(value) => handleViewChange(value as ProjectView)}
-      />
-    </div>
-  ) : null
+  const viewSwitcher =
+    overview && projectViewFeatures.step ? (
+      <div aria-label="视图切换" className={styles.viewModeSwitcher} role="group">
+        <Segmented
+          aria-label="项目视图"
+          options={[
+            { label: 'Workflow', value: 'workflow' },
+            { label: 'Step', value: 'steps' }
+          ]}
+          size="small"
+          value={viewLocation.view}
+          onChange={(value) => handleViewChange(value as ProjectView)}
+        />
+      </div>
+    ) : null
 
   return (
     <ProjectOverviewContext.Provider
@@ -178,6 +210,17 @@ export default function ProjectPipelineWorkbenchPage() {
       }}
     >
       <div className={styles.page}>
+        {preview ? (
+          <div className={styles.previewBanner} role="status">
+            <strong>模拟数据 · 知识库扫描预览</strong>
+            <span>仅演示前段流程，不会创建真实任务。</span>
+            <nav aria-label="模拟场景">
+              <Link to={projectViewPath('kb-preview-base', 'workflow', 'kb')}>无 x86 结果</Link>
+              <Link to={projectViewPath('kb-preview-enhanced', 'workflow', 'kb')}>有 x86 结果</Link>
+              <Link to={projectViewPath('kb-preview-late', 'workflow', 'kb')}>构建结果晚到</Link>
+            </nav>
+          </div>
+        ) : null}
         <Modal
           cancelText="继续编辑"
           okButtonProps={{ danger: true }}
@@ -189,7 +232,7 @@ export default function ProjectPipelineWorkbenchPage() {
         >
           当前填写的内容尚未保存，离开后将无法恢复。
         </Modal>
-        {projectId && overview && (
+        {projectId && overview && !preview && (
           <ProjectTaskEventSubscription
             key={projectId}
             eventCursor={overview.latestTaskEventId}
@@ -225,7 +268,7 @@ export default function ProjectPipelineWorkbenchPage() {
           </div>
         )}
 
-        {overview && (
+        {overview ? (
           <div className={styles.viewFrame}>
             <section
               aria-label="项目总览"
@@ -244,7 +287,9 @@ export default function ProjectPipelineWorkbenchPage() {
                     focusEnabled={!isStepView}
                     selectedStageId={isStepView ? undefined : selectedStage?.id}
                     workflowStatus={workflowStatus}
+                    recentTasks={overview.recentTasks}
                     onStageClick={handleStageClick}
+                    onResubmitSource={preview ? undefined : handleResubmitSource}
                   />
                 </Suspense>
               </div>
@@ -264,9 +309,12 @@ export default function ProjectPipelineWorkbenchPage() {
                     presentation="panel"
                     visible
                     stage={selectedStage}
+                    assessmentReportId={assessmentReportId}
+                    regenerateAssessment={regenerateAssessment}
                     onClose={handleReturnToOverview}
                     onStageChange={handleStageChange}
                     onDirtyChange={setHasUnsavedChanges}
+                    workflowStages={workflowStatus?.stages}
                   />
                 </section>
               </div>
@@ -276,14 +324,18 @@ export default function ProjectPipelineWorkbenchPage() {
                 key={projectId}
                 projectId={projectId}
                 visible={Boolean(selectedStage)}
+                migrationRunId={runId}
+                assessmentReportId={assessmentReportId}
+                regenerateAssessment={regenerateAssessment}
                 stage={selectedStage}
                 onClose={handleReturnToOverview}
                 onStageChange={handleStageChange}
                 onDirtyChange={setHasUnsavedChanges}
+                workflowStages={workflowStatus?.stages}
               />
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </ProjectOverviewContext.Provider>
   )

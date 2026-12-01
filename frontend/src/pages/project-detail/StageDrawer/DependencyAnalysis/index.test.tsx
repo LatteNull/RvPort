@@ -395,7 +395,7 @@ describe('DependencyAnalysis', () => {
     })
   })
 
-  it('updates report inclusion from the dependency detail footer', async () => {
+  it('links dependency details to report review without a source write', async () => {
     getProjectDependencyAnalysisLatest.mockResolvedValue(
       currentLatest({
         createdAt: '2026-09-01T08:00:00Z',
@@ -419,13 +419,11 @@ describe('DependencyAnalysis', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'zlib' }))
     expect(await screen.findByText('依赖结果详情')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回最新分析' })).toBeInTheDocument()
-    expect(screen.getAllByText('未纳入报告')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '纳入报告' })).toHaveClass('ant-btn-primary')
-
-    await userEvent.click(screen.getByRole('button', { name: '纳入报告' }))
-    expect(updateProjectMigrationInput).toHaveBeenCalledWith('migration-input-1', {
-      status: 'CONFIRMED'
-    })
+    expect(screen.getByRole('link', { name: '前往结果评估复核' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/workflow/report'
+    )
+    expect(updateProjectMigrationInput).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole('button', { name: '返回最新分析' }))
     expect(await screen.findByText('分析概览')).toBeInTheDocument()

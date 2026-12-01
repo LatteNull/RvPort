@@ -8,10 +8,6 @@ import { getProjectStageReadiness } from '@/api/project/workflow'
 import { createKnowledgeScan } from '@/test/knowledge-base-fixtures'
 import { createTestQueryClient } from '@/test/test-utils'
 import type { ProjectStageReadiness } from '@/types/project'
-import type {
-  KnowledgeBaseAiExtensionCreateResponse,
-  KnowledgeBaseAiExtensionRun
-} from '@/types/project/knowledge-base'
 import { feedback } from '@/utils/feedback'
 
 import { projectQueryKeys } from '../../queryKeys'
@@ -21,10 +17,7 @@ import { useKnowledgeBaseDrawer } from './useKnowledgeBaseDrawer'
 vi.mock('@/api/project/knowledge-base', async (original) => ({
   ...(await original<typeof knowledgeApi>()),
   createProjectKnowledgeBaseScan: vi.fn(),
-  createProjectKnowledgeBaseAiExtension: vi.fn(),
-  getProjectKnowledgeBaseScanLatest: vi.fn(),
-  getProjectKnowledgeBaseAiExtensionReadiness: vi.fn(),
-  getProjectKnowledgeBaseAiExtensions: vi.fn()
+  getProjectKnowledgeBaseScanLatest: vi.fn()
 }))
 vi.mock('@/api/project/workflow', () => ({ getProjectStageReadiness: vi.fn() }))
 vi.mock('@/utils/feedback', () => ({ feedback: { success: vi.fn(), error: vi.fn() } }))
@@ -62,29 +55,6 @@ function latest(scanId?: string) {
     result: scanId ? createKnowledgeScan({ id: scanId }) : null
   }
 }
-function aiResponse(scanId: string): KnowledgeBaseAiExtensionCreateResponse {
-  return {
-    task: { id: `task-${scanId}`, status: 'QUEUED' },
-    run: {
-      id: `ai-${scanId}`,
-      projectId: 'project-1',
-      sourceRevisionId: 'source-1',
-      kbScanRunId: scanId,
-      taskId: `task-${scanId}`,
-      modelProfileId: 'model-1',
-      agentRuntimeId: 'runtime-1',
-      status: 'QUEUED',
-      summary: {},
-      inputArtifactId: null,
-      outputArtifactId: null,
-      agentOutputArtifactId: null,
-      startedAt: null,
-      finishedAt: null,
-      createdAt: '2026-10-29T00:00:00Z',
-      updatedAt: '2026-10-29T00:00:00Z'
-    }
-  }
-}
 function setup() {
   const client = createTestQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -95,23 +65,6 @@ function setup() {
 beforeEach(() => {
   vi.mocked(getProjectStageReadiness).mockResolvedValue(readiness())
   vi.mocked(knowledgeApi.getProjectKnowledgeBaseScanLatest).mockResolvedValue(latest())
-  vi.mocked(knowledgeApi.getProjectKnowledgeBaseAiExtensionReadiness).mockImplementation(
-    async (_project, scan) => ({
-      ready: true,
-      reason: null,
-      kbScanRunId: scan,
-      findingCount: 1,
-      modelConfigured: true,
-      model: {}
-    })
-  )
-  vi.mocked(knowledgeApi.getProjectKnowledgeBaseAiExtensions).mockResolvedValue({
-    items: [],
-    hasMore: false,
-    page: 1,
-    pageSize: 1,
-    total: 0
-  })
 })
 
 it.each(['source', 'environment'] as const)(
@@ -200,67 +153,6 @@ it.each(['source', 'environment'] as const)(
     expect(feedback.success).not.toHaveBeenCalled()
     expect(result.current.view.type).toBe('config')
     expect(result.current.isCreating).toBe(false)
-    client.clear()
-  }
-)
-
-it.each(['resolve', 'reject'] as const)(
-  'isolates an old AI suggestion %s after the current scan changes and retains the new submission lock',
-  async (outcome) => {
-    const old = deferred<KnowledgeBaseAiExtensionCreateResponse>()
-    const current = deferred<KnowledgeBaseAiExtensionCreateResponse>()
-    vi.mocked(knowledgeApi.getProjectKnowledgeBaseScanLatest).mockResolvedValue(latest('scan-A'))
-    vi.mocked(knowledgeApi.createProjectKnowledgeBaseAiExtension)
-      .mockReturnValueOnce(old.promise)
-      .mockReturnValueOnce(current.promise)
-    const { result, client } = setup()
-    await waitFor(() => expect(result.current.aiSuggestionReadiness?.kbScanRunId).toBe('scan-A'))
-    let pending!: Promise<void>
-    act(() => {
-      pending = result.current.handleCreateAiSuggestion()
-    })
-    await waitFor(() =>
-      expect(knowledgeApi.createProjectKnowledgeBaseAiExtension).toHaveBeenCalledOnce()
-    )
-    act(() =>
-      client.setQueryData(
-        [...projectQueryKeys.knowledgeBaseScans('project-1'), 'latest'],
-        latest('scan-B')
-      )
-    )
-    await waitFor(() => expect(result.current.aiSuggestionReadiness?.kbScanRunId).toBe('scan-B'))
-    let next!: Promise<void>
-    act(() => {
-      next = result.current.handleCreateAiSuggestion()
-    })
-    await waitFor(() =>
-      expect(knowledgeApi.createProjectKnowledgeBaseAiExtension).toHaveBeenCalledTimes(2)
-    )
-    await act(async () => {
-      if (outcome === 'resolve') old.resolve(aiResponse('scan-A'))
-      else old.reject(new Error('old scan failed'))
-      await pending
-    })
-    expect(feedback.success).not.toHaveBeenCalled()
-    expect(feedback.error).not.toHaveBeenCalled()
-    expect(result.current.aiSuggestionRun).toBeUndefined()
-    expect(result.current.isCreatingAiSuggestion).toBe(true)
-    expect(
-      client.getQueryData<{ items: KnowledgeBaseAiExtensionRun[] }>(
-        projectQueryKeys.knowledgeBaseAiExtensions('project-1', 'scan-A')
-      )?.items
-    ).toEqual([])
-    await act(async () => {
-      current.resolve(aiResponse('scan-B'))
-      await next
-    })
-    expect(vi.mocked(knowledgeApi.createProjectKnowledgeBaseAiExtension).mock.calls).toEqual([
-      ['project-1', 'scan-A'],
-      ['project-1', 'scan-B']
-    ])
-    expect(result.current.aiSuggestionRun?.kbScanRunId).toBe('scan-B')
-    expect(result.current.isCreatingAiSuggestion).toBe(false)
-    expect(feedback.success).toHaveBeenCalledExactlyOnceWith('AI 建议生成任务已启动')
     client.clear()
   }
 )

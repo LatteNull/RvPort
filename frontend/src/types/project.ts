@@ -1,3 +1,5 @@
+import type { AssessmentReviewMetadata } from './project/assessment-review'
+import type { SourceWorkspace } from './project/source-workspace'
 import type { ProjectTaskStatus } from './project/task'
 
 export type ProjectArchitecture = 'x86_64' | 'riscv64'
@@ -57,8 +59,7 @@ export interface ProjectStageReadiness {
 }
 
 export interface ProjectDomainLatestExecution {
-  id?: string
-  reportId?: string
+  id: string
   taskId: string
   status: ProjectTaskStatus
   progress: number | null
@@ -75,8 +76,6 @@ export interface ProjectDomainLatest<T> {
   freshness: 'CURRENT' | 'STALE' | 'EMPTY'
   execution: ProjectDomainLatestExecution | null
   result: T | null
-  regenerationBaseReportId?: string | null
-  regenerationBaseDraftVersion?: number | null
 }
 
 export type ProjectResultFreshness = 'CURRENT' | 'STALE' | 'HISTORICAL'
@@ -88,7 +87,6 @@ export const PROJECT_PANEL_IDS = [
   'x86-build',
   'rv-dependency-analysis',
   'kb',
-  'ai-migration',
   'memory-order-analysis',
   'floating-point-analysis',
   'report',
@@ -176,6 +174,7 @@ export interface ProjectOverviewTask {
   id: string
   message: string | null
   progress: number | null
+  resource?: { mode?: string | null }
   queuedAt?: string | null
   startedAt?: string | null
   status: ProjectTaskStatus
@@ -185,6 +184,7 @@ export interface ProjectOverviewTask {
 export interface ProjectWorkflowStageStatus {
   id: string
   status: ProjectPipelineStageStatus
+  canStart?: boolean | null
   reasonCode?: string
   analysisStatus?: string | null
   analysisComplete?: boolean | null
@@ -237,29 +237,6 @@ export interface ProjectEvaluationReportIssue {
   targetMatchStatus?: string
 }
 
-export interface ProjectEvaluationReportInputSnapshot extends ProjectEvaluationReportIssue {
-  sourceDetail?: Record<string, unknown>
-  sourceRefId?: string
-}
-
-export interface ProjectEvaluationReportInput {
-  createdAt: string
-  id: string
-  inputId: string
-  inputSnapshot: ProjectEvaluationReportInputSnapshot
-  inputType: 'MIGRATION_INPUT_REF'
-  reportId: string
-}
-
-export interface ProjectEvaluationReportInputListParams {
-  inputType?: 'MIGRATION_INPUT_REF'
-  keyword?: string
-  page: number
-  pageSize: number
-  sortBy?: string
-  sortDirection?: 'asc' | 'desc'
-}
-
 export interface ProjectEvaluationReportSummary {
   pendingVerificationCount?: number | null
   pendingVerification?: Record<string, unknown>[] | null
@@ -289,12 +266,12 @@ export interface ProjectEvaluationReportArtifact {
 }
 
 export interface ProjectEvaluationReport {
+  review?: AssessmentReviewMetadata | null
   artifacts: ProjectEvaluationReportArtifact[]
   createdAt: string
   generatedAt: string | null
+  useAiEnhancement?: boolean | null
   id: string
-  /** latest 端点的指针形态携带 reportId（新后端 result 无 id/summary）。 */
-  reportId?: string
   organizationAvailable?: boolean
   organizationSchemaVersion?: string | null
   projectId: string
@@ -307,102 +284,6 @@ export interface ProjectEvaluationReport {
   reportDiffSummary?: ProjectEvaluationReportUpdateSummary | null
   taskId: string
   title: string
-}
-
-export interface ProjectEvaluationReportOrganizationListParams {
-  keyword?: string
-  page?: number
-  pageSize?: number
-  riskLevel?: string
-  sortBy?: string
-  sortDirection?: 'asc' | 'desc'
-}
-
-export interface ProjectEvaluationReportCodeModule {
-  basis: string | null
-  confidence: string | null
-  fileCount: number
-  findingCount: number
-  findingTypeCount: number
-  highestRisk: string | null
-  moduleKey: string
-  moduleName: string
-  relatedModuleKeys: string[]
-  riskCounts: Record<string, number>
-  typeCounts: Record<string, number>
-}
-
-export interface ProjectEvaluationReportCodeFile {
-  contextAvailable: boolean
-  fileKey: string
-  findingCount: number
-  findingTypeCount: number
-  highestRisk: string | null
-  relativePath: string
-  riskCounts: Record<string, number>
-  sourceContentHash: string | null
-  typeCounts: Record<string, number>
-}
-
-export interface ProjectEvaluationReportFindingType {
-  findingCount: number
-  findingType: string
-  firstLine: number | null
-  highestRisk: string | null
-  lastLine: number | null
-  symbolCount: number
-}
-
-export interface ProjectEvaluationReportCodeFinding {
-  columnEnd: number | null
-  columnStart: number | null
-  findingType: string
-  id: string
-  issueTitle: string
-  lineEnd: number | null
-  lineStart: number | null
-  locationAvailable: boolean
-  recommendation: string | null
-  relativePath: string
-  riskLevel: string | null
-  sourceDetail: Record<string, unknown>
-  sourceRefId: string
-  symbol: string | null
-}
-
-export interface ProjectEvaluationReportFileContextHighlight {
-  columnEnd: number | null
-  columnStart: number | null
-  findingId: string
-}
-
-export interface ProjectEvaluationReportFileContextLine {
-  highlights: ProjectEvaluationReportFileContextHighlight[]
-  lineNumber: number
-  text: string
-}
-
-export interface ProjectEvaluationReportFileContextBlock {
-  endLine: number
-  kind: 'CODE' | 'OMITTED'
-  lineCount: number
-  lines: ProjectEvaluationReportFileContextLine[]
-  loadable: boolean
-  reason: string | null
-  startLine: number
-}
-
-export interface ProjectEvaluationReportFileContext {
-  blocks: ProjectEvaluationReportFileContextBlock[]
-  contentHash: string | null
-  contextAvailable: boolean
-  fileKey: string
-  findings: ProjectEvaluationReportCodeFinding[]
-  relativePath: string
-  reportId: string
-  sourceRevisionId: string
-  totalLines: number | null
-  unavailableReason: string | null
 }
 
 export interface ProjectEvaluationReportUpdateSummary {
@@ -954,6 +835,7 @@ export interface ProjectStageDetail<TData = unknown> {
 }
 
 export interface ProjectOverview {
+  sourceWorkspace?: SourceWorkspace
   project: {
     id: string
     name: string
@@ -976,8 +858,10 @@ export interface ProjectOverview {
     runtimeEnvironments: ProjectRuntimeEnvironments
   }
   workflow: {
-    recommendedStageId: ProjectPanelId | null
-    stages: Array<ProjectWorkflowStageStatus & { id: ProjectPanelId; reasonCode: string }>
+    recommendedStageId: ProjectPanelId | 'ai-migration' | null
+    stages: Array<
+      ProjectWorkflowStageStatus & { id: ProjectPanelId | 'ai-migration'; reasonCode: string }
+    >
   }
   recentTasks: ProjectOverviewTask[]
   latestTaskEventId: number

@@ -6,10 +6,10 @@ import ContentState from '@/components/ContentState'
 import type { SpecializedAnalysisStageId } from '@/types/project/specialized-analysis'
 
 import { projectQueryKeys } from '../../queryKeys'
+import AnalysisInputNotice from '../components/AnalysisInputNotice'
 import { MigrationInputDetailFooter } from '../components/MigrationInputActions'
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import AnalysisDiagnostics from './components/AnalysisDiagnostics'
 import AnalysisHistory from './components/AnalysisHistory'
@@ -53,7 +53,6 @@ function AnalysisContent({ stage, projectId, visible, onClose, onStageChange }: 
         ) : undefined
       }
       visible={visible}
-      size={getStageDrawerWidth(stageId)}
       onClose={onClose}
       panelTitleVisible={Boolean(
         state.diagnosticRunId || state.findingId || state.showHistory || state.runId
@@ -165,12 +164,15 @@ function AnalysisContent({ stage, projectId, visible, onClose, onStageChange }: 
           ) : null}
         </Fragment>
       ) : (
-        <AnalysisOverview
-          state={state}
-          stageId={stageId}
-          projectId={projectId}
-          onStageChange={onStageChange}
-        />
+        <>
+          <AnalysisInputNotice kind="specialized" />
+          <AnalysisOverview
+            state={state}
+            stageId={stageId}
+            projectId={projectId}
+            onStageChange={onStageChange}
+          />
+        </>
       )}
     </StageSurface>
   )

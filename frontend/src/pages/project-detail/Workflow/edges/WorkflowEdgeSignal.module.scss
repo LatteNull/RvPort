@@ -1,0 +1,100 @@
+.sweep {
+  display: none;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.trace {
+  fill: none;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.arrival {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sweep {
+    display: initial;
+    opacity: 0;
+    transition: opacity 160ms ease;
+
+    > path {
+      stroke-dasharray: 12 100;
+      animation: edgeSweep 1.45s linear infinite paused;
+    }
+
+    &[data-sweeping='true'] {
+      opacity: 1;
+
+      > path {
+        animation-play-state: running;
+      }
+    }
+
+    &[data-single-pass='true'][data-sweeping='true'] {
+      --workflow-sweep-duration: 880ms;
+
+      > path {
+        animation: edgeSweep var(--workflow-sweep-duration) linear 1 both;
+      }
+
+      > .arrival {
+        animation: portArrival 420ms ease-out var(--workflow-sweep-duration) both;
+      }
+    }
+  }
+}
+
+.halo {
+  stroke: var(--workflow-sweep-color);
+  stroke-width: 9;
+  opacity: 0.22;
+}
+
+.band {
+  stroke: var(--workflow-sweep-color);
+  stroke-width: 4.5;
+}
+
+.core {
+  stroke: #f6fcff;
+  stroke-width: 1.6;
+}
+
+.arrivalRim {
+  stroke: #49b9c5;
+  stroke-width: 4;
+  opacity: 0.65;
+}
+
+.arrivalPort {
+  fill: #f6fcff;
+  stroke: var(--workflow-sweep-color);
+  stroke-width: 1.5;
+}
+
+@keyframes edgeSweep {
+  from {
+    stroke-dashoffset: 12;
+  }
+
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes portArrival {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  18% {
+    opacity: 1;
+  }
+}

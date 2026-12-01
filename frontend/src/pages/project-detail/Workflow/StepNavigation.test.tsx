@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import StepNavigation from './StepNavigation'
-import { workflowGroups, workflowStages } from './topology'
+import { navigationGroups, workflowStages } from './topology'
 
 describe('Step 阶段导航', () => {
   it('保留旧版分组、状态与选中反馈，全部阶段均可通过键盘进入', async () => {
@@ -27,16 +27,26 @@ describe('Step 阶段导航', () => {
     )
 
     const navigation = screen.getByRole('navigation', { name: '阶段导航' })
-    expect(within(navigation).getAllByRole('button')).toHaveLength(workflowStages.length)
-    expect(within(navigation).getByRole('region', { name: '项目' })).toBeInTheDocument()
-    for (const group of workflowGroups) {
+    expect(within(navigation).getAllByRole('button')).toHaveLength(
+      navigationGroups.flatMap((group) => group.stageIds).length
+    )
+    for (const group of navigationGroups) {
       expect(within(navigation).getByRole('region', { name: group.title })).toBeInTheDocument()
     }
 
     const env = within(navigation).getByRole('button', { name: /^环境管理/ })
+    expect(env).toHaveTextContent('可选配置')
     expect(env).toHaveAttribute('aria-current', 'step')
     expect(env).toHaveTextContent('阻塞')
-    const report = within(navigation).getByRole('button', { name: /^评估报告/ })
+    expect(within(navigation).getByRole('button', { name: /^x86 构建/ })).toHaveTextContent(
+      '可选构建'
+    )
+    expect(within(navigation).getByRole('button', { name: /^强弱内存序分析/ })).toHaveTextContent(
+      '按需分析'
+    )
+    const report = within(navigation).getByRole('button', {
+      name: new RegExp(`^${workflowStages.find((stage) => stage.id === 'report')?.title}`)
+    })
     expect(report).not.toHaveAttribute('aria-current')
     expect(report).toHaveTextContent('进行中')
     env.focus()

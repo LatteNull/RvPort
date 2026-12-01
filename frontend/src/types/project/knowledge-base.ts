@@ -1,5 +1,4 @@
 import type { ProjectMigrationInputStatus } from './migration-input'
-import type { ProjectTaskStatus } from './task'
 
 export type ProjectKnowledgeBaseScanStatus =
   'PENDING' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT'
@@ -12,12 +11,17 @@ export interface ProjectKnowledgeBaseScanConfig {
   scope: string
   excludedDirectoryNames: string
   excludedPaths: string
+  /** 仅用于开发态扫描预览。 */
+  useX86Build?: boolean
 }
 
 export interface ProjectKnowledgeBaseScan {
   id: string
   taskId: string
   sourceRevisionId: string
+  inputX86BuildId?: string | null
+  inputOrigin?: 'SOURCE_DISCOVERY' | 'BUILD_ARTIFACTS' | null
+  enhancementAvailable?: boolean
   kbVersion: string | null
   scope: {
     mode: string
@@ -173,66 +177,6 @@ export interface KnowledgeBaseEvidenceChain {
   }
 }
 
-export interface KnowledgeBaseAiExtension {
-  id: string
-  runId: string
-  findingId: string
-  aiSummary: string | null
-  aiSuggestion: string | null
-  confidence: number | null
-  actionType: string | null
-  rawPayload: Record<string, unknown>
-  createdAt: string
-}
-
-export type KnowledgeBaseAiExtensionStatus = ProjectTaskStatus | 'PARTIAL_SUCCESS'
-
-export interface KnowledgeBaseAiExtensionReadiness {
-  ready: boolean
-  reason: string | null
-  kbScanRunId: string
-  findingCount: number
-  modelConfigured: boolean
-  model: Record<string, unknown>
-}
-
-export interface KnowledgeBaseAiExtensionRun {
-  id: string
-  projectId: string
-  sourceRevisionId: string
-  kbScanRunId: string
-  taskId: string | null
-  modelProfileId: string
-  agentRuntimeId: string
-  status: KnowledgeBaseAiExtensionStatus
-  summary: Record<string, unknown>
-  inputArtifactId: string | null
-  outputArtifactId: string | null
-  agentOutputArtifactId: string | null
-  startedAt: string | null
-  finishedAt: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface KnowledgeBaseAiExtensionCreateResponse {
-  task: {
-    id: string
-    status: ProjectTaskStatus
-  }
-  run: KnowledgeBaseAiExtensionRun
-}
-
-export interface KnowledgeBaseAiExtensionListParams {
-  page?: number
-  pageSize?: number
-  status?: KnowledgeBaseAiExtensionStatus
-  sourceRevisionId?: string
-  kbScanRunId?: string
-  sortBy?: 'createdAt' | 'startedAt' | 'finishedAt'
-  sortDirection?: 'asc' | 'desc'
-}
-
 export interface ProjectKnowledgeBaseFinding {
   id: string
   category: string | null
@@ -250,7 +194,6 @@ export interface ProjectKnowledgeBaseFinding {
   conclusion?: KnowledgeBaseConclusion
   occurrences?: KnowledgeBaseOccurrence[]
   evidenceChain?: KnowledgeBaseEvidenceChain
-  aiExtension?: KnowledgeBaseAiExtension | null
   migrationInputRefId?: string | null
   migrationInputStatus?: ProjectMigrationInputStatus | null
   confirmedForNextReport?: boolean

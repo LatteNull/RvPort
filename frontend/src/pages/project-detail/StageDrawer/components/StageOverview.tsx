@@ -17,7 +17,13 @@ import styles from './StageOverview.module.scss'
 export interface StageOverviewProps {
   label: string
   request: { loading: boolean; error: boolean; hasData: boolean; reload: () => void }
-  gate: { ready: boolean; prerequisites: StageStatePrerequisite[]; blockedDescription?: string }
+  gate: {
+    ready: boolean
+    prerequisites: StageStatePrerequisite[]
+    blockedDescription?: string
+    readyDescription?: string
+    readyContent?: ReactNode
+  }
   result: {
     execution?: ProjectDomainLatestExecution | null
     status?: string | null
@@ -49,6 +55,7 @@ function SubmissionNotice({ reload }: { reload: () => void }) {
   }, [])
   return (
     <StageStateNotice
+      align="start"
       title="已提交，正在同步状态"
       description={
         delayed
@@ -69,7 +76,7 @@ export default function StageOverview({
   operation,
   children
 }: StageOverviewProps) {
-  const { ready, prerequisites, blockedDescription } = gate
+  const { ready, prerequisites, blockedDescription, readyDescription, readyContent } = gate
   const { execution, status = execution?.status, freshness, hasResult, record } = result
   const { submitting, start, runningActions } = operation ?? {}
   const state = resolveOverviewState({
@@ -135,6 +142,7 @@ export default function StageOverview({
     case 'request-error':
       content = (
         <StageStateNotice
+          align="start"
           title={`${label}加载失败`}
           description="无法读取当前条件或执行结果，请重新加载。"
           variant="request-error"
@@ -145,6 +153,7 @@ export default function StageOverview({
     case 'blocked':
       content = (
         <StageStateNotice
+          align="start"
           title={`暂不能执行${label}`}
           description={blockedDescription || '请完成下方未满足的前置条件。'}
           prerequisites={prerequisites}
@@ -164,6 +173,7 @@ export default function StageOverview({
     case 'running':
       content = (
         <StageStateNotice
+          align="start"
           title={`${label}${status === 'RUNNING' ? '正在执行' : '等待执行'}`}
           description={execution?.message || '任务正在后台执行，完成后将展示结果。'}
           details={
@@ -180,11 +190,13 @@ export default function StageOverview({
     case 'ready':
       content = (
         <StageStateNotice
+          align="start"
+          beforeActions={readyContent}
           title={`已满足${label}条件`}
           description={
             freshness === 'STALE'
               ? '当前版本暂无有效结果，旧结果可从历史记录查看。'
-              : '当前尚无执行结果，可以开始执行。'
+              : readyDescription || '当前尚无执行结果，可以开始执行。'
           }
           prerequisites={prerequisites}
           primaryAction={action}
@@ -195,6 +207,8 @@ export default function StageOverview({
     case 'failed':
       content = (
         <StageStateNotice
+          align="start"
+          beforeActions={readyContent}
           title={`${label}${status === 'CANCELLED' ? '已取消' : status === 'TIMEOUT' ? '已超时' : '执行失败'}`}
           description={
             execution?.errorMessage ||
@@ -222,6 +236,7 @@ export default function StageOverview({
     case 'syncing':
       content = (
         <StageStateNotice
+          align="start"
           title="正在读取执行结果"
           description="任务状态已更新，结果内容尚未返回。"
           variant="processing"

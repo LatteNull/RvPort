@@ -10,11 +10,11 @@ import routes from './routes'
 // 保留真实路由树和守卫，只替换页面内容，避免权限测试发起页面业务请求。
 vi.mock('@/layouts/AdminLayout', () => ({ default: () => <Outlet /> }))
 vi.mock('@/layouts/MainLayout', () => ({ default: () => <Outlet /> }))
+vi.mock('@/layouts/SettingsLayout', () => ({ default: () => <Outlet /> }))
 vi.mock('@/pages/admin/users', () => ({ default: () => <h1>用户管理页面</h1> }))
 vi.mock('@/pages/admin/mail', () => ({ default: () => <h1>邮件管理页面</h1> }))
 vi.mock('@/pages/admin/models', () => ({ default: () => <h1>模型管理页面</h1> }))
 vi.mock('@/pages/admin/workers', () => ({ default: () => <h1>Worker 管理页面</h1> }))
-vi.mock('@/pages/admin/skills', () => ({ default: () => <h1>AI 迁移技能页面</h1> }))
 vi.mock('@/pages/home', () => ({ default: () => <h1>项目首页</h1> }))
 vi.mock('@/pages/settings/profile', () => ({ default: () => <h1>个人资料页面</h1> }))
 vi.mock('@/pages/project-detail', () => ({ default: () => <h1>项目详情页面</h1> }))
@@ -29,11 +29,14 @@ vi.mock('@/pages/error/not-found', () => ({ default: () => <h1>页面不存在</
 const adminPages = [
   ['/admin/users', '用户管理页面'],
   ['/admin/mail', '邮件管理页面'],
-  ['/admin/models', '模型管理页面'],
-  ['/admin/workers', 'Worker 管理页面'],
-  ['/admin/skills', 'AI 迁移技能页面']
+  ['/admin/workers', 'Worker 管理页面']
 ] as const
-const businessPages = ['/home', '/settings/profile', '/projects/project-1/workflow']
+const businessPages = [
+  '/home',
+  '/settings/profile',
+  '/settings/models',
+  '/projects/project-1/workflow'
+]
 const protectedPaths = [...adminPages.map(([path]) => path), ...businessPages]
 const guestPages = [
   ['/login', '登录页面'],
@@ -100,6 +103,7 @@ describe('route and guard bindings', () => {
   it.each([
     ['/home', '项目首页'],
     ['/settings/profile', '个人资料页面'],
+    ['/settings/models', '模型管理页面'],
     ['/projects/project-1/workflow', '项目详情页面']
   ])('allows a regular user to open %s', async (path, heading) => {
     session()
@@ -134,5 +138,9 @@ describe('route and guard bindings', () => {
   })
   it('shows a public not-found page for an unmatched URL', async () => {
     await visit('/unknown-page', '/unknown-page', '页面不存在')
+  })
+  it('shows not-found for the removed skills administration page', async () => {
+    session({ isSuperAdmin: true })
+    await visit('/admin/skills', '/admin/skills', '页面不存在')
   })
 })

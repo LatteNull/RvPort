@@ -89,3 +89,13 @@
   border: 0;
   border-radius: 0;
 }
+
+.disclosure {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--ant-font-size-sm);
+
+  > summary {
+    cursor: pointer;
+    padding-block: 4px;
+  }
+}

@@ -19,12 +19,9 @@ function renderLayout(layout: React.ReactNode, path: string) {
   )
 }
 
-describe.each([
-  ['主布局', <MainLayout />, '/home'],
-  ['管理布局', <AdminLayout />, '/admin/users']
-])('%s', (_name, layout, path) => {
+describe('主布局', () => {
   it('provides one keyboard-addressable main-content landmark', async () => {
-    renderLayout(layout, path)
+    renderLayout(<MainLayout />, '/home')
 
     const skipLink = screen.getByRole('link', { name: '跳至主内容' })
     const main = screen.getByRole('main')
@@ -34,6 +31,31 @@ describe.each([
     expect(main).toHaveAttribute('tabindex', '-1')
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(screen.getByRole('heading', { name: '路由正文' })).toBeInTheDocument()
+  })
+})
+
+describe('管理布局', () => {
+  it('复用主布局页头和主内容区域', () => {
+    render(
+      <MemoryRouter initialEntries={['/admin/users']}>
+        <Routes>
+          <Route element={<MainLayout />}>
+            <Route element={<AdminLayout />}>
+              <Route path="/admin/users" element={<h2>路由正文</h2>} />
+            </Route>
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('banner')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'RvPort，返回项目列表' })).toHaveAttribute(
+      'href',
+      '/home'
+    )
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(screen.getByRole('navigation', { name: '管理中心' })).toBeInTheDocument()
+    expect(screen.queryByText('超级管理员')).not.toBeInTheDocument()
   })
 })
 
@@ -49,17 +71,19 @@ describe('主布局品牌入口', () => {
 })
 
 describe('主布局内容宽度', () => {
-  it('为项目工作台启用宽屏内容容器', () => {
-    renderLayout(<MainLayout />, '/projects/project-1/workflow')
+  it.each(['/home', '/settings/profile', '/admin/users', '/projects/project-1/workflow'])(
+    '在 %s 保持页头和内容容器同宽',
+    (path) => {
+      renderLayout(<MainLayout />, path)
 
-    const main = screen.getByRole('main')
-    expect(main.firstElementChild).toHaveAttribute('data-layout-width', 'workspace')
-  })
-
-  it('为普通页面保留默认内容容器', () => {
-    renderLayout(<MainLayout />, '/home')
-
-    const main = screen.getByRole('main')
-    expect(main.firstElementChild).toHaveAttribute('data-layout-width', 'default')
-  })
+      expect(screen.getByRole('banner').firstElementChild).toHaveAttribute(
+        'data-layout-width',
+        'workspace'
+      )
+      expect(screen.getByRole('main').firstElementChild).toHaveAttribute(
+        'data-layout-width',
+        'workspace'
+      )
+    }
+  )
 })

@@ -19,5 +19,6 @@ export const initialScanConfig: ProjectKnowledgeBaseScanConfig = {
   sourceArch: 'x86',
   scope: './',
   excludedDirectoryNames: 'build,node_modules,.git,target,__pycache__',
-  excludedPaths: 'third_party/simd\nvendor/x86'
+  excludedPaths: 'third_party/simd\nvendor/x86',
+  useX86Build: true
 }

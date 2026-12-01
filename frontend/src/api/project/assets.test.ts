@@ -80,7 +80,7 @@ describe('source asset API contracts', () => {
       const [url, body, options] = post.mock.calls[0] as [string, FormData, Record<string, unknown>]
       expect(url).toBe('/projects/project-1/sources/archive')
       expect(body.get('file')).toBe(file)
-      expect(body.get('activate')).toBe('true')
+      expect(body.has('activate')).toBe(false)
       expect(body.get('versionNote')).toBe(versionNote ?? null)
       expect(options).toEqual({
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -107,8 +107,7 @@ describe('source asset API contracts', () => {
         gitBranch: 'dev',
         username: 'developer',
         token: accessToken,
-        credentialKind: accessToken ? 'GIT_TOKEN' : undefined,
-        activate: true
+        credentialKind: accessToken ? 'GIT_TOKEN' : undefined
       })
     }
   )

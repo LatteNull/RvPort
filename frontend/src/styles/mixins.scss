@@ -28,3 +28,33 @@
   font-weight: 400;
   line-height: var(--ant-line-height-sm, 1.6666666667);
 }
+
+// 审阅工作区的工具栏与目录标题共用同一高度和明暗层级。
+@mixin review-pane-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 64px;
+  box-sizing: border-box;
+  overflow: auto;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  strong {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    color: var(--ant-color-text-secondary);
+  }
+}

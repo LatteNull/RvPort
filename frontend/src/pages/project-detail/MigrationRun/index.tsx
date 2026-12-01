@@ -1,0 +1,320 @@
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
+import { FolderOpenOutlined, LeftOutlined } from '@ant-design/icons'
+import { Alert, Button, Grid } from 'antd'
+
+import ContentState from '@/components/ContentState'
+import type { ProjectWorkflowStageStatus } from '@/types/project'
+
+import { projectViewPath } from '../projectView'
+import ArtifactStatus from './components/ArtifactStatus'
+import ChangeCard from './components/ChangeCard'
+import FileReview from './components/FileReview'
+import FileTree, { UNLINKED } from './components/FileTree'
+import { RunActivity } from './components/RunActivity'
+import RunHistory from './components/RunHistory'
+import RunOverview from './components/RunOverview'
+import { migrationIssueLink } from './issues'
+import { groupMigrationFiles, parseMigrationPatch, summarizeMigrationPatch } from './patch'
+import { parseAiMigrationResult } from './result'
+import { isActiveMigration } from './runs'
+import { accessStatus, useMigrationArtifact, useMigrationRun } from './useMigrationRun'
+
+import styles from './index.module.scss'
+
+const MigrationEditor = lazy(() => import('./components/MigrationEditor'))
+
+export default function MigrationRun({
+  projectId,
+  runId,
+  activeSourceId,
+  workflowStages,
+  onDirtyChange
+}: {
+  projectId: string
+  runId: string
+  activeSourceId?: string
+  workflowStages?: ProjectWorkflowStageStatus[]
+  onDirtyChange?: (dirty: boolean) => void
+}) {
+  const { run, task, status, runQuery, connected, refresh, cancel, cancelError, cancelling } =
+    useMigrationRun(projectId, runId)
+  const diff = useMigrationArtifact(projectId, run, 'diff')
+  const result = useMigrationArtifact(projectId, run, 'result')
+  const { state: routeState } = useLocation()
+  const fromHistory = routeState?.fromMigrationHistory === true
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [selected, setSelected] = useState<string>()
+  const [filePickerOpen, setFilePickerOpen] = useState(false)
+  const pickerButton = useRef<HTMLButtonElement>(null)
+  const activityRef = useRef<HTMLElement>(null)
+  const reviewRef = useRef<HTMLElement>(null)
+  const activityPosition = useRef(0)
+  const reviewOpener = useRef<HTMLElement | null>(null)
+  const focusView = useRef<'review' | 'activity' | undefined>(undefined)
+  const editorOrigin = useRef<string | null>(null)
+  const wide = Boolean(Grid.useBreakpoint().xl)
+  const diffContent = diff.isError ? undefined : diff.data?.content
+  const resultContent = result.isError || result.data?.truncated ? undefined : result.data?.content
+  const patch = useMemo(() => parseMigrationPatch(diffContent ?? ''), [diffContent])
+  const patchTruncated = Boolean(diff.data?.truncated)
+  const patchSummary = useMemo(
+    () => (diffContent === undefined ? undefined : summarizeMigrationPatch(patch, patchTruncated)),
+    [diffContent, patch, patchTruncated]
+  )
+  const parsedResult = useMemo(
+    () => (resultContent === undefined ? undefined : parseAiMigrationResult(resultContent)),
+    [resultContent]
+  )
+  const review = useMemo(
+    () => groupMigrationFiles(patch.files, parsedResult?.entries ?? []),
+    [patch, parsedResult]
+  )
+  const file =
+    selected === UNLINKED && review.unlinked.length
+      ? undefined
+      : (review.files.find(({ path }) => path === selected) ?? review.files[0])
+  const selectedPath = file?.path ?? (review.unlinked.length ? UNLINKED : undefined)
+  const ready = status === 'SUCCEEDED' && run?.status === 'SUCCEEDED'
+  const diffAvailable = Boolean(diff.isSuccess && !diff.isRefetchError && diff.data)
+  const resultAvailable = Boolean(result.isSuccess && !result.isRefetchError && result.data)
+  const canReview = ready && Boolean(selectedPath)
+  const showChangeCard = ready && Boolean(patchSummary?.totals || parsedResult || canReview)
+  const reviewing = canReview && searchParams.get('view') === 'review'
+  const hasReviewFiles = review.files.length > 0
+  const canEdit =
+    ready && Boolean(run?.artifacts.some((item) => item.artifactType === 'MIGRATION_SOURCE'))
+  const editing = canEdit && searchParams.get('view') === 'editor'
+  const active = isActiveMigration(status)
+  const recovery =
+    status === 'FAILED' ? migrationIssueLink(projectId, task.data?.errorCode) : undefined
+
+  useLayoutEffect(() => {
+    if (reviewing) {
+      if (focusView.current === 'review') reviewRef.current?.focus({ preventScroll: true })
+    } else if (activityRef.current) {
+      activityRef.current.scrollTop = activityPosition.current
+      if (focusView.current === 'activity') {
+        const opener = reviewOpener.current?.isConnected
+          ? reviewOpener.current
+          : activityRef.current
+        opener.focus({ preventScroll: true })
+      }
+    }
+    focusView.current = undefined
+  }, [reviewing])
+
+  const openReview = (path?: string) => {
+    if (path) setSelected(path)
+    activityPosition.current = activityRef.current?.scrollTop ?? 0
+    reviewOpener.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    focusView.current = 'review'
+    const params = new URLSearchParams(searchParams)
+    params.set('view', 'review')
+    setSearchParams(params, { replace: true, preventScrollReset: true })
+  }
+
+  const returnToActivity = () => {
+    setFilePickerOpen(false)
+    focusView.current = 'activity'
+    const params = new URLSearchParams(searchParams)
+    params.delete('view')
+    setSearchParams(params, { replace: true, preventScrollReset: true })
+  }
+
+  const setRunView = (view: string | null) => {
+    const params = new URLSearchParams(searchParams)
+    if (view) params.set('view', view)
+    else params.delete('view')
+    setSearchParams(params, { preventScrollReset: true, state: routeState })
+  }
+
+  const openEditor = () => {
+    editorOrigin.current = searchParams.get('view')
+    setRunView('editor')
+  }
+
+  const notice = ready ? (
+    <div className={styles.artifactStatus}>
+      <ArtifactStatus label="补丁" artifact={diff} refreshRun={refresh} />
+      <ArtifactStatus label="逐条结论" artifact={result} refreshRun={refresh} />
+      {reviewing && diffAvailable && !patchTruncated && !diffContent?.trim() ? (
+        <p>本次补丁没有代码改动。</p>
+      ) : null}
+      {!patch.complete && !patchTruncated ? (
+        <Alert title="补丁格式不完整，变更统计暂不可用。" type="warning" />
+      ) : null}
+      {resultContent !== undefined && !parsedResult ? (
+        <Alert title="逐条结论格式无法识别，可下载原文件查看。" type="warning" />
+      ) : null}
+    </div>
+  ) : null
+  const runAccess = accessStatus(runQuery.error)
+
+  if (runQuery.isPending) return <ContentState kind="loading" description="正在读取迁移运行" />
+  if (!run || !status || runAccess === 403 || runAccess === 404) {
+    const description =
+      runAccess === 403
+        ? '没有权限查看此迁移运行'
+        : runQuery.data === null
+          ? '此运行不属于当前项目'
+          : runAccess === 404
+            ? '未找到此迁移运行'
+            : '迁移运行读取失败'
+    return (
+      <ContentState kind="error" description={description}>
+        <Button onClick={refresh}>重新读取</Button>
+      </ContentState>
+    )
+  }
+
+  if (editing) {
+    return (
+      <section className={styles.root} aria-label="人工修复源码">
+        <Suspense fallback={<ContentState kind="loading" description="正在打开 Web IDE" />}>
+          <MigrationEditor
+            projectId={projectId}
+            runId={runId}
+            initialPath={file?.path}
+            onReturn={() => setRunView(editorOrigin.current)}
+            onDirtyChange={onDirtyChange}
+          />
+        </Suspense>
+      </section>
+    )
+  }
+
+  return (
+    <section className={styles.root} aria-label="迁移修复运行">
+      <RunOverview
+        run={run}
+        task={task.data}
+        status={status}
+        activeSourceId={activeSourceId}
+        diffAvailable={diffAvailable}
+        resultAvailable={resultAvailable}
+        onEdit={canEdit ? openEditor : undefined}
+        onCancel={cancel}
+        cancelling={cancelling}
+      />
+      <RunHistory key={run.id} projectId={projectId} run={run} initialPath={file?.path} />
+      {cancelError ? <Alert type="error" title={cancelError} showIcon /> : null}
+      {runQuery.isRefetchError ? (
+        <Alert
+          type="warning"
+          title="运行刷新失败，已保留上次读取的数据。"
+          action={
+            <Button size="small" onClick={refresh}>
+              重试
+            </Button>
+          }
+        />
+      ) : null}
+      <div
+        className={styles.workspace}
+        data-review={reviewing || undefined}
+        data-active={active || undefined}
+      >
+        <RunActivity
+          activityRef={activityRef}
+          run={run}
+          task={task.data}
+          status={status}
+          connected={connected}
+          taskUnavailable={task.isError || task.data === null}
+          onRefresh={refresh}
+          artifactRevision={JSON.stringify([ready, diff.status, result.status, showChangeCard])}
+          reviewing={reviewing}
+          showValidationActions={ready && run.sourceRevisionId === activeSourceId}
+          workflowStages={workflowStages}
+        >
+          <div className={styles.activityResult} hidden={reviewing}>
+            {status === 'SUCCEEDED' && !ready ? <p role="status">正在同步本次迁移的产物…</p> : null}
+            {showChangeCard ? (
+              <ChangeCard
+                patch={patchSummary}
+                conclusionCount={run.doneCount + run.falsePositiveCount + run.pendingCount}
+                canReview={canReview}
+                onReview={openReview}
+              />
+            ) : null}
+            {reviewing ? null : notice}
+            {recovery ? (
+              <Alert
+                type="warning"
+                title={recovery.text}
+                action={<Link to={recovery.to}>{recovery.label}</Link>}
+              />
+            ) : !active && status !== 'SUCCEEDED' ? (
+              <Link to={projectViewPath(projectId, 'workflow', 'manual')}>重新发起迁移</Link>
+            ) : null}
+          </div>
+        </RunActivity>
+        {reviewing ? (
+          <>
+            <section className={styles.review} aria-label="文件审阅" ref={reviewRef} tabIndex={-1}>
+              <FileReview
+                file={file}
+                unlinked={review.unlinked}
+                showUnlinked={selectedPath === UNLINKED}
+                onlyConclusions={!hasReviewFiles}
+                wide={wide}
+                resultAvailable={Boolean(parsedResult)}
+                diffAvailable={Boolean(patch.files.size)}
+                notice={notice}
+                returnAction={
+                  fromHistory ? null : (
+                    <Button
+                      className={styles.reviewBack}
+                      type="text"
+                      size="small"
+                      icon={<LeftOutlined aria-hidden />}
+                      onClick={returnToActivity}
+                    >
+                      返回运行概览
+                    </Button>
+                  )
+                }
+                filePicker={
+                  !wide ? (
+                    <Button
+                      ref={pickerButton}
+                      aria-controls="migration-file-picker"
+                      aria-expanded={filePickerOpen}
+                      icon={<FolderOpenOutlined aria-hidden />}
+                      size="small"
+                      type="text"
+                      onClick={() => setFilePickerOpen(!filePickerOpen)}
+                    >
+                      {filePickerOpen ? '收起文件' : '选择文件'}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </section>
+            <aside
+              className={styles.files}
+              id="migration-file-picker"
+              hidden={!wide && !filePickerOpen}
+              aria-label="文件列表"
+            >
+              <FileTree
+                files={review.files}
+                unlinked={review.unlinked.length}
+                selectedPath={selectedPath}
+                onSelect={(path) => {
+                  setSelected(path)
+                  if (!wide) {
+                    setFilePickerOpen(false)
+                    pickerButton.current?.focus()
+                  }
+                }}
+              />
+            </aside>
+          </>
+        ) : null}
+      </div>
+    </section>
+  )
+}

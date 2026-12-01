@@ -1,151 +1,185 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ProjectWorkflowStatus } from '@/types/project'
+import type { ProjectWorkflowStageStatus, ProjectWorkflowStatus } from '@/types/project'
 
-import { createWorkflowEdges, highlightConnectedWorkflowEdges } from './edges'
+import { createWorkflowEdges, inspectWorkflowEdges } from './edges'
 import { createWorkflowNodes } from './nodes'
 import { getWorkflowStageData } from './stageData'
-import { workflowStages } from './topology'
 
-function status(overrides: Partial<ProjectWorkflowStatus> = {}): ProjectWorkflowStatus {
-  return {
-    projectId: 'project-1',
-    currentStageId: 'env',
-    stages: [{ id: 'env', status: 'RUNNING' }],
-    activeEdgeIds: ['project-env'],
-    updatedAt: '',
-    ...overrides
-  }
+function status(
+  stages: ProjectWorkflowStageStatus[],
+  currentStageId = 'report'
+): ProjectWorkflowStatus {
+  return { projectId: 'p1', currentStageId, stages, activeEdgeIds: [], updatedAt: '' }
 }
 
-describe('workflow model structural sharing', () => {
-  it.each([{ analysisStatus: 'PARTIAL' }, { analysisComplete: false }])(
-    '保留 DONE 事实并在工作流和 Step 数据提示部分分析：%j',
-    (partial) => {
-      const current = status({
-        stages: [{ id: 'memory-order-analysis', status: 'DONE', ...partial }]
-      })
-      expect(getWorkflowStageData('memory-order-analysis', current)).toMatchObject({
-        status: 'done',
-        analysisWarning: '部分分析完成'
-      })
-      expect(
-        createWorkflowNodes(current).find((node) => node.id === 'memory-order-analysis')?.data
-      ).toMatchObject({ status: 'done', hint: expect.stringContaining('部分分析完成') })
-    }
-  )
-  it('preserves unchanged nodes when one stage changes', () => {
-    const first = createWorkflowNodes(status())
-    const next = createWorkflowNodes(status({ stages: [{ id: 'env', status: 'DONE' }] }), first)
-    expect(next.find((node) => node.id === 'assets')).toBe(
-      first.find((node) => node.id === 'assets')
+describe('Workflow presentation models', () => {
+  it('retains real state and unchanged node identity across updates', () => {
+    const first = createWorkflowNodes(
+      status([
+        { id: 'assets', status: 'DONE' },
+        { id: 'env', status: 'PENDING' }
+      ])
     )
-    expect(next.find((node) => node.id === 'env')).not.toBe(first.find((node) => node.id === 'env'))
+    const second = createWorkflowNodes(
+      status([
+        { id: 'assets', status: 'DONE' },
+        { id: 'env', status: 'RUNNING' }
+      ]),
+      first
+    )
+    expect(second.find(({ id }) => id === 'assets')).toBe(first.find(({ id }) => id === 'assets'))
+    expect(second.find(({ id }) => id === 'env')).toMatchObject({ data: { status: 'running' } })
+    expect(second.find(({ id }) => id === 'kb')).toMatchObject({ data: { status: 'pending' } })
   })
 
-  it('marks the recommended stage as the current workflow focus', () => {
-    const nodes = createWorkflowNodes(status({ currentStageId: 'report' }))
-
-    expect(nodes.find((node) => node.id === 'report')?.data.focused).toBe(true)
-    expect(nodes.find((node) => node.id === 'env')?.data.focused).toBe(false)
+  it('uses the backend report recommendation without requiring supplemental analysis completion', () => {
+    const current = status([
+      { id: 'report', status: 'PENDING', canStart: true },
+      { id: 'rv-dependency-analysis', status: 'BLOCKED' }
+    ])
+    expect(createWorkflowNodes(current).find(({ id }) => id === 'report')).toMatchObject({
+      data: { focused: true, flowBlocked: false, actionLabel: '进入评估' }
+    })
+    expect(
+      createWorkflowNodes(status([{ id: 'report', status: 'PENDING', canStart: false }])).find(
+        ({ id }) => id === 'report'
+      )?.data.actionLabel
+    ).toBeUndefined()
   })
 
-  it('does not mark a completed recommendation as current', () => {
+  it('offers a ready report while another stage is current', () => {
+    const current = status(
+      [
+        { id: 'manual', status: 'RUNNING' },
+        { id: 'report', status: 'PENDING', canStart: true }
+      ],
+      'manual'
+    )
+    expect(createWorkflowNodes(current).find(({ id }) => id === 'report')).toMatchObject({
+      data: { actionLabel: '进入评估', focused: false, hint: '可以开始' }
+    })
+  })
+
+  it('keeps optional entrances usable and preserves downstream domain boundaries', () => {
+    const current = status([
+      { id: 'build', status: 'BLOCKED' },
+      { id: 'test', status: 'PENDING', canStart: false }
+    ])
+    const nodes = createWorkflowNodes(current)
+    expect(nodes.find(({ id }) => id === 'test')?.data).toMatchObject({
+      actionLabel: '查看条件',
+      flowBlocked: false,
+      hint: '暂不可发起'
+    })
+    expect(nodes.find(({ id }) => id === 'test-comparison')?.data.actionLabel).toBe('查看')
+    expect(nodes.find(({ id }) => id === 'performance-optimization')?.data.hint).toBe('暂未接入')
+    expect(getWorkflowStageData('optimize')?.title).toBe('优化闭环')
+    expect(getWorkflowStageData('benchmark')).toBeNull()
+  })
+
+  it('keeps test readiness unknown when a legacy stage fact omits it', () => {
     const nodes = createWorkflowNodes(
-      status({ currentStageId: 'archive', stages: [{ id: 'archive', status: 'DONE' }] })
+      status(
+        [
+          { id: 'build', status: 'DONE' },
+          { id: 'test', status: 'PENDING' }
+        ],
+        'test'
+      )
     )
-
-    expect(nodes.find((node) => node.id === 'archive')?.data.focused).toBe(false)
+    expect(nodes.find(({ id }) => id === 'test')?.data).toMatchObject({
+      actionLabel: '查看条件',
+      hint: '执行条件待确认',
+      recommended: false
+    })
   })
 
-  it('preserves unchanged edges and caps animations', () => {
-    const first = createWorkflowEdges(status())
-    const next = createWorkflowEdges(
-      status({ activeEdgeIds: ['project-env', 'assets-x86-build'] }),
-      first,
-      1
-    )
-    expect(next.find((edge) => edge.id === 'project-env')).toBe(
-      first.find((edge) => edge.id === 'project-env')
-    )
-    expect(next.find((edge) => edge.id === 'assets-x86-build')?.animated).toBe(false)
-  })
-
-  it('maps upstream execution and propagated blocks to edge semantics', () => {
-    const edges = createWorkflowEdges(
-      status({
-        activeEdgeIds: [],
-        stages: [
-          { id: 'project', status: 'DONE' },
-          { id: 'env', status: 'RUNNING' },
-          { id: 'assets', status: 'BLOCKED' },
-          { id: 'report', status: 'DONE' }
-        ]
+  it('draws semantic edges independently of server failures and elevates only connected paths', () => {
+    const current = status([{ id: 'x86-build', status: 'BLOCKED' }])
+    const edges = createWorkflowEdges(current)
+    const byId = (id: string) => edges.find((edge) => edge.id === id)
+    expect(byId('assets-kb')?.style).toMatchObject({ stroke: '#155bf3' })
+    expect(byId('manual-assets')?.style).toMatchObject({
+      stroke: '#155bf3',
+      strokeDasharray: '5 4'
+    })
+    expect(byId('x86-build-kb')?.style).toMatchObject({ stroke: '#27818d', strokeDasharray: '5 4' })
+    expect(byId('assets-kb')?.markerEnd).toMatchObject({ width: 26, markerUnits: 'userSpaceOnUse' })
+    expect(byId('x86-build-kb')?.markerEnd).toMatchObject({
+      width: 24,
+      markerUnits: 'userSpaceOnUse'
+    })
+    expect(byId('x86-build-rv-dependency-analysis')?.className).toContain('workflow-edge-blocked')
+    expect(byId('x86-build-rv-dependency-analysis')?.style?.strokeDasharray).toBeUndefined()
+    for (const id of ['memory-order-analysis', 'floating-point-analysis']) {
+      expect(byId(`x86-build-${id}`)).toMatchObject({
+        className: 'workflow-edge workflow-edge-evidence workflow-edge-waiting',
+        style: { strokeDasharray: '5 4' }
       })
-    )
-
-    expect(edges.find((edge) => edge.id === 'project-env')?.className).toContain(
-      'workflow-edge-active'
-    )
-    expect(edges.find((edge) => edge.id === 'env-x86-build')?.className).toContain(
-      'workflow-edge-blocked'
-    )
-    expect(edges.find((edge) => edge.id === 'x86-build-kb')?.className).toContain(
-      'workflow-edge-blocked'
-    )
-    expect(edges.find((edge) => edge.id === 'kb-report')?.className).toContain(
-      'workflow-edge-blocked'
-    )
-    expect(edges.find((edge) => edge.id === 'report-build')?.className).toContain(
-      'workflow-edge-complete'
-    )
-    expect(edges.find((edge) => edge.id === 'optimize-archive')?.className).toContain(
-      'workflow-edge-waiting'
-    )
-    expect(edges.find((edge) => edge.id === 'manual-assets')?.className).not.toContain(
-      'workflow-edge-blocked'
-    )
-  })
-
-  it('highlights and elevates every edge connected to every workflow stage', () => {
-    const edges = createWorkflowEdges()
-
-    for (const stage of workflowStages) {
-      const highlightedEdges = highlightConnectedWorkflowEdges(edges, stage.id)
-
-      for (const edge of highlightedEdges) {
-        const isConnected = edge.source === stage.id || edge.target === stage.id
-
-        expect(edge.className?.includes('workflow-edge-hovered')).toBe(isConnected)
-        expect(edge.zIndex).toBe(isConnected ? 2 : 1)
-      }
+    }
+    expect(byId('archive-input-archive')?.className).toContain('workflow-edge-evidence')
+    expect(createWorkflowEdges(current, edges)).toBe(edges)
+    expect(inspectWorkflowEdges(edges).edges).toBe(edges)
+    const { edges: highlighted } = inspectWorkflowEdges(edges, 'kb')
+    for (const edge of highlighted) {
+      const connected = edge.source === 'kb' || edge.target === 'kb'
+      expect(edge.className?.includes('workflow-edge-inspected')).toBe(connected)
+      if (!connected) expect(edge).toBe(byId(edge.id))
     }
   })
 
-  it('preserves the edge collection when no node is hovered', () => {
+  it('extends analysis inspection through the junction without activating sibling branches', () => {
     const edges = createWorkflowEdges()
-
-    expect(highlightConnectedWorkflowEdges(edges)).toBe(edges)
+    const { edges: inspected, adjacentNodeIds } = inspectWorkflowEdges(
+      edges,
+      'floating-point-analysis'
+    )
+    expect(adjacentNodeIds).toContain('report')
+    expect(adjacentNodeIds).not.toContain('memory-order-analysis')
+    expect(inspected.find(({ id }) => id === 'assessment-input-report')).toMatchObject({
+      className: expect.stringContaining('workflow-edge-inspected'),
+      data: { sweep: false }
+    })
+    expect(
+      inspected.find(({ id }) => id === 'floating-point-analysis-assessment-input')?.data
+    ).toMatchObject({ highlightAssessment: true, sweep: true, sourceHovered: false })
+    expect(
+      inspected.find(({ id }) => id === 'x86-build-floating-point-analysis')?.data
+    ).toMatchObject({ highlightAssessment: false, sweep: false, targetHovered: false })
+    expect(inspected.find(({ id }) => id === 'memory-order-analysis-assessment-input')).toBe(
+      edges.find(({ id }) => id === 'memory-order-analysis-assessment-input')
+    )
   })
 
-  it('keeps current-stage edges emphasized while hovering another node and after leaving', () => {
-    const edges = createWorkflowEdges(status())
-    for (const hoveredId of ['assets', undefined]) {
-      const highlighted = highlightConnectedWorkflowEdges(edges, hoveredId, 'env')
-      for (const edge of highlighted) {
-        const connected =
-          edge.source === 'env' ||
-          edge.target === 'env' ||
-          (hoveredId !== undefined && (edge.source === hoveredId || edge.target === hoveredId))
-        expect(edge.className?.includes('workflow-edge-hovered')).toBe(connected)
-        expect(edge.style).toBe(edges.find((original) => original.id === edge.id)?.style)
-        expect(edge.markerEnd).toBe(edges.find((original) => original.id === edge.id)?.markerEnd)
-      }
+  it('reveals all three analysis sources when inspecting the report', () => {
+    const { edges, adjacentNodeIds } = inspectWorkflowEdges(createWorkflowEdges(), 'report')
+    for (const id of [
+      'rv-dependency-analysis',
+      'memory-order-analysis',
+      'floating-point-analysis'
+    ]) {
+      expect(adjacentNodeIds).toContain(id)
+      expect(edges.find((edge) => edge.id === `${id}-assessment-input`)?.data?.sweep).toBe(true)
     }
+    expect(adjacentNodeIds).not.toContain('x86-build')
   })
 
-  it('does not resolve removed workflow stages', () => {
-    expect(getWorkflowStageData('diff', status())).toBeNull()
-    expect(createWorkflowNodes(status()).some((node) => node.id === 'diff')).toBe(false)
+  it('preserves the same assessment relationships for keyboard inspection with motion disabled', () => {
+    const edges = createWorkflowEdges()
+    const keyboard = inspectWorkflowEdges(edges, 'memory-order-analysis', false)
+    expect(keyboard.adjacentNodeIds).toEqual(
+      inspectWorkflowEdges(edges, 'memory-order-analysis').adjacentNodeIds
+    )
+    const inspected = keyboard.edges.filter((edge) =>
+      edge.className?.includes('workflow-edge-inspected')
+    )
+    expect(inspected).toHaveLength(3)
+    expect(
+      inspected.filter((edge) => edge.data?.highlightAssessment).map((edge) => edge.id)
+    ).toEqual(['memory-order-analysis-assessment-input'])
+    for (const edge of inspected) {
+      expect(edge.data).toMatchObject({ sourceHovered: false, targetHovered: false, sweep: false })
+    }
   })
 })

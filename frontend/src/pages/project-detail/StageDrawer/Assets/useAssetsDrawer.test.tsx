@@ -7,6 +7,7 @@ import type { ProjectOverview } from '@/types/project'
 
 import { AssetsOverview } from './components/content'
 import { useAssetsDrawer } from './useAssetsDrawer'
+import { uninitializedWorkspace } from './workspace.fixtures'
 
 const { updateProjectSourceFromGit, overviewState } = vi.hoisted(() => ({
   updateProjectSourceFromGit: vi.fn(),
@@ -54,6 +55,7 @@ describe('source import recovery', () => {
     overviewState.data = {
       project: { sourceInputType: 'GIT' },
       currentContext: { activeSourceRevision: null },
+      sourceWorkspace: uninitializedWorkspace,
       recentTasks: []
     } as unknown as ProjectOverview
   })
@@ -109,6 +111,6 @@ describe('source import recovery', () => {
     overviewState.data!.recentTasks = [{ ...task, status: 'CANCELLED' }]
     rerender(<Harness />)
     expect(screen.getByLabelText('仓库地址')).toBeEnabled()
-    expect(screen.getByText('Git 同步未完成，请检查输入后重新提交。')).toBeInTheDocument()
+    expect(screen.getByText('Git 同步已取消，可以重新提交。')).toBeInTheDocument()
   })
 })

@@ -11,6 +11,7 @@ vi.mock('@/api/project/projects', () => ({ getProjectOverview }))
 import { QueryClientProvider } from '@tanstack/react-query'
 
 import { useProjectPipelineData } from './useProjectPipelineData'
+import { getExecutingWorkflowStages } from './Workflow/stageData'
 
 const overview: ProjectOverview = {
   project: {
@@ -70,6 +71,51 @@ describe('useProjectPipelineData', () => {
     queryClient.clear()
   })
 
+  it.each([true, false])(
+    'maps the PR31 AI stage and recommendation with legacy manual stage %s',
+    async (includeManual) => {
+      getProjectOverview.mockResolvedValue({
+        ...overview,
+        workflow: {
+          recommendedStageId: 'ai-migration',
+          stages: [
+            { id: 'report', status: 'DONE', reasonCode: 'REPORT_READY' },
+            { id: 'ai-migration', status: 'RUNNING', reasonCode: 'AI_MIGRATION_RUNNING' },
+            { id: 'manual', status: 'PENDING', reasonCode: 'UNCONFIRMED' }
+          ].filter((stage) => includeManual || stage.id !== 'manual')
+        }
+      })
+      const { result } = renderHook(() => useProjectPipelineData('project-1'), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        )
+      })
+      await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('manual'))
+      expect(result.current.workflowStatus?.stages).toContainEqual({
+        id: 'manual',
+        status: 'RUNNING',
+        reasonCode: 'AI_MIGRATION_RUNNING'
+      })
+      expect(result.current.currentStageTitle).toBe('迁移修复')
+      expect(
+        result.current.workflowStatus?.stages.filter((stage) => stage.id === 'manual')
+      ).toHaveLength(1)
+    }
+  )
+
+  it('marks only running AI migration tasks as executing in the repair node', () => {
+    expect(
+      getExecutingWorkflowStages([
+        { id: 't', type: 'AI_MIGRATION', status: 'RUNNING', progress: 0, message: null }
+      ])
+    ).toEqual(new Set(['manual']))
+    expect(
+      getExecutingWorkflowStages([
+        { id: 't', type: 'AI_MIGRATION', status: 'SUCCEEDED', progress: 100, message: null }
+      ])
+    ).toEqual(new Set())
+  })
+
   it('does not request data without a project id', () => {
     const { result } = renderHook(() => useProjectPipelineData(), {
       wrapper: ({ children }) => (
@@ -96,14 +142,43 @@ describe('useProjectPipelineData', () => {
     expect(result.current.currentStageTitle).toBe('知识库扫描')
   })
 
-  it('keeps x86 build ahead of knowledge base scan when both need attention', async () => {
+  it.each(['PENDING', 'BLOCKED'] as const)(
+    'recommends knowledge-base scanning with an x86 build in %s',
+    async (buildStatus) => {
+      getProjectOverview.mockResolvedValue({
+        ...overview,
+        workflow: {
+          recommendedStageId: 'kb',
+          stages: [
+            { id: 'env', status: 'DONE', reasonCode: 'ENV_READY' },
+            { id: 'kb', status: 'PENDING', canStart: true, reasonCode: 'KB_SCAN_MISSING' },
+            {
+              id: 'x86-build',
+              status: buildStatus,
+              reasonCode: buildStatus === 'BLOCKED' ? 'X86_BUILD_FAILED' : 'X86_BUILD_MISSING'
+            }
+          ]
+        }
+      })
+      const { result } = renderHook(() => useProjectPipelineData('project-1'), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        )
+      })
+
+      await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('kb'))
+      expect(result.current.currentStageTitle).toBe('知识库扫描')
+    }
+  )
+  it('does not focus an unstarted optional environment when source management needs attention', async () => {
     getProjectOverview.mockResolvedValue({
       ...overview,
+      currentContext: { ...overview.currentContext, activeSourceRevision: null },
       workflow: {
-        recommendedStageId: 'kb',
+        recommendedStageId: 'env',
         stages: [
-          { id: 'kb', status: 'PENDING', reasonCode: 'KB_SCAN_MISSING' },
-          { id: 'x86-build', status: 'PENDING', reasonCode: 'X86_BUILD_MISSING' }
+          { id: 'env', status: 'PENDING', reasonCode: 'ENV_MISSING' },
+          { id: 'assets', status: 'PENDING', reasonCode: 'SOURCE_MISSING' }
         ]
       }
     })
@@ -112,9 +187,60 @@ describe('useProjectPipelineData', () => {
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       )
     })
-
-    await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('x86-build'))
-    expect(result.current.currentStageTitle).toBe('x86 构建')
+    await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('assets'))
+    expect(result.current.currentStageTitle).toBe('源码管理')
+  })
+  it('recommends knowledge-base scanning when an older overview points to an unconfigured environment', async () => {
+    getProjectOverview.mockResolvedValue({
+      ...overview,
+      workflow: {
+        recommendedStageId: 'env',
+        stages: [
+          { id: 'env', status: 'PENDING', reasonCode: 'ENV_MISSING' },
+          { id: 'kb', status: 'PENDING', canStart: true, reasonCode: 'KB_SCAN_MISSING' }
+        ]
+      }
+    })
+    const { result } = renderHook(() => useProjectPipelineData('project-1'), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      )
+    })
+    await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('kb'))
+    expect(result.current.currentStageTitle).toBe('知识库扫描')
+  })
+  it('keeps environment focused while its configuration is running', async () => {
+    getProjectOverview.mockResolvedValue({
+      ...overview,
+      workflow: {
+        recommendedStageId: 'env',
+        stages: [{ id: 'env', status: 'RUNNING', reasonCode: 'ENV_RUNNING' }]
+      }
+    })
+    const { result } = renderHook(() => useProjectPipelineData('project-1'), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      )
+    })
+    await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('env'))
+  })
+  it('returns to environment after the independent scan is complete', async () => {
+    getProjectOverview.mockResolvedValue({
+      ...overview,
+      workflow: {
+        recommendedStageId: 'env',
+        stages: [
+          { id: 'env', status: 'PENDING', reasonCode: 'ENV_MISSING' },
+          { id: 'kb', status: 'DONE', reasonCode: 'KB_COMPLETE' }
+        ]
+      }
+    })
+    const { result } = renderHook(() => useProjectPipelineData('project-1'), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      )
+    })
+    await waitFor(() => expect(result.current.workflowStatus?.currentStageId).toBe('env'))
   })
   it('falls back to the project stage when no workflow recommendation exists and uses refreshed timestamps', async () => {
     const current = {
@@ -144,7 +270,7 @@ describe('useProjectPipelineData', () => {
     await waitFor(() => expect(result.current.overview).toEqual(overview))
     getProjectOverview.mockRejectedValueOnce(new Error('offline'))
     await act(async () => {
-      await result.current.refetch()
+      expect(await result.current.refetch()).toBeUndefined()
     })
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.overview).toEqual(overview)
@@ -152,7 +278,7 @@ describe('useProjectPipelineData', () => {
     const refreshed = { ...overview, project: { ...overview.project, name: '新名称' } }
     getProjectOverview.mockResolvedValue(refreshed)
     await act(async () => {
-      await result.current.refetch()
+      expect(await result.current.refetch()).toEqual(refreshed)
     })
     await waitFor(() => expect(result.current.isError).toBe(false))
     await waitFor(() => expect(result.current.overview).toEqual(refreshed))

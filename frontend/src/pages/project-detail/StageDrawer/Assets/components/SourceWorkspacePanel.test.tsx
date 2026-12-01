@@ -1,0 +1,227 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { renderWithStrictQueryClient as renderWithQueryClient } from '@/test/strict-mode-utils'
+import type { SourceCommit, SourceWorkspace } from '@/types/project/source-workspace'
+
+import { uninitializedWorkspace } from '../workspace.fixtures'
+import { SourceWorkspacePanel } from './SourceWorkspacePanel'
+
+const api = vi.hoisted(() => ({
+  listSourceCommits: vi.fn(),
+  listSourceDiffFiles: vi.fn(),
+  getSourceDiffContent: vi.fn(),
+  confirmSourceBaseline: vi.fn(),
+  initializeSourceWorkspace: vi.fn(),
+  getSourceAnalysisChain: vi.fn()
+}))
+vi.mock('@/api/project/source-workspace', () => api)
+vi.mock('@/utils/feedback', () => ({ feedback: { success: vi.fn(), error: vi.fn() } }))
+
+const base = 'a'.repeat(40)
+const head = 'b'.repeat(40)
+const pending: SourceWorkspace = {
+  ...uninitializedWorkspace,
+  state: 'BASELINE_PENDING',
+  workspaceVersion: 4,
+  initialCommit: base,
+  baselineCommit: base,
+  headCommit: head,
+  pendingCommitCount: 1,
+  canConfirmBaseline: true,
+  reason: '确认最新提交后可启动分析'
+}
+const initialCommit: SourceCommit = {
+  commit: base,
+  parentCommit: null,
+  revisionId: 'revision-1',
+  sequence: 1,
+  origin: 'IMPORT',
+  summary: '导入原始源码',
+  createdAt: '2026-11-30T11:00:00Z',
+  isInitial: true,
+  isBaseline: true,
+  isHead: false
+}
+const latestCommit: SourceCommit = {
+  ...initialCommit,
+  commit: head,
+  parentCommit: base,
+  revisionId: 'revision-2',
+  sequence: 2,
+  origin: 'AI_REPAIR',
+  summary: '修复编译问题',
+  isInitial: false,
+  isBaseline: false,
+  isHead: true
+}
+const modified = {
+  diffFileKey: 'file-1',
+  oldPath: 'CMakeLists.txt',
+  newPath: 'CMakeLists.txt',
+  changeType: 'MODIFIED',
+  contentAvailable: true,
+  binary: false
+}
+const binary = {
+  ...modified,
+  diffFileKey: 'file-2',
+  oldPath: null,
+  newPath: 'logo.bin',
+  changeType: 'ADDED',
+  contentAvailable: false,
+  binary: true
+}
+
+function Panel({
+  workspace = pending,
+  revisionId
+}: {
+  workspace?: SourceWorkspace
+  revisionId?: string
+}) {
+  return (
+    <SourceWorkspacePanel
+      projectId="project-1"
+      workspace={workspace}
+      revisionId={revisionId}
+      visible
+    >
+      <div />
+    </SourceWorkspacePanel>
+  )
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.listSourceCommits.mockImplementation(async (_: string, cursor: string | null) => ({
+    items: cursor ? [initialCommit] : [latestCommit],
+    nextCursor: cursor ? null : 'older',
+    snapshotSequence: 2,
+    workspaceVersion: 4,
+    headCommit: head,
+    baselineCommit: base
+  }))
+  api.listSourceDiffFiles.mockResolvedValue({
+    items: [modified, binary],
+    total: 2,
+    nextCursor: null
+  })
+  api.getSourceDiffContent.mockResolvedValue({
+    ...modified,
+    lines: [
+      { hunk: 1, kind: 'DELETED', oldLine: 11, newLine: null, text: 'set(ARCH x86)' },
+      { hunk: 1, kind: 'ADDED', oldLine: null, newLine: 11, text: 'set(ARCH riscv64)' }
+    ],
+    nextCursor: null
+  })
+  api.confirmSourceBaseline.mockResolvedValue({ confirmationId: 'confirmation-1', chainId: null })
+})
+
+describe('source workspace drawer', () => {
+  it('loads a fixed parent pair before its row is paged in and preserves the baseline while browsing', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<Panel />)
+    expect(await screen.findByText('set(ARCH riscv64)')).toBeVisible()
+    expect(api.listSourceDiffFiles).toHaveBeenCalledWith(
+      'project-1',
+      { baseCommit: base, targetCommit: head },
+      null,
+      expect.any(AbortSignal)
+    )
+    expect(screen.getByText('1 个提交待确认')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /logo\.bin/ }))
+    expect(await screen.findByText('二进制文件，无法显示文本差异')).toBeVisible()
+    expect(api.getSourceDiffContent.mock.calls.map(([, , file]) => file)).not.toContain('file-2')
+
+    await user.click(screen.getByRole('button', { name: '加载更早提交' }))
+    await user.click(await screen.findByRole('button', { name: /导入原始源码/ }))
+    expect(screen.getByText('首次导入，无上一版可对比。')).toBeVisible()
+    expect(screen.getByText('当前基线')).toBeVisible()
+    expect(api.listSourceDiffFiles.mock.calls.every(([, pair]) => pair.targetCommit === head)).toBe(
+      true
+    )
+    expect(api.confirmSourceBaseline).not.toHaveBeenCalled()
+  })
+
+  it('confirms the latest commit rather than the selected history row and transmits the chosen mode', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<Panel />)
+    await user.click(await screen.findByRole('button', { name: '加载更早提交' }))
+    await user.click(await screen.findByRole('button', { name: /导入原始源码/ }))
+    await user.click(screen.getByRole('button', { name: '确认最新提交为基线' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('radio', { name: '仅确认基线' })).toBeChecked()
+    await user.click(
+      within(dialog).getByRole('radio', { name: '执行知识库扫描并生成 AI 增强报告' })
+    )
+    await user.click(within(dialog).getByRole('button', { name: '确认基线' }))
+    await waitFor(() =>
+      expect(api.confirmSourceBaseline).toHaveBeenCalledWith(
+        'project-1',
+        {
+          expectedHeadCommit: head,
+          expectedBaselineCommit: base,
+          expectedWorkspaceVersion: 4,
+          afterConfirm: 'KB_AI_ENHANCED'
+        },
+        expect.any(String)
+      )
+    )
+  })
+
+  it('reuses the operation key after an unknown result and reloads after a workspace conflict', async () => {
+    api.confirmSourceBaseline.mockRejectedValueOnce(new Error('network disconnected'))
+    api.confirmSourceBaseline.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { data: { error: { code: 'SOURCE_WORKSPACE_CHANGED' } } }
+    })
+    const user = userEvent.setup()
+    renderWithQueryClient(<Panel />)
+    await user.click(screen.getByRole('button', { name: '确认最新提交为基线' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '确认基线' }))
+    expect(await within(dialog).findByText('操作未完成，请重试。')).toBeInTheDocument()
+    const retry = within(dialog).getByRole('button', { name: '确认基线' })
+    await waitFor(() => expect(retry).toBeEnabled())
+    await user.click(retry)
+    expect(await screen.findByText('源码状态已变化，请核对最新版本后再操作。')).toBeVisible()
+    const keys = api.confirmSourceBaseline.mock.calls.map(([, , key]) => key)
+    expect(keys).toEqual([keys[0], keys[0]])
+  })
+
+  it('requires an explicit initialization for an existing fixed revision', async () => {
+    const user = userEvent.setup()
+    api.initializeSourceWorkspace.mockResolvedValue({})
+    renderWithQueryClient(<Panel workspace={uninitializedWorkspace} revisionId="revision-old" />)
+    expect(api.listSourceCommits).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '初始化源码基线' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: /初\s*始\s*化/ })
+    )
+    await waitFor(() =>
+      expect(api.initializeSourceWorkspace).toHaveBeenCalledWith(
+        'project-1',
+        'revision-old',
+        expect.any(String)
+      )
+    )
+  })
+
+  it('keeps browsing available when recovery blocks confirmation', async () => {
+    renderWithQueryClient(
+      <Panel
+        workspace={{
+          ...pending,
+          state: 'RECOVERY_REQUIRED',
+          canConfirmBaseline: false,
+          reason: '源码发布尚需恢复'
+        }}
+      />
+    )
+    expect(screen.getByText('源码发布尚需恢复')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '确认最新提交为基线' })).not.toBeInTheDocument()
+    expect(await screen.findByText('set(ARCH riscv64)')).toBeVisible()
+  })
+})

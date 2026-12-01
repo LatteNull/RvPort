@@ -1,4 +1,6 @@
 .root {
+  --layout-gutter: clamp(16px, 2vw, 32px);
+
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -11,7 +13,7 @@
   display: flex;
   flex: 0 0 60px;
   align-items: center;
-  padding: 0 clamp(16px, 3vw, 40px);
+  padding: 0 var(--layout-gutter);
   height: 60px;
   background: var(--ant-color-bg-container);
   border-bottom: 1px solid rgba(224, 224, 224, 0.9333);
@@ -37,12 +39,8 @@
 .headerInner,
 .contentInner {
   width: 100%;
-  max-width: 1600px;
-  margin: 0 auto;
-}
-
-.workspaceInner {
   max-width: 1920px;
+  margin: 0 auto;
 }
 
 .headerInner {
@@ -71,12 +69,20 @@
   display: inline-flex;
   align-items: center;
   height: 36px;
-  padding: 0 8px;
-  gap: 6px;
+  padding: 0 10px 0 5px;
+  gap: 8px;
+  border-radius: 999px;
 
   &:hover {
     background: var(--ant-color-fill-tertiary);
   }
+}
+
+.userAvatar {
+  flex: none;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border: 1px solid var(--ant-color-primary-border);
 }
 
 .userName {
@@ -94,7 +100,7 @@
 .content {
   flex: 1;
   min-height: 0;
-  padding: 16px clamp(16px, 2vw, 32px);
+  padding: 16px var(--layout-gutter);
   width: 100%;
   overflow-y: auto;
   scroll-margin-top: 72px;

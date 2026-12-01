@@ -4,14 +4,9 @@ import type { ProjectWorkflowStatus } from '@/types/project'
 
 import { getStageStatusStyleVars, getStageStatusText } from '../stageStatus'
 import { getWorkflowStageData } from './stageData'
-import { workflowGroups } from './topology'
+import { navigationGroups } from './topology'
 
 import styles from './StepNavigation.module.scss'
-
-const navigationGroups = [
-  { id: 'project', title: '项目', stageIds: ['project'] },
-  ...workflowGroups
-]
 
 interface StepNavigationProps {
   viewSwitcher?: ReactNode
@@ -53,6 +48,7 @@ export default function StepNavigation({
                       <span aria-hidden="true" className={styles.node} />
                       <span className={styles.copy}>
                         <strong>{stage.title}</strong>
+                        {stage.optionalLabel ? <small>{stage.optionalLabel}</small> : null}
                         {stage.analysisWarning ? (
                           <small role="status">{stage.analysisWarning}</small>
                         ) : null}

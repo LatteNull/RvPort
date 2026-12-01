@@ -50,8 +50,14 @@ export function getAgentRuntimes() {
   return request.get<AgentRuntime[]>('/me/agent-runtimes')
 }
 
-export function getModelStageAssignments() {
-  return request.get<ModelStageAssignment[]>('/me/model-stage-assignments')
+export function getModelStageAssignments(options?: {
+  signal?: AbortSignal
+  suppressErrorToast?: boolean
+}) {
+  return request.get<ModelStageAssignment[]>('/me/model-stage-assignments', {
+    signal: options?.signal,
+    suppressErrorToast: options?.suppressErrorToast
+  })
 }
 
 export function updateModelStageAssignments(

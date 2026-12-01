@@ -1,0 +1,57 @@
+@use '../../../../styles/mixins' as type;
+.snapshot {
+  @include type.body-text;
+  min-width: 0;
+  p {
+    margin: 8px 0;
+  }
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 560px;
+    overflow: auto;
+    button {
+      height: auto;
+      white-space: normal;
+      text-align: left;
+    }
+  }
+  article {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    h3 {
+      @include type.section-title;
+      margin: 0 0 8px;
+    }
+    h4 {
+      margin: 12px 0 4px;
+    }
+    dl {
+      margin: 0;
+    }
+    dt {
+      @include type.helper-text;
+      color: var(--ant-color-text-secondary);
+    }
+    dd {
+      margin: 0 0 8px;
+      white-space: pre-wrap;
+    }
+    pre {
+      max-height: 240px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+  }
+}
+
+.heading {
+  @include type.section-title;
+  margin: 16px 0 8px;
+}

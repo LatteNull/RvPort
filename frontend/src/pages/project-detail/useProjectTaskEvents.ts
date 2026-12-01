@@ -7,10 +7,13 @@ import {
   isAuthGenerationCurrent,
   subscribeAuthSession
 } from '@/store/authSession'
-import type { ProjectTaskStatus } from '@/types/project/task'
+import type { ProjectTask, ProjectTaskStatus } from '@/types/project/task'
 import { appNotification } from '@/utils/appNotification'
 
+import { assessmentReviewQueryKeys } from './assessmentReviewQueryKeys'
+import { setProjectTaskEventsConnected } from './projectTaskEventConnection'
 import { projectCurrentContextDependentQueryKeys, projectQueryKeys } from './queryKeys'
+import { sourceWorkspaceQueryKeys } from './sourceWorkspaceQueryKeys'
 
 const TERMINAL_TASK_EVENTS = [
   'task.succeeded',
@@ -28,7 +31,10 @@ const OVERVIEW_TASK_EVENTS = [
 const SUBSCRIBED_PROJECT_EVENTS = [
   ...OVERVIEW_TASK_EVENTS,
   'task.log',
-  'project.context.changed'
+  'project.context.changed',
+  'source.commit.updated',
+  'source.baseline.updated',
+  'source.workspace.updated'
 ] as const
 const SSE_RECONNECT_INITIAL_DELAY_MS = 1_000
 const SSE_RECONNECT_MAX_DELAY_MS = 30_000
@@ -116,6 +122,17 @@ function stageQueryKeys(
   const succeeded = eventType === 'task.succeeded'
   const archiveReadinessKeys = succeeded ? [projectQueryKeys.readiness(projectId, 'archive')] : []
 
+  // 后端暂将 AI 迁移分发在 kb-scan 阶段，用任务类型区分两种结果。
+  if (taskEvent.taskType === 'AI_MIGRATION' || taskEvent.resource?.type === 'ai_migration_run') {
+    return [
+      projectQueryKeys.aiMigrations(projectId),
+      ...(terminal
+        ? [assessmentReviewQueryKeys.project(projectId), assessmentReviewQueryKeys.reports()]
+        : []),
+      ...archiveReadinessKeys
+    ]
+  }
+
   switch (taskEvent.stageId) {
     case 'source':
       return taskEvent.resource?.type === 'source_deploy_run'
@@ -131,12 +148,14 @@ function stageQueryKeys(
     case 'memory-order-analysis':
     case 'floating-point-analysis':
       return [
+        assessmentReviewQueryKeys.project(projectId),
         projectQueryKeys.specializedAnalyses(projectId, taskEvent.stageId),
         projectQueryKeys.readiness(projectId, taskEvent.stageId),
         ...archiveReadinessKeys
       ]
     case 'x86-build':
       return [
+        assessmentReviewQueryKeys.project(projectId),
         ['project-build-validations', projectId, 'SOURCE_ONLY'],
         projectQueryKeys.automatedTestBuildInputs(projectId),
         projectQueryKeys.readiness(projectId, 'kb'),
@@ -148,19 +167,8 @@ function stageQueryKeys(
         ...archiveReadinessKeys
       ]
     case 'kb-scan':
-      if (taskEvent.resource?.type === 'kb_ai_extension_run') {
-        return [
-          projectQueryKeys.knowledgeBaseAiExtensions(projectId),
-          ...(terminal
-            ? ([
-                ['project-knowledge-base-findings'],
-                ['project-knowledge-base-finding']
-              ] as QueryKey[])
-            : []),
-          ...archiveReadinessKeys
-        ]
-      }
       return [
+        assessmentReviewQueryKeys.project(projectId),
         projectQueryKeys.knowledgeBaseScans(projectId),
         projectQueryKeys.readiness(projectId, 'report'),
         ...archiveReadinessKeys
@@ -170,13 +178,17 @@ function stageQueryKeys(
         ? []
         : [
             projectQueryKeys.dependencyAnalyses(projectId),
+            assessmentReviewQueryKeys.project(projectId),
             projectQueryKeys.readiness(projectId, 'report'),
             ...archiveReadinessKeys
           ]
     case 'evaluation-report':
       return [
         ...(taskEvent.resource?.type === 'report'
-          ? [projectQueryKeys.evaluationReports(projectId)]
+          ? [
+              projectQueryKeys.evaluationReports(projectId),
+              assessmentReviewQueryKeys.project(projectId)
+            ]
           : []),
         ...(['report', 'recheck_run'].includes(taskEvent.resource?.type ?? '')
           ? [projectQueryKeys.optimizationCycles(projectId)]
@@ -219,6 +231,7 @@ function contextQueryKeys(projectId: string, taskEvent: ProjectTaskEvent): Query
   const changedFields = new Set(taskEvent.changedFields ?? [])
   const sourceChanged =
     taskEvent.resource?.type === 'source_revision' || changedFields.has('activeSourceRevision')
+  const sourceWorkspaceChanged = changedFields.has('sourceWorkspace')
   const environmentChanged =
     taskEvent.resource?.type === 'environment' ||
     taskEvent.resource?.type === 'project_runtime_environment' ||
@@ -230,6 +243,12 @@ function contextQueryKeys(projectId: string, taskEvent: ProjectTaskEvent): Query
   if (sourceChanged) {
     queryKeys.push(...projectCurrentContextDependentQueryKeys(projectId, 'source'))
   }
+  if (sourceWorkspaceChanged) {
+    queryKeys.push(
+      sourceWorkspaceQueryKeys.history(projectId),
+      projectQueryKeys.readinessPrefix(projectId)
+    )
+  }
   if (environmentChanged) {
     queryKeys.push(
       projectQueryKeys.environments(projectId),
@@ -237,7 +256,7 @@ function contextQueryKeys(projectId: string, taskEvent: ProjectTaskEvent): Query
       ...projectCurrentContextDependentQueryKeys(projectId, 'runtime-environments')
     )
   }
-  if (!sourceChanged && !environmentChanged) {
+  if (!sourceChanged && !environmentChanged && !sourceWorkspaceChanged) {
     queryKeys.push(
       projectQueryKeys.environments(projectId),
       projectQueryKeys.environmentOptions(projectId),
@@ -264,6 +283,7 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
     let eventSource: EventSource | undefined
     let reconnectTimer: number | undefined
     let overviewContextRefreshTimer: number | undefined
+    let hasConnected = false
     let overviewTaskLifecycleRefreshTimer: number | undefined
     const domainRefreshTimers = new Map<string, number>()
     let overviewProgressRefreshTimer: number | undefined
@@ -369,7 +389,29 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
           lastAppliedEventId = eventId
         }
 
+        if (
+          taskEvent.taskType === 'KB_AI_EXTENSION' ||
+          taskEvent.resource?.type === 'kb_ai_extension_run'
+        )
+          return
+
         if (eventType === 'task.log') return
+
+        if (
+          eventType === 'source.commit.updated' ||
+          eventType === 'source.baseline.updated' ||
+          eventType === 'source.workspace.updated'
+        ) {
+          scheduleOverviewContextRefresh()
+          refreshDomainQueries(
+            [
+              sourceWorkspaceQueryKeys.history(projectId),
+              projectQueryKeys.readinessPrefix(projectId)
+            ],
+            false
+          )
+          return
+        }
 
         if (eventType === 'project.context.changed') {
           scheduleOverviewContextRefresh()
@@ -393,7 +435,50 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
         } else {
           scheduleOverviewTaskLifecycleRefresh()
         }
-        const queryKeys: QueryKey[] = []
+        if (
+          taskEvent.taskId &&
+          taskEvent.taskType === 'REPORT_GENERATE' &&
+          eventType === 'task.progress'
+        ) {
+          queryClient.setQueryData<ProjectTask>(
+            assessmentReviewQueryKeys.task(taskEvent.taskId),
+            (current) =>
+              current?.projectId === projectId &&
+              !['SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMEOUT'].includes(current.status)
+                ? {
+                    ...current,
+                    status: taskEvent.status ?? current.status,
+                    progress: taskEvent.progress ?? current.progress,
+                    message: taskEvent.message ?? current.message
+                  }
+                : current
+          )
+        }
+        if (
+          taskEvent.taskId &&
+          (taskEvent.taskType === 'AI_MIGRATION' ||
+            taskEvent.resource?.type === 'ai_migration_run') &&
+          eventType === 'task.progress'
+        ) {
+          queryClient.setQueryData<ProjectTask>(
+            projectQueryKeys.aiMigrationTask(projectId, taskEvent.taskId),
+            (current) =>
+              current?.projectId === projectId &&
+              !['SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMEOUT'].includes(current.status)
+                ? {
+                    ...current,
+                    progress: taskEvent.progress ?? current.progress,
+                    message: taskEvent.message ?? current.message
+                  }
+                : current
+          )
+        }
+        const queryKeys: QueryKey[] =
+          taskEvent.taskId &&
+          taskEvent.taskType === 'REPORT_GENERATE' &&
+          eventType !== 'task.progress'
+            ? [assessmentReviewQueryKeys.task(taskEvent.taskId)]
+            : []
         if (eventType !== 'task.progress') {
           queryKeys.push(...stageQueryKeys(projectId, taskEvent, eventType))
         }
@@ -415,8 +500,24 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
       clearOverviewProgressRefresh()
       return queryClient.invalidateQueries({ queryKey: projectQueryKeys.overview(projectId) })
     }
+    const refreshAssessment = () => {
+      if (!isCurrent()) return
+      void queryClient.invalidateQueries({ queryKey: assessmentReviewQueryKeys.project(projectId) })
+      void queryClient.invalidateQueries({
+        queryKey: assessmentReviewQueryKeys.tasks(),
+        predicate: (query) => query.meta?.projectId === projectId
+      })
+    }
+    const refreshMigration = () => {
+      if (isCurrent())
+        void queryClient.invalidateQueries({ queryKey: projectQueryKeys.aiMigrations(projectId) })
+    }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void refreshOverview()
+      if (document.visibilityState === 'visible') {
+        void refreshOverview()
+        refreshAssessment()
+        refreshMigration()
+      }
     }
 
     const detachEventSource = (source: EventSource) => {
@@ -438,9 +539,24 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
       source.onopen = () => {
         if (!isCurrent() || eventSource !== source) return
         reconnectDelay = SSE_RECONNECT_INITIAL_DELAY_MS
+        setProjectTaskEventsConnected(projectId, generation, true)
+        refreshAssessment()
+        refreshMigration()
+        if (hasConnected) {
+          void refreshOverview()
+          refreshDomainQueries(
+            [
+              sourceWorkspaceQueryKeys.history(projectId),
+              projectQueryKeys.readinessPrefix(projectId)
+            ],
+            true
+          )
+        }
+        hasConnected = true
       }
       source.onerror = () => {
         if (!isCurrent() || eventSource !== source) return
+        setProjectTaskEventsConnected(projectId, generation, false)
         detachEventSource(source)
         source.close()
         eventSource = undefined
@@ -464,6 +580,7 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
 
     const dispose = () => {
       disposed = true
+      setProjectTaskEventsConnected(projectId, generation, false)
       if (reconnectTimer !== undefined) {
         window.clearTimeout(reconnectTimer)
         reconnectTimer = undefined

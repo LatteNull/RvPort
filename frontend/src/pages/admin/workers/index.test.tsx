@@ -135,6 +135,20 @@ describe('AdminWorkersPage', () => {
     await actor.click(screen.getByRole('button', { name: /刷\s*新/ }))
     expect(table.reload).toHaveBeenCalledTimes(2)
   })
+  it('lets the table grow with its rows and keeps the full instance ID available', async () => {
+    const instanceId = '4eeb86634251-1-4eeb86634251-4ac30d24-9b68-4396-b99d-dd59cd017d38'
+    displayedWorkers = [{ ...worker, instanceId }]
+    const user = userEvent.setup()
+    renderWithQueryClient(<AdminWorkersPage />)
+
+    expect(table.props?.autoHeight).toBe(true)
+    const instance = screen.getByRole('button', { name: instanceId })
+    await user.hover(instance)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(instanceId)
+    await user.click(instance)
+    expect(screen.getByLabelText('Worker详情')).toHaveTextContent(instanceId)
+  })
+
   it('maps list filters to the backend contract and updates Worker concurrency', async () => {
     api.getAdminWorkers.mockResolvedValue({ items: [], page: 2, pageSize: 20, total: 0 })
     api.updateAdminWorkerConcurrency.mockResolvedValue({ ...worker, concurrencyLimit: 0 })
@@ -143,7 +157,6 @@ describe('AdminWorkersPage', () => {
 
     renderWithQueryClient(<AdminWorkersPage />)
 
-    expect(table.props?.autoHeight).toBeUndefined()
     const request = table.props?.request as (query: Record<string, unknown>) => Promise<unknown>
     await request({
       hasRunningTasks: 'true',

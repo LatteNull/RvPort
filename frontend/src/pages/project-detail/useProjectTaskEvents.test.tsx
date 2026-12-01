@@ -4,9 +4,14 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { advanceAuthSession } from '@/store/authSession'
+import { createReportTask } from '@/test/evaluation-report-fixtures'
 import { createTestQueryClient } from '@/test/test-utils'
 import { appNotification } from '@/utils/appNotification'
 
+import { makeMigrationTask } from './MigrationRun/testFixtures'
+import { useProjectTaskEventsConnected } from './projectTaskEventConnection'
+import { projectQueryKeys } from './queryKeys'
+import { sourceWorkspaceQueryKeys } from './sourceWorkspaceQueryKeys'
 import { useProjectTaskEvents } from './useProjectTaskEvents'
 
 class MockEventSource {
@@ -28,6 +33,131 @@ class MockEventSource {
 }
 
 describe('useProjectTaskEvents', () => {
+  it('refreshes authoritative source state on new events and after reconnect without invalidating fixed diffs', async () => {
+    vi.useFakeTimers()
+    const client = createTestQueryClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useProjectTaskEvents('project-1', 2), { wrapper })
+    const source = MockEventSource.instances[0]
+    const handler = source.addEventListener.mock.calls.find(
+      ([event]) => event === 'source.commit.updated'
+    )?.[1] as EventListener
+    const emit = (lastEventId: string) =>
+      handler(
+        new MessageEvent('source.commit.updated', {
+          lastEventId,
+          data: JSON.stringify({ projectId: 'project-1' })
+        })
+      )
+    act(() => {
+      source.onopen?.(new Event('open'))
+      emit('2')
+    })
+    await act(async () => vi.advanceTimersByTime(250))
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).not.toContainEqual(
+      sourceWorkspaceQueryKeys.history('project-1')
+    )
+    act(() => emit('3'))
+    await act(async () => vi.advanceTimersByTime(250))
+    const refreshed = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    expect(refreshed).toContainEqual(sourceWorkspaceQueryKeys.history('project-1'))
+    expect(refreshed).toContainEqual(projectQueryKeys.overview('project-1'))
+    expect(refreshed).toContainEqual(projectQueryKeys.readinessPrefix('project-1'))
+    expect(refreshed.some((key) => key?.[0] === 'project-source-diff')).toBe(false)
+
+    invalidate.mockClear()
+    act(() => source.onerror?.(new Event('error')))
+    await act(async () => vi.advanceTimersByTime(1_000))
+    const reconnected = MockEventSource.instances[1]
+    expect(reconnected.url).toContain('afterEventId=3')
+    act(() => reconnected.onopen?.(new Event('open')))
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: sourceWorkspaceQueryKeys.history('project-1')
+    })
+  })
+
+  it('refreshes migration results when a migration task finishes under the shared scan stage', () => {
+    const client = createTestQueryClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useProjectTaskEvents('project-1', 0), { wrapper })
+    const handler = MockEventSource.instances[0].addEventListener.mock.calls.find(
+      ([event]) => event === 'task.succeeded'
+    )?.[1] as EventListener
+    act(() =>
+      handler(
+        new MessageEvent('task.succeeded', {
+          data: JSON.stringify({
+            stageId: 'kb-scan',
+            taskType: 'AI_MIGRATION',
+            status: 'SUCCEEDED'
+          })
+        })
+      )
+    )
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-ai-migrations', 'project-1'] })
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assessment-review', 'report'] })
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: ['project-knowledge-base-scans', 'project-1']
+    })
+  })
+
+  it('updates only the matching active migration and retains terminal state on late progress', () => {
+    const client = createTestQueryClient()
+    const key = projectQueryKeys.aiMigrationTask('project-1', 'task-1')
+    client.setQueryData(key, makeMigrationTask())
+    renderHook(() => useProjectTaskEvents('project-1', 0), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      )
+    })
+    const source = MockEventSource.instances[0]
+    const handler = source.addEventListener.mock.calls.find(
+      ([event]) => event === 'task.progress'
+    )?.[1] as EventListener
+    const emit = (id: number, projectId: string, message: string) => {
+      act(() =>
+        handler(
+          new MessageEvent('task.progress', {
+            lastEventId: String(id),
+            data: JSON.stringify({
+              projectId,
+              taskId: 'task-1',
+              stageId: 'kb-scan',
+              taskType: 'AI_MIGRATION',
+              progress: 20,
+              message
+            })
+          })
+        )
+      )
+    }
+    emit(1, 'other', '其他项目')
+    expect(client.getQueryData(key)).toMatchObject({ progress: 0 })
+    emit(1, 'project-1', '已启动执行器')
+    expect(client.getQueryData(key)).toMatchObject({ progress: 20, message: '已启动执行器' })
+    client.setQueryData(key, makeMigrationTask({ status: 'SUCCEEDED', progress: 100 }))
+    emit(2, 'project-1', '迟到的进度')
+    expect(client.getQueryData(key)).toMatchObject({
+      status: 'SUCCEEDED',
+      progress: 100,
+      message: null
+    })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    act(() => source.onopen?.(new Event('open')))
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: projectQueryKeys.aiMigrations('project-1')
+    })
+  })
+
   it.each([
     ['task.failed', 'error', '任务执行失败', '请查看任务详情和执行日志'],
     ['task.timeout', 'error', '任务执行超时', '任务执行超时，请检查环境或重新执行'],
@@ -333,9 +463,10 @@ describe('useProjectTaskEvents', () => {
     })
   })
 
-  it('refreshes AI runs and finding data when a knowledge base AI task finishes', async () => {
+  it('忽略后端遗留的知识库 AI 任务事件', async () => {
     const queryClient = createTestQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+    const notify = vi.spyOn(appNotification, 'success').mockImplementation(() => undefined)
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
@@ -356,20 +487,8 @@ describe('useProjectTaskEvents', () => {
       })
     )
 
-    await waitFor(() =>
-      expect(invalidateQueries).toHaveBeenCalledWith({
-        queryKey: ['project-knowledge-base-ai-extensions', 'project-1']
-      })
-    )
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['project-knowledge-base-findings']
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['project-knowledge-base-finding']
-    })
-    expect(invalidateQueries).not.toHaveBeenCalledWith({
-      queryKey: ['project-knowledge-base-scans', 'project-1']
-    })
+    expect(invalidateQueries).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
   })
 
   it('batches consecutive non-terminal events into one domain refresh', async () => {
@@ -552,7 +671,10 @@ describe('useProjectTaskEvents', () => {
       })
     )
 
-    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledTimes(4))
+    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledTimes(5))
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['project-overview', 'project-1'] })
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['project-knowledge-base-scans', 'project-1']
@@ -562,6 +684,159 @@ describe('useProjectTaskEvents', () => {
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['project-stage-readiness', 'project-1', 'archive']
+    })
+  })
+
+  it('publishes connection health and reconciles report state on open and reconnection', () => {
+    vi.useFakeTimers()
+    const client = createTestQueryClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const view = renderHook(
+      () => {
+        useProjectTaskEvents('project-1', 0)
+        return useProjectTaskEventsConnected('project-1')
+      },
+      { wrapper }
+    )
+    expect(view.result.current).toBe(false)
+    const first = MockEventSource.instances[0]
+    act(() => first.onopen?.(new Event('open')))
+    expect(view.result.current).toBe(true)
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
+    invalidate.mockClear()
+    act(() => first.onerror?.(new Event('error')))
+    expect(view.result.current).toBe(false)
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => MockEventSource.instances[1].onopen?.(new Event('open')))
+    expect(view.result.current).toBe(true)
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-ai-migrations', 'project-1'] })
+    view.unmount()
+    client.clear()
+    vi.useRealTimers()
+  })
+
+  it('applies report progress directly without fetching task or report snapshots', () => {
+    const client = createTestQueryClient()
+    client.setQueryData(['assessment-review-task', 'report-task'], {
+      ...createReportTask(),
+      id: 'report-task',
+      projectId: 'project-1',
+      status: 'RUNNING'
+    })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useProjectTaskEvents('project-1', 0), { wrapper })
+    const handler = MockEventSource.instances[0].addEventListener.mock.calls.find(
+      ([name]) => name === 'task.progress'
+    )?.[1] as EventListener
+    act(() =>
+      handler(
+        new MessageEvent('task.progress', {
+          data: JSON.stringify({
+            id: 1,
+            projectId: 'project-1',
+            taskId: 'report-task',
+            taskType: 'REPORT_GENERATE',
+            stageId: 'evaluation-report',
+            status: 'RUNNING',
+            progress: 50,
+            message: '正在复核源码'
+          })
+        })
+      )
+    )
+    expect(client.getQueryData(['assessment-review-task', 'report-task'])).toMatchObject({
+      progress: 50,
+      message: '正在复核源码',
+      status: 'RUNNING'
+    })
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it.each(['SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMEOUT'] as const)(
+    'does not regress a %s report task when older progress is replayed',
+    (status) => {
+      const client = createTestQueryClient()
+      client.setQueryData(['assessment-review-task', 'report-task'], {
+        ...createReportTask(),
+        id: 'report-task',
+        projectId: 'project-1',
+        status,
+        progress: 100
+      })
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      )
+      renderHook(() => useProjectTaskEvents('project-1', 0), { wrapper })
+      const handler = MockEventSource.instances[0].addEventListener.mock.calls.find(
+        ([name]) => name === 'task.progress'
+      )?.[1] as EventListener
+      act(() =>
+        handler(
+          new MessageEvent('task.progress', {
+            data: JSON.stringify({
+              id: 1,
+              projectId: 'project-1',
+              taskId: 'report-task',
+              taskType: 'REPORT_GENERATE',
+              stageId: 'evaluation-report',
+              status: 'RUNNING',
+              progress: 50
+            })
+          })
+        )
+      )
+      expect(client.getQueryData(['assessment-review-task', 'report-task'])).toMatchObject({
+        status,
+        progress: 100
+      })
+    }
+  )
+
+  it('refreshes report eligibility and the matching task after a report terminal event', async () => {
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    renderHook(() => useProjectTaskEvents('project-1', 0), { wrapper })
+    const handler = MockEventSource.instances[0].addEventListener.mock.calls.find(
+      ([name]) => name === 'task.succeeded'
+    )?.[1] as EventListener
+    act(() =>
+      handler(
+        new MessageEvent('task.succeeded', {
+          data: JSON.stringify({
+            id: 1,
+            projectId: 'project-1',
+            taskId: 'report-task',
+            taskType: 'REPORT_GENERATE',
+            stageId: 'evaluation-report',
+            resource: { type: 'report', id: 'report-1' }
+          })
+        })
+      )
+    )
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ['assessment-review-task', 'report-task']
+      })
+    )
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: ['assessment-review-task', 'other-task']
     })
   })
 
@@ -1241,35 +1516,6 @@ describe('useProjectTaskEvents', () => {
       })
     }
   )
-  it('refreshes AI run progress without refreshing finding results before completion', async () => {
-    vi.useFakeTimers()
-    const client = createTestQueryClient(),
-      invalidate = vi.spyOn(client, 'invalidateQueries')
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    )
-    renderHook(() => useProjectTaskEvents('project-1', 0), { wrapper })
-    const handler = MockEventSource.instances[0].addEventListener.mock.calls.find(
-      ([name]) => name === 'task.started'
-    )![1] as EventListener
-    act(() =>
-      handler(
-        new MessageEvent('task.started', {
-          data: JSON.stringify({
-            id: 1,
-            stageId: 'kb-scan',
-            resource: { type: 'kb_ai_extension_run' }
-          })
-        })
-      )
-    )
-    await act(async () => vi.advanceTimersByTimeAsync(250))
-    expect(invalidate).toHaveBeenCalledWith(
-      { queryKey: ['project-knowledge-base-ai-extensions', 'project-1'] },
-      { cancelRefetch: false }
-    )
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['project-knowledge-base-findings'] })
-  })
   it('refreshes once on foreground return and coalesces lifecycle events while context refresh is pending', async () => {
     vi.useFakeTimers()
     const client = createTestQueryClient(),
@@ -1292,7 +1538,12 @@ describe('useProjectTaskEvents', () => {
     })
     invalidate.mockClear()
     await act(async () => vi.advanceTimersByTimeAsync(250))
-    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(
+      invalidate.mock.calls.filter(
+        ([options]) =>
+          JSON.stringify(options?.queryKey) === JSON.stringify(['project-overview', 'project-1'])
+      )
+    ).toHaveLength(1)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-overview', 'project-1'] })
     invalidate.mockClear()
     await act(async () => vi.advanceTimersByTimeAsync(5000))
@@ -1302,6 +1553,14 @@ describe('useProjectTaskEvents', () => {
     expect(invalidate).not.toHaveBeenCalled()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     act(() => document.dispatchEvent(new Event('visibilitychange')))
-    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(
+      invalidate.mock.calls.filter(
+        ([options]) =>
+          JSON.stringify(options?.queryKey) === JSON.stringify(['project-overview', 'project-1'])
+      )
+    ).toHaveLength(1)
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['assessment-review', 'project', 'project-1']
+    })
   })
 })

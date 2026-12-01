@@ -52,7 +52,6 @@ export function uploadProjectSourceArtifact(
   const data = new FormData()
   data.append('file', file)
   if (versionNote) data.append('versionNote', versionNote)
-  data.append('activate', 'true')
   return request
     .post<BackendSourceArchiveResponse>(`/projects/${projectId}/sources/archive`, data, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -70,7 +69,6 @@ export function updateProjectSourceFromGit(
     gitBranch: data.ref,
     username: data.username,
     token: data.accessToken,
-    credentialKind: data.accessToken ? 'GIT_TOKEN' : undefined,
-    activate: true
+    credentialKind: data.accessToken ? 'GIT_TOKEN' : undefined
   })
 }

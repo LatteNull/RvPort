@@ -1,0 +1,218 @@
+import { useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { Button } from 'antd'
+
+import { getSourceDiffContent, listSourceDiffFiles } from '@/api/project/source-workspace'
+import ContentState from '@/components/ContentState'
+import type {
+  SourceCommit,
+  SourceCommitPair,
+  SourceDiffFile
+} from '@/types/project/source-workspace'
+
+import { sourceWorkspaceQueryKeys } from '../../../sourceWorkspaceQueryKeys'
+
+import styles from '../workspace.module.scss'
+
+const changeLabels = { ADDED: '新增', MODIFIED: '修改', DELETED: '删除', RENAMED: '重命名' }
+const lineMarkers = { ADDED: '+', DELETED: '−', CONTEXT: ' ' }
+
+function unavailable(file: SourceDiffFile) {
+  if (file.binary || file.reasonCode === 'BINARY_FILE') return '二进制文件，无法显示文本差异'
+  if (file.reasonCode === 'INVALID_UTF8') return '文件无法按 UTF-8 读取'
+  if (file.reasonCode?.includes('TOO_LARGE')) return '差异超出可显示的大小限制'
+  if (file.reasonCode === 'SOURCE_DIFF_BUDGET_EXCEEDED') return '差异读取超出资源限制'
+  return '此文件的差异正文暂不可用'
+}
+
+function SourceFileDiff({
+  projectId,
+  pair,
+  file,
+  visible
+}: {
+  projectId: string
+  pair: SourceCommitPair
+  file: SourceDiffFile
+  visible: boolean
+}) {
+  // 列表也有整页资源上限，选中后允许对这个文件独立查询。
+  const canRead = file.contentAvailable || file.reasonCode === 'SOURCE_DIFF_BUDGET_EXCEEDED'
+  const query = useInfiniteQuery({
+    queryKey: sourceWorkspaceQueryKeys.diffContent(projectId, pair, file.diffFileKey),
+    queryFn: ({ pageParam, signal }) =>
+      getSourceDiffContent(projectId, pair, file.diffFileKey, pageParam, signal),
+    enabled: visible && canRead,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor ?? undefined
+  })
+  const pages = query.data?.pages ?? []
+  const firstUnavailable = pages.find((page) => !page.contentAvailable)
+  const lines = pages.flatMap((page) => page.lines)
+
+  if (!canRead) return <p role="status">{unavailable(file)}</p>
+  if (query.isPending) return <ContentState compact kind="loading" description="正在读取代码差异" />
+
+  return (
+    <div className={styles.diff}>
+      {lines.length ? (
+        <div aria-label="代码差异" className={styles.diffBody} role="region" tabIndex={0}>
+          {lines.map((line) => (
+            <div
+              className={styles.diffLine}
+              data-kind={line.kind}
+              key={`${line.hunk}:${line.oldLine}:${line.newLine}`}
+            >
+              <span>{line.oldLine}</span>
+              <span>{line.newLine}</span>
+              <span aria-label={line.kind === 'CONTEXT' ? '上下文' : changeLabels[line.kind]}>
+                {lineMarkers[line.kind]}
+              </span>
+              <code>{line.text}</code>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {firstUnavailable ? <p role="status">{unavailable(firstUnavailable)}</p> : null}
+      {query.isError ? (
+        <ContentState compact kind="error" description="代码差异读取失败">
+          <Button
+            size="small"
+            onClick={() =>
+              void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+            }
+          >
+            重试
+          </Button>
+        </ContentState>
+      ) : null}
+      {!lines.length && !firstUnavailable && query.isSuccess && !query.hasNextPage ? (
+        <p role="status">无文本行改动</p>
+      ) : null}
+      {query.hasNextPage && !query.isFetchNextPageError ? (
+        <Button
+          size="small"
+          loading={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          加载更多差异行
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function SourceDiffFiles({
+  projectId,
+  pair,
+  visible
+}: {
+  projectId: string
+  pair: SourceCommitPair
+  visible: boolean
+}) {
+  const [fileKey, selectFile] = useState<string>()
+  const query = useInfiniteQuery({
+    queryKey: sourceWorkspaceQueryKeys.diff(projectId, pair),
+    queryFn: ({ pageParam, signal }) => listSourceDiffFiles(projectId, pair, pageParam, signal),
+    enabled: visible,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor ?? undefined
+  })
+  const files = query.data?.pages.flatMap((page) => page.items) ?? []
+  const selected = files.find((file) => file.diffFileKey === fileKey) ?? files[0]
+  const count = query.data?.pages[0]?.total
+  return (
+    <div className={styles.changes}>
+      <div className={styles.heading}>
+        <h4>代码变更</h4>
+        <span className={styles.meta}>
+          <code title={pair.baseCommit}>{pair.baseCommit.slice(0, 7)}</code> →
+          <code title={pair.targetCommit}>{pair.targetCommit.slice(0, 7)}</code>
+          {count !== undefined ? `· ${count} 个文件` : null}
+        </span>
+      </div>
+      {query.isPending && visible ? (
+        <ContentState compact kind="loading" description="正在读取变更文件" />
+      ) : null}
+      {query.isError ? (
+        <ContentState compact kind="error" description="变更文件读取失败">
+          <Button
+            size="small"
+            onClick={() =>
+              void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+            }
+          >
+            重试
+          </Button>
+        </ContentState>
+      ) : null}
+      {query.isSuccess && files.length === 0 && !query.hasNextPage ? (
+        <p role="status">无文件变更</p>
+      ) : null}
+      <ul className={styles.files} aria-label="变更文件">
+        {files.map((file) => (
+          <li key={file.diffFileKey}>
+            <button
+              aria-pressed={selected?.diffFileKey === file.diffFileKey}
+              className={styles.fileButton}
+              type="button"
+              onClick={() => selectFile(file.diffFileKey)}
+            >
+              <span>{changeLabels[file.changeType]}</span>
+              <code>
+                {file.changeType === 'RENAMED'
+                  ? `${file.oldPath} → ${file.newPath}`
+                  : (file.newPath ?? file.oldPath)}
+              </code>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {query.hasNextPage && !query.isFetchNextPageError ? (
+        <Button
+          size="small"
+          loading={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          加载更多文件
+        </Button>
+      ) : null}
+      {selected ? (
+        <SourceFileDiff
+          key={selected.diffFileKey}
+          pair={pair}
+          file={selected}
+          projectId={projectId}
+          visible={visible}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+export function SourceCommitChanges({
+  projectId,
+  commit,
+  visible
+}: {
+  projectId: string
+  commit: SourceCommit
+  visible: boolean
+}) {
+  if (!commit.parentCommit) {
+    return (
+      <div className={styles.changes}>
+        <h4>代码变更</h4>
+        <p>首次导入，无上一版可对比。</p>
+      </div>
+    )
+  }
+  return (
+    <SourceDiffFiles
+      projectId={projectId}
+      pair={{ baseCommit: commit.parentCommit, targetCommit: commit.commit }}
+      visible={visible}
+    />
+  )
+}

@@ -220,7 +220,7 @@ describe('HomePage', () => {
   })
 
   it.each([
-    ['完成并配置环境', '/projects/project-1/steps/env'],
+    ['完成并配置环境', '/projects/project-1/workflow/env'],
     ['完成并进入工作台', '/projects/project-1/workflow']
   ])('navigates %s to its declared destination', async (buttonName, expectedLocation) => {
     const user = userEvent.setup()

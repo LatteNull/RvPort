@@ -31,21 +31,21 @@
   }
 
   .bindingSection {
-    display: grid;
-    grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
-    gap: 24px;
-    align-items: center;
-    padding: 16px 24px;
-
-    & + & {
-      border-top: 1px solid var(--ant-color-border-secondary);
-    }
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 14px 16px;
+    background: var(--ant-color-bg-container);
   }
 
   .bindingList {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
     margin-top: 24px;
     overflow: hidden;
-    background: var(--ant-color-bg-container);
+    background: var(--ant-color-border-secondary);
     border: 1px solid var(--ant-color-border-secondary);
     border-radius: calc(var(--ant-border-radius) * 2);
   }
@@ -54,9 +54,20 @@
     margin-top: 24px;
   }
 
+  .bindingHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .bindingOverview {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    flex: 1 1 auto;
     min-width: 0;
 
     .sectionTitle {
@@ -79,8 +90,8 @@
 
   .bindingControl {
     display: grid;
-    grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) 128px;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
     align-items: end;
 
     .bindingFormItem {
@@ -101,12 +112,12 @@
 
   .bindingActions {
     align-items: center;
+    flex: 0 0 auto;
     min-height: 32px;
   }
 
   .bindingPanel {
     min-width: 0;
-    min-height: 54px;
   }
 
   .bindingHint {
@@ -209,13 +220,17 @@
       align-items: flex-start;
     }
 
-    .bindingSection {
-      grid-template-columns: 1fr;
-      gap: 12px;
+    .bindingList {
+      display: block;
     }
 
-    .bindingControl {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 128px;
+    .bindingSection {
+      gap: 12px;
+      padding: 10px 16px;
+
+      & + & {
+        border-top: 1px solid var(--ant-color-border-secondary);
+      }
     }
   }
 }

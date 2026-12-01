@@ -41,6 +41,21 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 
 describe('knowledge base validation ownership', () => {
+  it('keeps default configuration clean and tracks source architecture changes', async () => {
+    const onDirtyChange = vi.fn()
+    const { result } = renderHook(() => useKnowledgeBaseDrawer('A', true, onDirtyChange), {
+      wrapper: Wrapper
+    })
+    act(() => result.current.showConfig())
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+    act(() => result.current.form.setFieldsValue(initialScanConfig))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+    act(() => result.current.form.setFieldsValue({ sourceArch: 'arm64' }))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    act(() => result.current.form.setFieldsValue({ sourceArch: 'x86' }))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
   it.each(['auth', 'project', 'close', 'view'])(
     'does not create a scan after %s changes during validation',
     async (change) => {
@@ -177,8 +192,6 @@ it('clears current and selected scan caches while preserving other projects and 
   })
   const removed = [
     [...projectQueryKeys.knowledgeBaseScans('A'), 'history'],
-    projectQueryKeys.knowledgeBaseAiExtensions('A', 'scan-1'),
-    projectQueryKeys.knowledgeBaseAiExtensionReadiness('A', 'scan-1'),
     ...['scan-1', 'history-1'].flatMap((id) => [
       projectQueryKeys.knowledgeBaseScan(id),
       projectQueryKeys.knowledgeBaseScanArtifacts(id),
@@ -187,8 +200,6 @@ it('clears current and selected scan caches while preserving other projects and 
   ]
   const retained = [
     [...projectQueryKeys.knowledgeBaseScans('B'), 'latest'],
-    projectQueryKeys.knowledgeBaseAiExtensions('B', 'scan-other'),
-    projectQueryKeys.knowledgeBaseAiExtensionReadiness('B', 'scan-other'),
     projectQueryKeys.knowledgeBaseScan('scan-other'),
     projectQueryKeys.knowledgeBaseScanArtifacts('scan-other'),
     projectQueryKeys.knowledgeBaseFindings('scan-other')

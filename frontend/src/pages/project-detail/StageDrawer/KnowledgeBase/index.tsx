@@ -3,17 +3,19 @@ import { ReloadOutlined } from '@ant-design/icons'
 import { Button, Form, Tooltip } from 'antd'
 
 import { projectQueryKeys } from '../../queryKeys'
+import AnalysisInputNotice from '../components/AnalysisInputNotice'
 import StageOverview from '../components/StageOverview'
 import StageStateNotice from '../components/StageStateNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
-import { getStageDrawerWidth } from '../drawerWidth'
 import { presentPrerequisites } from '../stagePresentation'
 import type { StageDrawerProps } from '../types'
 import { KnowledgeBaseFooter, KnowledgeBaseTitle } from './components/drawer-chrome'
 import { ScanResults } from './components/ScanResults'
 import { initialScanConfig } from './types'
 import { useKnowledgeBaseDrawer } from './useKnowledgeBaseDrawer'
+
+import styles from './index.module.scss'
 
 const FindingDetail = lazy(() =>
   import('../components/FindingDetail/index').then((module) => ({ default: module.FindingDetail }))
@@ -44,33 +46,27 @@ export default function Kb({
   const [configReady, setConfigReady] = useState(false)
   const {
     latestScan,
+    preview,
     readinessQuery,
     submitted,
     isRecordLoading,
     isRecordError,
     refetchRecord,
-    aiSuggestionReadiness,
-    aiSuggestionRun,
     clearScanCache,
     findingDetail,
     form,
     handleCreateScan,
-    handleCreateAiSuggestion,
     isCreating,
-    isCreatingAiSuggestion,
     isCodeContextError,
     isCodeContextLoading,
     isFindingError,
     isFindingLoading,
     isHistoryFetching,
-    isAiSuggestionError,
-    isAiSuggestionLoading,
     isScanArtifactsError,
     isScanArtifactsLoading,
     isStageError,
     isStageLoading,
     refetchFinding,
-    refetchAiSuggestion,
     refetchScanInfo,
     refetchStage,
     refreshHistory,
@@ -83,7 +79,7 @@ export default function Kb({
     scan,
     scanArtifacts,
     sourceReady,
-    x86BuildReady,
+    availableBuildId,
     isReadinessLoading,
     view
   } = useKnowledgeBaseDrawer(projectId, visible, onDirtyChange)
@@ -96,10 +92,12 @@ export default function Kb({
     setConfigReady(false)
     showConfig()
   }
-  const scanReady = sourceReady && x86BuildReady
+  const scanReady = sourceReady
   const scanPrerequisites = presentPrerequisites(
     readinessQuery.data?.prerequisites ?? [],
     onStageChange
+  ).map((item) =>
+    item.key === 'X86_BUILD' ? { ...item, label: 'x86 构建（可选增强）', optional: true } : item
   )
   const showParentView = () => {
     if (view.type === 'record') return showHistory()
@@ -114,6 +112,7 @@ export default function Kb({
 
   return (
     <StageSurface
+      formColumn={view.type === 'config'}
       onHistory={view.type === 'results' ? showHistory : undefined}
       afterOpenChange={(open) => {
         if (open) return
@@ -148,7 +147,7 @@ export default function Kb({
         view.type === 'config' && configReady ? (
           <KnowledgeBaseFooter
             isCreating={isCreating}
-            sourceReady={scanReady && !isReadinessLoading}
+            sourceReady={sourceReady && !isReadinessLoading}
             view={view}
             onCreateScan={() => void handleCreateScan()}
             onShowResults={showResults}
@@ -158,7 +157,6 @@ export default function Kb({
       loading={false}
       panelTitleVisible={view.type !== 'results'}
       panelScrollKey={`${view.type}:${'scanId' in view ? view.scanId : ''}:${'findingId' in view ? view.findingId : ''}`}
-      size={getStageDrawerWidth('kb')}
       title={
         <KnowledgeBaseTitle
           disabled={isCreating && view.type === 'config'}
@@ -170,6 +168,11 @@ export default function Kb({
       visible={visible}
       onClose={onClose}
     >
+      {preview ? (
+        <p className={styles.previewNotice} role="status">
+          模拟数据 · 仅用于预览知识库扫描，不会创建真实任务。
+        </p>
+      ) : null}
       <Suspense
         fallback={
           <StageViewLoading
@@ -187,9 +190,9 @@ export default function Kb({
           >
             <ScanConfig
               sourceReady={sourceReady || isReadinessLoading}
-              x86BuildReady={x86BuildReady || isReadinessLoading}
+              preview={preview}
+              availableBuildId={availableBuildId}
               onManageSource={() => onStageChange?.('assets')}
-              onManageX86Build={() => onStageChange?.('x86-build')}
               onReady={markConfigReady}
             />
           </Form>
@@ -271,49 +274,54 @@ export default function Kb({
         />
       ) : null}
       {view.type === 'results' ? (
-        <StageOverview
-          label="知识库扫描"
-          request={{
-            loading: isStageLoading || isReadinessLoading,
-            error: isStageError,
-            hasData: Boolean(readinessQuery.data && latestScan),
-            reload: () => void refetchStage()
-          }}
+        <>
+          <AnalysisInputNotice kind="knowledge-base" />
+          <StageOverview
+            label="知识库扫描"
+            request={{
+              loading: isStageLoading || isReadinessLoading,
+              error: isStageError,
+              hasData: Boolean(readinessQuery.data && latestScan),
+              reload: () => void refetchStage()
+            }}
 
-          gate={{ ready: scanReady, prerequisites: scanPrerequisites }}
-          result={{
-            record: latestScan?.result ?? undefined,
-            execution: latestScan?.execution,
-            status: latestScan?.execution?.status ?? latestScan?.result?.status,
-            freshness: latestScan?.freshness,
-            hasResult: Boolean(scan)
-          }}
-          operation={{
-            submitting: isCreating || submitted,
-            start: { label: '新建扫描', onClick: openConfig }
-          }}
-        >
-          {scan ? (
-            <ScanResults
-              aiSuggestion={{
-                creating: isCreatingAiSuggestion,
-                error: isAiSuggestionError,
-                loading: isAiSuggestionLoading,
-                readiness: aiSuggestionReadiness,
-                run: aiSuggestionRun,
-                onGenerate: () => void handleCreateAiSuggestion(),
-                onRetry: () => void refetchAiSuggestion()
-              }}
-              projectId={projectId ?? ''}
-              scan={scan}
-              onOpenFinding={(findingId) =>
-                setView({ findingId, returnTo: 'results', scanId: scan.id, type: 'detail' })
+            gate={{
+              ready: scanReady,
+              prerequisites: scanPrerequisites
+            }}
+            result={{
+              record: latestScan?.result ?? undefined,
+              execution: latestScan?.execution,
+              status: latestScan?.execution?.status ?? latestScan?.result?.status,
+              freshness: latestScan?.freshness,
+              hasResult: Boolean(scan)
+            }}
+            operation={{
+              submitting: isCreating || submitted,
+              start: {
+                label: '新建扫描',
+                onClick: openConfig
               }
-              onRescan={isStageError ? undefined : openConfig}
-              onShowScanInfo={() => showScanInfo(scan.id)}
-            />
-          ) : null}
-        </StageOverview>
+            }}
+          >
+            {scan ? (
+              <ScanResults
+                projectId={projectId ?? ''}
+                scan={scan}
+                onOpenFinding={(findingId) =>
+                  setView({ findingId, returnTo: 'results', scanId: scan.id, type: 'detail' })
+                }
+                onRescan={isStageError ? undefined : openConfig}
+                newerBuildAvailable={
+                  preview
+                    ? Boolean(scan.inputX86BuildId === null && availableBuildId)
+                    : scan.enhancementAvailable === true
+                }
+                onShowScanInfo={() => showScanInfo(scan.id)}
+              />
+            ) : null}
+          </StageOverview>
+        </>
       ) : null}
     </StageSurface>
   )

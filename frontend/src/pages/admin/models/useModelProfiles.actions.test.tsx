@@ -68,6 +68,7 @@ describe('model profile actions', () => {
       model: '',
       apiKey: ''
     })
+    expect(api.createModelProfile.mock.calls[0][0]).not.toHaveProperty('executablePath')
     expect(reload).toHaveBeenCalledOnce()
     expect(success).toHaveBeenCalledWith('模型 Profile 已保存')
 
@@ -87,16 +88,16 @@ describe('model profile actions', () => {
     api.testModelProfileConnectivity.mockResolvedValue({ success: false, message: 'unreachable' })
     const { result } = setup()
 
-    act(() => result.current.setEditingStage('KB_AI_EXTENSION'))
+    act(() => result.current.setEditingStage('TEST_LOG_COMPARE'))
     await act(async () => {
       await result.current.bindingMutation.mutateAsync({
-        stage: 'KB_AI_EXTENSION',
+        stage: 'TEST_LOG_COMPARE',
         modelProfileId: 'profile-1',
         agentRuntimeId: 'agent-1'
       })
     })
     expect(api.updateModelStageAssignments).toHaveBeenCalled()
-    expect(success).toHaveBeenCalledWith('知识库 AI 扩展模型与 Agent 已绑定')
+    expect(success).toHaveBeenCalledWith('测试结果比较模型与 Agent 已绑定')
 
     act(() => result.current.setTestModalProfile({ id: 'profile-1' } as ModelProfile))
     await act(async () => {

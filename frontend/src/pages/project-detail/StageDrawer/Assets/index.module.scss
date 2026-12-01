@@ -69,7 +69,9 @@
   max-width: 420px;
 }
 
-.sourceModeLocked {
+.sourceModeLocked,
+.importStatus {
+  margin: 0;
   color: var(--ant-color-text-secondary);
   font-size: 13px;
   line-height: 20px;
@@ -81,7 +83,7 @@
 
 .gitForm {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   column-gap: 24px;
 }
 
