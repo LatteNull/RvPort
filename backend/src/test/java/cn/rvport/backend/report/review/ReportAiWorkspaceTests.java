@@ -63,4 +63,122 @@ class ReportAiWorkspaceTests {
         }
         assertThat(root).doesNotExist();verifyNoInteractions(artifacts);
     }
+
+    @Test void unavailableSourceStaysInNavigationButCannotBeCitedAsVerifiedCode() throws Exception {
+        var missing=new ReportSourceSnapshotService.File("missing","missing.c","hash",1,null,true,"ARTIFACT_MISSING");
+        var unreadable=new ReportSourceSnapshotService.File("binary","binary.c","hash",1,UUID.randomUUID(),false,"BINARY_FILE");
+        var item=fixture.item(1,"SCANNER",ReviewState.TO_FIX);
+        var manifest=manifest(List.of(missing,unreadable),List.of(item),null);
+        try(var workspace=new ReportAiWorkspace(fixture.mapper,fixture.limits(4,20),context)) {
+            var plan=ReportAiBatchPlan.create(manifest,fixture.mapper);
+            workspace.prepare(manifest,plan,artifacts);workspace.batch(manifest,plan,0);
+            assertThat(workspace.allowed(List.of(item)).get(item.id())).containsExactly("analysis:"+item.id());
+            var rows=Files.readAllLines(workspace.root().resolve("input/source-index-0.jsonl"));
+            assertThat(rows).hasSize(2);
+            for(String row:rows) {
+                var node=fixture.mapper.readTree(row);
+                assertThat(node.path("contextAvailable").asBoolean()).isFalse();
+                assertThat(node.path("sourceRef").isNull()).isTrue();
+                assertThat(node.path("reasonCode").asText()).isIn("ARTIFACT_MISSING","BINARY_FILE");
+            }
+            var finding=fixture.mapper.readTree(Files.readString(workspace.root().resolve("input/findings.jsonl")));
+            assertThat(finding.path("sourceAvailable").asBoolean()).isFalse();
+            verifyNoInteractions(artifacts);
+        }
+    }
+
+    @Test void rejectsEscapingOrDuplicateSourcePathsAndChangedArtifacts() throws Exception {
+        byte[] code="x\n".getBytes(StandardCharsets.UTF_8);UUID artifact=UUID.randomUUID();
+        when(artifacts.download(artifact)).thenReturn(new StoredArtifactResource(null,new ByteArrayResource(code)));
+        for(String path:List.of("../escaped.c",".")) {
+            var file=new ReportSourceSnapshotService.File("key",path,SourceSelection.hash(code),2,artifact,true,null);
+            assertPreparationFailure(manifest(List.of(file),List.of(),null),"REPORT_SOURCE_PATH_UNSAFE");
+        }
+        verifyNoInteractions(artifacts);
+        var file=new ReportSourceSnapshotService.File("key","a.c",SourceSelection.hash(code),2,artifact,true,null);
+        assertPreparationFailure(manifest(List.of(file,file),List.of(),null),"REPORT_SOURCE_PATH_UNSAFE");
+        var changed=new ReportSourceSnapshotService.File("key","a.c","incorrect-hash",2,artifact,true,null);
+        assertPreparationFailure(manifest(List.of(changed),List.of(),null),"SOURCE_CONTENT_CHANGED");
+        verify(artifacts,times(2)).download(artifact);
+    }
+
+    @Test void sourceEvidenceRequiresMatchingHashAndAnExistingNonemptyLineRange() throws Exception {
+        byte[] code="one\r\ntwo\rthree\n".getBytes(StandardCharsets.UTF_8);UUID artifact=UUID.randomUUID();
+        String hash=SourceSelection.hash(code);
+        when(artifacts.download(artifact)).thenReturn(new StoredArtifactResource(null,new ByteArrayResource(code)));
+        var file=new ReportSourceSnapshotService.File("key","a.c",hash,4,artifact,true,null);
+        var cases=List.of(
+                location(1,"a.c",hash,1,4),location(2,"a.c",hash,2,null),
+                location(3,null,hash,1,1),location(4,"a.c","other",1,1),
+                location(5,"missing.c",null,1,1),location(6,"a.c",hash,null,null),
+                location(7,"a.c",hash,0,1),location(8,"a.c",hash,2,1),location(9,"a.c",hash,1,5));
+        var manifest=manifest(List.of(file),cases,null);
+        try(var workspace=new ReportAiWorkspace(fixture.mapper,fixture.limits(10,20),context)) {
+            workspace.prepare(manifest,ReportAiBatchPlan.create(manifest,fixture.mapper),artifacts);
+            var allowed=workspace.allowed(cases);
+            assertThat(allowed.get(cases.get(0).id())).containsExactlyInAnyOrder("analysis:"+cases.get(0).id(),"source:key:"+hash+":1-4");
+            assertThat(allowed.get(cases.get(1).id())).containsExactlyInAnyOrder("analysis:"+cases.get(1).id(),"source:key:"+hash+":2-2");
+            for(var item:cases.subList(2,cases.size()))assertThat(allowed.get(item.id())).containsExactly("analysis:"+item.id());
+        }
+    }
+
+    @Test void duplicateAnalysisIdentityIsRejectedWhileSourcesWithoutRunIdsAreSkipped() throws Exception {
+        var absent=new ReportInputSelectionPolicy.Source("KB_FINDING",null,"SUCCEEDED","v1",null,Map.of(),List.of(),List.of());
+        var source=new ReportInputSelectionPolicy.Source("KB_FINDING",fixture.source,"SUCCEEDED","v1",null,Map.of(),List.of(),List.of());
+        var selection=new ReportInputSelectionPolicy.Selection(fixture.project,fixture.source,"ctx",List.of(absent,source,source));
+        assertPreparationFailure(manifest(List.of(),List.of(),selection),"REPORT_AI_REVIEW_INPUT_INVALID");
+        verifyNoInteractions(artifacts);
+    }
+
+    @Test void paginatesIndexesWithoutTruncatingStoredEvidenceAndRejectsRemovedInputs() throws Exception {
+        var budget=new ReportAiBudget(32,4096,4096,32,1L<<25,1L<<20,30);
+        var files=new ArrayList<ReportSourceSnapshotService.File>();var items=new ArrayList<ReviewItemSnapshot>();
+        for(int i=1;i<=20;i++) {
+            files.add(new ReportSourceSnapshotService.File("file-"+i,"unavailable-"+i+"x".repeat(120)+".c","hash",1,null,false,"NOT_CAPTURED"));
+            var node=fixture.mapper.valueToTree(fixture.item(i,"SCANNER",ReviewState.TO_FIX));
+            ((com.fasterxml.jackson.databind.node.ObjectNode)node).put("title","😀".repeat(200)).putNull("titleEn");
+            items.add(fixture.mapper.treeToValue(node,ReviewItemSnapshot.class));
+        }
+        var manifest=manifest(files,items,null);var plan=ReportAiBatchPlan.create(manifest,fixture.mapper,budget);
+        try(var workspace=new ReportAiWorkspace(fixture.mapper,budget,context)) {
+            workspace.prepare(manifest,plan,artifacts);workspace.batch(manifest,plan,0);
+            var metadata=fixture.mapper.readTree(Files.readString(workspace.root().resolve("input/manifest.json")));
+            assertThat(metadata.path("indexFiles").size()).isGreaterThan(1);
+            assertThat(metadata.path("sourceIndexFiles").size()).isGreaterThan(1);
+            int count=0;
+            for(var path:metadata.path("indexFiles")) {
+                var page=workspace.root().resolve(path.asText());assertThat(Files.size(page)).isLessThanOrEqualTo(4096);
+                for(String line:Files.readAllLines(page)) {
+                    var row=fixture.mapper.readTree(line);count++;
+                    assertThat(row.path("title").asText()).isEqualTo("😀".repeat(160)+"…");
+                    assertThat(row.path("titleEn").isNull()).isTrue();
+                }
+            }
+            assertThat(count).isEqualTo(items.size());
+            for(var path:metadata.path("sourceIndexFiles"))assertThat(Files.size(workspace.root().resolve(path.asText()))).isLessThanOrEqualTo(4096);
+            var full=fixture.mapper.readTree(Files.readString(workspace.root().resolve("input/objects/item-"+items.getFirst().id()+".json")));
+            assertThat(full.path("title").asText()).isEqualTo("😀".repeat(200));
+            Files.delete(workspace.root().resolve("input/findings.jsonl"));
+            assertThatThrownBy(workspace::verify).hasMessage("REPORT_AI_INPUT_MODIFIED");
+        }
+    }
+
+    private ReviewItemSnapshot location(int id,String path,String hash,Integer start,Integer end) {
+        var item=fixture.item(id,"SCANNER",ReviewState.TO_FIX);
+        return new ReviewItemSnapshot(item.id(),item.origin(),item.sourceType(),item.sourceRunId(),item.sourceRefId(),item.identityHash(),item.evidenceHash(),
+                item.originalSnapshot(),item.title(),item.titleEn(),"key",path,start,1,end,1,hash,null,null,item.decision(),null,Map.of(),item.createdBy());
+    }
+    private ReportReviewManifest manifest(List<ReportSourceSnapshotService.File> files,List<ReviewItemSnapshot> items,ReportInputSelectionPolicy.Selection selection) {
+        return new ReportReviewManifest(fixture.project,fixture.source,"ctx",ReportMode.AI_ENHANCED,selection,
+                new ReportSourceSnapshotService.Manifest(fixture.source,"hash",files,null),items,null,null);
+    }
+    private void assertPreparationFailure(ReportReviewManifest manifest,String code) throws Exception {
+        Path root;
+        try(var workspace=new ReportAiWorkspace(fixture.mapper,fixture.limits(4,20),context)) {
+            root=workspace.root();
+            assertThatThrownBy(()->workspace.prepare(manifest,ReportAiBatchPlan.create(manifest,fixture.mapper),artifacts))
+                    .isInstanceOf(ReportAiFailure.class).hasMessage(code);
+        }
+        assertThat(root).doesNotExist();
+    }
 }
