@@ -189,6 +189,10 @@ public final class AiMigrationProjector {
 
     private static boolean skipped(FindingView finding) {
         Map<String, Object> evidence = finding.evidence() == null ? Map.of() : finding.evidence();
+        // 人工条目无条件放行：人工添加即判定（复核工作台的 MANUAL 条目不过滤规则）
+        if ("manual".equals(textValue(evidence.get("factKind")))) {
+            return false;
+        }
         if ("test_asset".equals(textValue(evidence.get("factKind")))) {
             return true;
         }
