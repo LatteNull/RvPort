@@ -40,7 +40,7 @@ public class ReportReviewRuntimeService {
                 || !reviews.matchesExecution(report.id(),input.configurationUserId(),input.modelExecution()))
             throw cn.rvport.backend.modelprofile.ModelExecutionSelection.missing();
         if(report.status()==TaskStatus.SUCCEEDED && reviews.draft(report.id()).isPresent()) return;
-        UUID attempt=UUID.randomUUID();
+        UUID publicationNonce=UUID.randomUUID();
         context.publish(()->reports.updateStatus(report.id(),TaskStatus.RUNNING,Map.of("phase","REVIEW")));
         boolean completed=false;
         try {
@@ -52,7 +52,7 @@ public class ReportReviewRuntimeService {
             var json=store(report,ReportDownloadFormat.JSON,renderer.json(document),summary,context);
             var html=store(report,ReportDownloadFormat.HTML,renderer.html(document).getBytes(StandardCharsets.UTF_8),summary,context);
             context.throwIfCancellationRequested();
-            var published=context.publish(()->publication.publish(report.id(),manifest,reviewed,summary,renderer.overallRisk(manifest),attempt));
+            var published=context.publish(()->publication.publish(report.id(),manifest,reviewed,summary,renderer.overallRisk(manifest),publicationNonce));
             completed=true;
             try { context.publish(()->{ archives.registerMigrationReport(published,summary,List.of(json,html)); return null; }); }
             catch(TaskAttemptLostException ex) { throw ex; }
@@ -61,17 +61,35 @@ public class ReportReviewRuntimeService {
         } catch(TaskAttemptLostException ex) { throw ex; }
         catch(Exception ex) {
             if(completed) return;
-            if(ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            // 进程树已由执行边界回收；取消终态由 Worker 的独立终态收敛服务处理，不绕过 attempt 围栏。
+            if(ex instanceof TaskCancelledException cancelled)throw cancelled;
+            if(ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                throw new TaskCancelledException("报告 AI 执行已中断 / Report AI execution interrupted");
+            }
             String code=ex instanceof cn.rvport.backend.common.error.ApiException api?api.code():safeCode(ex.getMessage());
-            TaskStatus status=ex instanceof TaskCancelledException?TaskStatus.CANCELLED:TaskStatus.FAILED;
-            var failure=new LinkedHashMap<String,Object>();failure.put("errorCode",code);failure.put("attemptId",attempt.toString());
+            TaskStatus status=TaskStatus.FAILED;
+            var failure=new LinkedHashMap<String,Object>();failure.put("errorCode",code);failure.put("attemptId",context.attemptId());
             if(ex instanceof ReportAiFailure typed)failure.put("diagnostics",typed.diagnostics());
-            context.publish(()->{
+            if(ex instanceof ReportAiExecutionFailure execution) {
+                execution.context(Map.of("taskId",context.task().id(),"reportId",report.id(),"attemptId",context.attemptId()));
+                try {context.log(TaskLogType.STDERR,"REPORT_AI_EXECUTION_FAILURE "+new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(execution.diagnostics())+"\n");}
+                catch(TaskAttemptLostException lost) {throw lost;}
+                catch(Exception logging) {execution.secondary("LOG_PERSISTENCE");}
+                failure.put("diagnostics",execution.diagnostics());
+            }
+            try {context.publish(()->{
                 reports.updateStatus(report.id(),status,failure);
                 var failedReview=new LinkedHashMap<>(failure);failedReview.remove("attemptId");failedReview.put("execution","FAILED");
                 reviews.finish(report.id(),"NOT_PUBLISHED",failedReview); return null;
-            });
-            if(ex instanceof TaskCancelledException cancelled) throw cancelled;
+            });} catch(TaskAttemptLostException lost) {throw lost;}
+            catch(RuntimeException persistence) {
+                if(ex instanceof ReportAiExecutionFailure execution)execution.secondary("REPORT_PERSISTENCE");
+                else throw persistence;
+            }
+            if(ex instanceof ReportAiExecutionFailure execution)
+                throw new cn.rvport.backend.task.TaskExecutionException(code,
+                        execution.diagnostics().get("message")+" / "+execution.diagnostics().get("messageEn"),execution);
             if("REPORT_AI_SANDBOX_UNAVAILABLE".equals(code))
                 throw new cn.rvport.backend.task.TaskExecutionException(code,
                         "报告 AI 执行沙箱不可用 / The report AI execution sandbox is unavailable",ex);

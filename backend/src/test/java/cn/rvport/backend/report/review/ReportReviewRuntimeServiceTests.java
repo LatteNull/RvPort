@@ -16,6 +16,34 @@ import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
 
 class ReportReviewRuntimeServiceTests {
+    @Test void executionDiagnosticPersistsRealAttemptAndSameSafeSnapshotInBothSummaries() throws Exception {
+        var facts=cn.rvport.backend.codexprovider.AgentExecutionFailure.describe(new cn.rvport.backend.codexprovider.CodexProcessResult(1,false,"PRIVATE prompt","PRIVATE key"),
+                "DEEPSEEK_HARNESS",cn.rvport.backend.codexprovider.AgentCliIdentity.unknown(),"NATIVE_ADAPTER");
+        var failure=new ReportAiExecutionFailure(facts).context(Map.of("batchIndex",3,"batchNumber",4,"validatedItems",96));
+        when(ai.run(manifest,bound,ctx)).thenThrow(failure);
+        assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOfSatisfying(TaskExecutionException.class,
+                e->assertThat(e.getCause()).isSameAs(failure));
+        var summary=ArgumentCaptor.forClass(Map.class);
+        verify(reports).updateStatus(eq(report),eq(TaskStatus.FAILED),summary.capture());
+        Map<String,Object> diagnostics=(Map<String,Object>)summary.getValue().get("diagnostics");
+        assertThat(diagnostics).containsEntry("attemptId",ctx.attemptId()).containsEntry("reportId",report).containsEntry("batchNumber",4);
+        var review=ArgumentCaptor.forClass(Map.class);verify(reviews).finish(eq(report),eq("NOT_PUBLISHED"),review.capture());
+        assertThat(review.getValue().get("diagnostics")).isEqualTo(diagnostics);
+        var logged=ArgumentCaptor.forClass(String.class);verify(ctx).log(eq(TaskLogType.STDERR),logged.capture());
+        assertThat(logged.getValue()).startsWith("REPORT_AI_EXECUTION_FAILURE {").doesNotContain("PRIVATE");
+        verifyNoInteractions(publication,artifacts);
+    }
+    @Test void loggingAndFailurePersistenceCannotReplacePrimaryExecutionFailure() throws Exception {
+        var failure=new ReportAiExecutionFailure(cn.rvport.backend.codexprovider.AgentExecutionFailure.describe(null,"DEEPSEEK_HARNESS",
+                cn.rvport.backend.codexprovider.AgentCliIdentity.unknown(),"NATIVE_ADAPTER"));
+        when(ai.run(manifest,bound,ctx)).thenThrow(failure);
+        doThrow(new IllegalStateException("PRIVATE log")).when(ctx).log(any(),anyString());
+        when(reports.updateStatus(eq(report),eq(TaskStatus.FAILED),anyMap())).thenThrow(new IllegalStateException("PRIVATE store"));
+        assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOfSatisfying(TaskExecutionException.class,e->{
+            assertThat(e.getCause()).isSameAs(failure);assertThat(e.getMessage()).doesNotContain("PRIVATE");
+        });
+        assertThat(failure.diagnostics()).containsEntry("secondaryFailures",List.of("LOG_PERSISTENCE","REPORT_PERSISTENCE"));
+    }
     final UUID report=UUID.randomUUID(), project=UUID.randomUUID(), source=UUID.randomUUID(), actor=UUID.randomUUID(), task=UUID.randomUUID();
     final ReportRepository reports=mock(ReportRepository.class);
     final ReviewWorkspaceRepository reviews=mock(ReviewWorkspaceRepository.class);
@@ -35,6 +63,7 @@ class ReportReviewRuntimeServiceTests {
     @BeforeEach void setup() throws Exception {
         var taskView=new TaskView(task,project,"REPORT_GENERATE",TaskStatus.RUNNING,0,null,actor,null,null,null,null,60,null,null,0);
         when(ctx.task()).thenReturn(taskView);
+        doReturn(UUID.randomUUID()).when(ctx).attemptId();
         when(reports.findById(report)).thenReturn(Optional.of(reportView));
         when(reviews.manifest(report)).thenReturn(manifest);
         when(reviews.matchesExecution(report,actor,bound)).thenReturn(true);
@@ -122,9 +151,10 @@ class ReportReviewRuntimeServiceTests {
     @Test void cancelledOrInterruptedAiRunCannotInitializeADraft() throws Exception {
         doThrow(new TaskCancelledException("cancelled")).doThrow(new InterruptedException()).when(ai).run(manifest,bound,ctx);
         assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOf(TaskCancelledException.class);
-        verify(reports).updateStatus(eq(report),eq(TaskStatus.CANCELLED),anyMap());
+        verify(reports,never()).updateStatus(eq(report),eq(TaskStatus.CANCELLED),anyMap());
+        verify(reviews,never()).finish(any(),any(),any());
         try {
-            assertThatThrownBy(()->service.generate(input,ctx)).hasMessage("REPORT_GENERATION_FAILED");
+            assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOf(TaskCancelledException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally { Thread.interrupted(); }
         verifyNoInteractions(publication,artifacts,archives);

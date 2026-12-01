@@ -56,9 +56,65 @@ import org.springframework.test.util.ReflectionTestUtils;
 @ExtendWith(MockitoExtension.class)
 @ExtendWith(OutputCaptureExtension.class)
 class TaskWorkerServiceTests {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"CANCELLED","ATTEMPT_LOST","LOST_CANCELLED","LOST_SUCCEEDED","RECONCILE_FAILED"})
+    void reportControlFlowNeverRetriesOrWritesLostAttemptDiagnostics(String reason,CapturedOutput output) {
+        var service=service();UUID taskId=UUID.randomUUID();
+        var record=taskRecord(taskId,TaskStatus.QUEUED);record.setType("REPORT_GENERATE");
+        var running=TaskView.from(record);
+        when(taskRepository.findRecordById(taskId)).thenReturn(Optional.of(record));
+        when(taskRepository.claim(taskId,"任务开始执行")).thenReturn(running);
+        when(taskHandlerRegistry.find("REPORT_GENERATE")).thenReturn(Optional.of(taskHandler));
+        when(taskHandler.handle(any())).thenThrow(reason.equals("CANCELLED")?new TaskCancelledException("safe"):new TaskAttemptLostException());
+        if(!reason.equals("ATTEMPT_LOST")) {
+            record.setStatus(reason.equals("LOST_SUCCEEDED")?"SUCCEEDED":"CANCELLED");
+            when(taskRepository.findById(taskId)).thenReturn(Optional.of(TaskView.from(record)));
+        }
+        if(reason.equals("RECONCILE_FAILED"))when(domainFinalization.reconcile(taskId)).thenThrow(new IllegalStateException("private database failure"));
+        if(reason.equals("CANCELLED"))when(taskRepository.isTerminal(TaskStatus.CANCELLED)).thenReturn(true);
+        service.process(taskId);
+        assertThat(output.getAll()).contains("REPORT_AI_RETRY_DECISION", "\"decisionReason\":\""+(reason.equals("CANCELLED")?reason:"ATTEMPT_LOST")+"\"", "\"retryScheduled\":false");
+        if(reason.equals("CANCELLED") || reason.equals("LOST_CANCELLED") || reason.equals("RECONCILE_FAILED"))verify(domainFinalization).reconcile(taskId);
+        else verifyNoInteractions(domainFinalization);
+        verify(taskRepository,never()).markRetry(any(),anyInt(),any(),any(),any());
+        verify(taskLogEventService,never()).append(any(),any(),any(),org.mockito.ArgumentMatchers.contains("REPORT_AI_RETRY_DECISION"));
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"retry","permanent","budget","exhausted","cleanup","deleted","log-failed"})
+    void reportClassificationAndActualRetryDecisionAreCorrelated(String scenario) throws Exception {
+        TaskWorkerService service=service();UUID taskId=UUID.randomUUID();
+        var logs=org.mockito.Mockito.mock(TaskLogService.class);
+        ReflectionTestUtils.setField(service,"taskLogService",logs);
+        var running=task(taskId,TaskStatus.RUNNING);
+        when(taskRepository.findRecordById(taskId)).thenReturn(Optional.of(taskRecord(taskId,TaskStatus.QUEUED)));
+        when(taskRepository.claim(taskId,"任务开始执行")).thenReturn(running);
+        when(taskHandlerRegistry.find("KB_SCAN")).thenReturn(Optional.of(taskHandler));
+        var facts=new java.util.HashMap<String,Object>();facts.put("errorCode","REPORT_AI_EXECUTION_FAILED");
+        facts.put("retryable",!scenario.equals("permanent")&&!scenario.equals("cleanup"));
+        facts.put("remainingBudgetSeconds",scenario.equals("budget")?0:20);
+        facts.put("cleanup",scenario.equals("cleanup")?"INCOMPLETE":"COMPLETE");
+        var failure=new cn.rvport.backend.report.review.ReportAiExecutionFailure(facts);
+        when(taskHandler.handle(any())).thenThrow(new TaskExecutionException(failure.getMessage(),"safe",failure));
+        boolean scheduled=java.util.Set.of("retry","log-failed").contains(scenario);
+        if(scheduled)when(taskRepository.markRetry(eq(taskId),anyInt(),any(),any(),any())).thenReturn(task(taskId,TaskStatus.QUEUED));
+        if(scenario.equals("log-failed"))org.mockito.Mockito.doThrow(new IllegalStateException("private broadcast")).when(taskLogEventService).append(any(),any(),any(),any());
+        if(scheduled)assertThrows(TaskRetryableException.class,()->service.process(taskId,1,3));
+        else service.process(taskId,1,scenario.equals("exhausted")?1:3);
+        var text=org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(logs).append(eq(running.projectId()),eq(taskId),eq(cn.rvport.backend.task.TaskLogType.STDERR),text.capture());
+        var event=new ObjectMapper().readTree(text.getValue().substring("REPORT_AI_RETRY_DECISION ".length()));
+        assertThat(event.path("diagnosticId").asText()).isEqualTo(failure.diagnostics().get("diagnosticId"));
+        assertThat(event.path("retryScheduled").asBoolean()).isEqualTo(scheduled);
+        assertThat(event.path("attemptId").asText()).isNotBlank();
+        assertThat(event.path("decisionReason").asText()).isEqualTo(switch(scenario){
+            case "permanent"->"NON_RETRYABLE";case "budget"->"BUDGET_EXHAUSTED";case "exhausted"->"ATTEMPTS_EXHAUSTED";
+            case "cleanup"->"CLEANUP_INCOMPLETE";case "deleted"->"TASK_NOT_ACTIVE";default->"RETRY_ALLOWED";});
+    }
 
     @Mock
     private TaskRepository taskRepository;
+    @Mock
+    private TaskDomainFinalizationService domainFinalization;
 
     @Mock
     private TaskEventService taskEventService;
@@ -514,7 +570,7 @@ class TaskWorkerServiceTests {
                 mailDeliveryService, mailConfigService, userRepository, runtimeHandleRepository,
                 taskSecretPayloadService,
                 new TaskExecutionRegistry(), new WorkerInstanceIdProvider(workerProperties()), attempts,
-                org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceTaskGate.class));
+                org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceTaskGate.class),domainFinalization);
     }
 
     private RvPortProperties properties() {

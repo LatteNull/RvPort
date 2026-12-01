@@ -60,9 +60,9 @@ class ProbeDiagnosticsTests {
     }
 
     @Test
-    void reportsKnownPackagedVersionsAndLeavesUnknownEvidenceUnknown() {
-        String[][] entries = {{"codex", "0.165.0"}, {"/usr/local/bin/codex", "0.165.0"}, {"dsh", "0.1.0-rc.8"},
-                {"/usr/local/bin/dsh", "0.1.0-rc.8"}, {"opencode", "1.18.18"}, {"/usr/local/bin/opencode", "1.18.18"},
+    void executableNamesAloneDoNotClaimPackagedVersions() {
+        String[][] entries = {{"codex", "UNKNOWN"}, {"/usr/local/bin/codex", "UNKNOWN"}, {"dsh", "UNKNOWN"},
+                {"/usr/local/bin/dsh", "UNKNOWN"}, {"opencode", "UNKNOWN"}, {"/usr/local/bin/opencode", "UNKNOWN"},
                 {"/private/custom", "UNKNOWN"}};
         for (String[] entry : entries) {
             var details = ProbeDiagnostics.describe(new CodexProcessResult(0, false, "", "", null),

@@ -144,10 +144,10 @@ class ReviewWorkspaceRepositoryTests {
         try(var db=new JooqMockDatabase()) {
             var repo=new ReviewWorkspaceRepository(db.dsl(),mapper);
             db.enqueueRows(1).enqueueRows(1); repo.lockProject(project); assertThat(db.lastExecution().sql()).contains("for update");
-            db.enqueueRows(1); repo.updateDecision(report,item,new ReviewDecision(ReviewState.EXCLUDED,ReviewState.TO_FIX,"原因"),"Reason");
-            assertThat(db.lastExecution().bindings()).containsExactly("EXCLUDED","TO_FIX","原因","Reason",report,item);
-            db.enqueueRows(1); repo.updateDecision(report,item,new ReviewDecision(ReviewState.TO_FIX,null,null),null);
-            assertThat(db.lastExecution().bindings()).containsExactly("TO_FIX",null,null,null,report,item);
+            enqueueRefresh(db); repo.updateDecision(report,item,new ReviewDecision(ReviewState.EXCLUDED,ReviewState.TO_FIX,"原因"),"Reason");
+            assertThat(db.executions().get(db.executions().size()-4).bindings()).containsExactly("EXCLUDED","TO_FIX","原因","Reason",report,item);
+            enqueueRefresh(db); repo.updateDecision(report,item,new ReviewDecision(ReviewState.TO_FIX,null,null),null);
+            assertThat(db.executions().get(db.executions().size()-4).bindings()).containsExactly("TO_FIX",null,null,null,report,item);
             db.enqueueRows(1); assertThat(repo.advanceDraft(report,3)).isTrue();
             assertThat(db.lastExecution().sql()).contains("version=version+1","review_revision=review_revision+1","current_confirmation_id=null","and writable");
             db.enqueueRows(0); assertThat(repo.advanceDraft(report,3)).isFalse();
@@ -184,11 +184,11 @@ class ReviewWorkspaceRepositoryTests {
             var range=new SourceSelection.Range(1,1,1,2);
             var file=new ReportFileContextView(UUID.randomUUID(),report,source,"file","src/a.c","hash",1,null,true,null,null);
             for(String titleEn:new String[]{null,"Title"}) {
-                db.enqueueRows(1);
+                enqueueRefresh(db);
                 repo.insertManual(draft,item,actor,new ManualReviewItemRequest(2L,"file","hash",range,"标题",titleEn,"说明",null,"原因",null),
                         file,new SourceSelection.Selected("a","snippet",range),Map.of("snippet","a"));
-                assertThat(db.lastExecution().bindings()).contains(item,report,actor,"file","src/a.c","snippet",titleEn==null?"Manual finding (original): 标题":titleEn);
-                assertThat(db.lastExecution().sql()).contains("'MANUAL'","'TO_FIX'");
+                assertThat(db.executions().get(db.executions().size()-4).bindings()).contains(item,report,actor,"file","src/a.c","snippet",titleEn==null?"Manual finding (original): 标题":titleEn);
+                assertThat(db.executions().get(db.executions().size()-4).sql()).contains("'MANUAL'","'TO_FIX'");
             }
         }
     }
@@ -201,6 +201,11 @@ class ReviewWorkspaceRepositoryTests {
             when(broken.writeValueAsString(any())).thenThrow(new JsonProcessingException("failure"){});
             assertThatThrownBy(()->new ReviewWorkspaceRepository(db.dsl(),broken).json(Map.of())).isInstanceOf(IllegalArgumentException.class);
         }
+    }
+    void enqueueRefresh(JooqMockDatabase db) {
+        db.enqueueRows(1);
+        enqueue(db,Map.of("id",item,"original_snapshot",JSONB.valueOf("{}")));
+        db.enqueueRows(1).enqueueRows(1);
     }
     @SuppressWarnings({"rawtypes","unchecked"})
     static void enqueue(JooqMockDatabase db,Map<String,Object> values) {

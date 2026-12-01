@@ -8,6 +8,18 @@ import org.junit.jupiter.api.Test;
 class TaskRetryPolicyTests {
 
     private final TaskRetryPolicy policy = new TaskRetryPolicy();
+    @Test void typedReportFailureRestrictsOnlyReportAttemptsAndCumulativeBudget() {
+        for(boolean allowed:new boolean[]{false,true})for(long budget:new long[]{0,10}) {
+            var facts=new java.util.HashMap<String,Object>();facts.put("errorCode","REPORT_AI_EXECUTION_FAILED");facts.put("retryable",allowed);
+            facts.put("remainingBudgetSeconds",budget);
+            var report=new cn.rvport.backend.report.review.ReportAiExecutionFailure(facts);
+            var wrapped=new cn.rvport.backend.task.TaskExecutionException(report.getMessage(),"safe",report);
+            assertThat(policy.shouldRetry(report.getMessage(),wrapped)).isEqualTo(allowed && budget>0);
+            assertThat(policy.shouldRetry("REPORT_AI_OUTPUT_INVALID",wrapped)).isFalse();
+        }
+        assertThat(policy.shouldRetry(null,new RuntimeException())).isTrue();
+        assertThat(policy.shouldRetry("REPORT_AI_EXECUTION_FAILED",new cn.rvport.backend.task.TaskExecutionException("x","safe",null))).isTrue();
+    }
 
     @Test void reportBudgetsAndImmutableInputFailuresAreTerminalWhileTransientExecutionCanRetry() {
         for(String code:java.util.List.of("REPORT_AI_REVIEW_INPUT_TOO_LARGE","REPORT_AI_BUDGET_EXHAUSTED","REPORT_AI_OUTPUT_LIMIT_EXCEEDED",

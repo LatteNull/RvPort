@@ -1,0 +1,187 @@
+{
+  "description": "诊断联调期望片段，均为假身份；不是外部故障采样。cases 中 diagnostics 覆盖 commonDiagnostics；旧报告不合并默认值。",
+  "descriptionEn": "Expected diagnostic fragments with synthetic identities, not samples of the external incident. Merge each diagnostics fragment over commonDiagnostics, except legacy reports.",
+  "commonDiagnostics": {
+    "schemaVersion": "report-ai-execution-diagnostic.v1",
+    "diagnosticId": "00000000-0000-0000-0000-000000000001",
+    "taskId": "00000000-0000-0000-0000-000000000002",
+    "reportId": "00000000-0000-0000-0000-000000000003",
+    "attemptId": "00000000-0000-0000-0000-000000000004",
+    "batchIndex": 1,
+    "batchNumber": 2,
+    "totalBatches": 25,
+    "totalItems": 800,
+    "validatedItems": 32,
+    "validatedBatches": 1,
+    "planDigest": null,
+    "configurationDigest": null,
+    "agentType": "DEEPSEEK_HARNESS",
+    "cliVersion": "0.1.0-rc.8",
+    "versionSource": "MANIFEST_VERIFIED",
+    "route": "NATIVE_ADAPTER",
+    "errorCode": "REPORT_AI_EXECUTION_FAILED",
+    "phase": "EXECUTE",
+    "component": "MODEL_REQUEST",
+    "category": "UNKNOWN",
+    "observedSignal": "UNKNOWN",
+    "signalSource": "UNKNOWN",
+    "exitCode": 1,
+    "exitCodeOrigin": "SUPERVISOR",
+    "timedOut": false,
+    "budgetMs": 300000,
+    "executionMs": 1000,
+    "cleanupMs": 10,
+    "totalMs": 1010,
+    "cleanup": "COMPLETE",
+    "stdout": null,
+    "stderr": null,
+    "retryable": true,
+    "remainingBudgetSeconds": 7100,
+    "message": "Agent 执行失败，尚无可信根因证据",
+    "messageEn": "Agent execution failure: UNKNOWN; only observed facts are recorded",
+    "recoveryAction": "BOUNDED_RETRY",
+    "recoveryMessage": "在剩余次数及累计预算内恢复；持续失败时检查安全诊断",
+    "recoveryMessageEn": "Resume within remaining attempts and cumulative budget; inspect diagnostics if persistent"
+  },
+  "cases": [
+    {
+      "name": "startup",
+      "diagnostics": {
+        "category": "CONFIGURATION",
+        "component": "AGENT_START",
+        "observedSignal": "PROCESS_START_FAILED",
+        "signalSource": "BACKEND",
+        "exitCode": null,
+        "exitCodeOrigin": "NOT_STARTED",
+        "retryable": false,
+        "message": "Agent 启动或配置失败",
+        "messageEn": "Agent execution failure: CONFIGURATION; only observed facts are recorded",
+        "recoveryAction": "CHECK_CONFIGURATION_OR_RUNTIME",
+        "recoveryMessage": "检查个人模型配置或执行环境后手动重新发起",
+        "recoveryMessageEn": "Check personal model configuration or execution environment before starting a new task",
+        "budgetMs": null,
+        "executionMs": null,
+        "cleanupMs": null,
+        "totalMs": null,
+        "cleanup": "UNKNOWN"
+      }
+    },
+    {
+      "name": "authentication",
+      "diagnostics": {
+        "category": "AUTHENTICATION",
+        "observedSignal": "AUTH",
+        "signalSource": "DSH_HEADLESS_TERMINAL",
+        "retryable": false,
+        "message": "Agent 报告模型认证失败",
+        "messageEn": "Agent execution failure: AUTHENTICATION; only observed facts are recorded",
+        "recoveryAction": "CHECK_CONFIGURATION_OR_RUNTIME",
+        "recoveryMessage": "检查个人模型配置或执行环境后手动重新发起",
+        "recoveryMessageEn": "Check personal model configuration or execution environment before starting a new task"
+      }
+    },
+    {
+      "name": "rate-limit",
+      "diagnostics": {
+        "category": "RATE_LIMIT",
+        "observedSignal": "RATE_LIMIT",
+        "signalSource": "DSH_HEADLESS_TERMINAL",
+        "message": "Agent 报告模型请求受到限流",
+        "messageEn": "Agent execution failure: RATE_LIMIT; only observed facts are recorded"
+      }
+    },
+    {
+      "name": "service",
+      "diagnostics": {
+        "category": "SERVICE_UNAVAILABLE",
+        "observedSignal": "SERVER",
+        "signalSource": "DSH_HEADLESS_TERMINAL",
+        "message": "Agent 报告模型服务暂时不可用",
+        "messageEn": "Agent execution failure: SERVICE_UNAVAILABLE; only observed facts are recorded"
+      }
+    },
+    {
+      "name": "no-output",
+      "diagnostics": {
+        "component": "UNKNOWN",
+        "exitCode": null,
+        "exitCodeOrigin": "UNKNOWN",
+        "cleanup": "UNKNOWN"
+      }
+    },
+    {
+      "name": "timeout",
+      "diagnostics": {
+        "errorCode": "REPORT_AI_TIMEOUT",
+        "category": "TIMEOUT",
+        "component": "EXECUTION",
+        "observedSignal": "EXECUTION_DEADLINE",
+        "signalSource": "BACKEND",
+        "timedOut": true,
+        "exitCode": 143,
+        "message": "Agent 执行或模型请求超时",
+        "messageEn": "Agent execution failure: TIMEOUT; only observed facts are recorded"
+      }
+    },
+    {
+      "name": "cleanup",
+      "diagnostics": {
+        "category": "CLEANUP",
+        "component": "CLEANUP",
+        "cleanup": "INCOMPLETE",
+        "observedSignal": "CLEANUP_INCOMPLETE",
+        "signalSource": "BACKEND",
+        "retryable": false,
+        "message": "Agent 进程清理未完成",
+        "messageEn": "Agent execution failure: CLEANUP; only observed facts are recorded",
+        "recoveryAction": "CHECK_CONFIGURATION_OR_RUNTIME",
+        "recoveryMessage": "检查个人模型配置或执行环境后手动重新发起",
+        "recoveryMessageEn": "Check personal model configuration or execution environment before starting a new task"
+      }
+    },
+    {
+      "name": "before-plan",
+      "diagnostics": {
+        "batchIndex": null,
+        "batchNumber": null,
+        "totalBatches": null,
+        "totalItems": null,
+        "validatedItems": null,
+        "validatedBatches": null,
+        "planDigest": null,
+        "configurationDigest": null
+      }
+    },
+    {
+      "name": "recovered",
+      "report": {
+        "status": "SUCCEEDED",
+        "summary": {
+          "rawFindingCount": 800
+        },
+        "review": {
+          "aiSummary": {
+            "execution": "COMPLETED",
+            "expected": 800,
+            "valid": 800
+          }
+        }
+      },
+      "history": [
+        "REPORT_AI_EXECUTION_FAILURE",
+        "REPORT_AI_RETRY_DECISION",
+        "REPORT_AI_BATCH_REUSED"
+      ]
+    },
+    {
+      "name": "legacy",
+      "report": {
+        "status": "FAILED",
+        "summary": {
+          "errorCode": "REPORT_AI_EXECUTION_FAILED"
+        },
+        "review": null
+      }
+    }
+  ]
+}

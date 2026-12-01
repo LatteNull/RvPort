@@ -268,7 +268,7 @@ class ReviewWorkspaceServiceTests {
         code("REPORT_REVIEW_ACTION_INVALID",()->service.patch(report,new ReviewPatchRequest(2L,Collections.nCopies(501,new ReviewPatchRequest.Item(item,ReviewAction.INCLUDE,null,null))),"key",actor,false));
     }
     @Test void listsWithGlobalSummaryAndRejectsPageVersionDrift() {
-        when(repository.items(report)).thenReturn(List.of(Map.of("id",item,"reviewState","PENDING_REVIEW")));
+        when(repository.page(eq(report),any())).thenAnswer(call->((ReviewItemQuery)call.getArgument(1)).filteredPage(List.of(Map.of("id",item,"reviewState","PENDING_REVIEW"))));
         var query=new ReviewItemQuery(1,50,2L,null,null,null,null,null,null,null,null,null);
         assertThat(service.list(report,query,actor,false)).containsEntry("total",1L).containsEntry("draftVersion",2L).containsEntry("writable",true);
         code("REPORT_DRAFT_CONFLICT",()->service.list(report,new ReviewItemQuery(1,50,1L,null,null,null,null,null,null,null,null,null),actor,false));

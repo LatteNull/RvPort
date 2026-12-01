@@ -16,12 +16,18 @@ public record ReviewItemQuery(Integer page,Integer pageSize,Long draftVersion,St
 
     public record Result(PageResponse<Map<String,Object>> page, Map<String,Long> summary) { }
 
+    public void validate() {
+        int number=page==null?1:page, size=pageSize==null?50:pageSize;
+        if(number<1 || size<1 || size>200 || keyword!=null && keyword.trim().length()>256
+                || sortOrder!=null && !List.of("asc","desc").contains(sortOrder)
+                || sortBy!=null && !List.of("createdAt","path","line","riskLevel","reviewState","title").contains(sortBy)) throw invalid();
+    }
+
     public Result filteredPage(List<Map<String,Object>> values) {
         int number=page==null?1:page, size=pageSize==null?50:pageSize;
         String order=sortOrder==null?"asc":sortOrder;
         String field=sortBy==null?"createdAt":sortBy;
-        if(number<1 || size<1 || size>200 || keyword!=null && keyword.trim().length()>256 || !List.of("asc","desc").contains(order)
-                || !List.of("createdAt","path","line","riskLevel","reviewState","title").contains(field)) throw invalid();
+        validate();
         Comparator<Map<String,Object>> comparator=comparator(field);
         if(order.equals("desc")) comparator=comparator.reversed();
         var filtered=values.stream().filter(this::matches).sorted(comparator.thenComparing(v->String.valueOf(v.get("id")))).toList();

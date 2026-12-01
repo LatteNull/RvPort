@@ -18,24 +18,32 @@ class ReportSourceWorkspaceServiceTests {
     final UUID report=UUID.randomUUID(),actor=UUID.randomUUID(),revision=UUID.randomUUID(),artifact=UUID.randomUUID();
     final String hash=SourceSelection.hash("first\r\n尾行".getBytes(StandardCharsets.UTF_8));
     void manifest(ReportSourceSnapshotService.File... files) {
-        when(reviews.manifest(report)).thenReturn(new ReportReviewManifest(UUID.randomUUID(),revision,"c",ReportMode.STANDARD,null,
-                new ReportSourceSnapshotService.Manifest(revision,"digest",List.of(files),null),List.of(),null,null));
+        var index=Arrays.stream(files).map(f->new cn.rvport.backend.report.ReportFileContextView(UUID.randomUUID(),report,revision,
+                f.fileKey(),f.path(),f.contentHash(),f.totalLines(),f.artifactId(),f.contextAvailable(),f.reasonCode(),null)).toList();
+        when(reviews.sourceFiles(report)).thenReturn(index);
+        when(reviews.sourceFile(eq(report),anyString())).thenAnswer(call->index.stream().filter(f->f.fileKey().equals(call.getArgument(1))).findFirst());
     }
     ReportSourceSnapshotService.File fixture() {return new ReportSourceSnapshotService.File("key","src/a.c",hash,2,artifact,true,null);}
+    @Test void authorizationPrecedesEveryFixedIndexOrContentQuery() {
+        doThrow(new ApiException(HttpStatus.NOT_FOUND,"PROJECT_NOT_FOUND","test")).when(access).authorized(report,actor,false);
+        assertThatThrownBy(()->service.files(report,actor,false,null,null,1,50)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.context(report,"other-report-file",actor,false,1,2)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.search(report,"other-report-file",actor,false,"needle",false,10)).isInstanceOf(ApiException.class);
+        verifyNoInteractions(reviews,artifacts);
+    }
     @Test void onlyManifestFilesAreListedIncludingFilesWithoutFindings() {
         manifest(fixture(),new ReportSourceSnapshotService.File("unused","src/empty.c","hash",0,artifact,true,null));
-        when(reviews.items(report)).thenReturn(List.of(Map.of("fileKey","key","relativePath","src/a.c","reviewState","TO_FIX"),
-                Map.of("relativePath","src/unknown.c","reviewState","EXCLUDED")));
+        when(reviews.fileCounts(report)).thenReturn(List.of(Map.of("fileKey","key","relativePath","src/a.c","reviewState","TO_FIX","count",1L)));
         var roots=service.files(report,actor,false,null,null,1,50);
-        assertThat(roots.items()).singleElement().satisfies(dir->assertThat(dir).containsEntry("kind","DIRECTORY").containsEntry("findingCount",1));
+        assertThat(roots.items()).singleElement().satisfies(dir->assertThat(dir).containsEntry("kind","DIRECTORY").containsEntry("findingCount",1L));
         String parent=(String)roots.items().getFirst().get("fileKey");
         var page=service.files(report,actor,false,parent,"",2,1);assertThat(page.total()).isEqualTo(2);
-        assertThat(page.items().getFirst()).containsEntry("fileKey","unused").containsEntry("findingCount",0);
+        assertThat(page.items().getFirst()).containsEntry("fileKey","unused").containsEntry("findingCount",0L);
         assertThat(service.files(report,actor,false,null,"A.C",1,20).items()).singleElement().satisfies(f->assertThat(f).containsEntry("toFixCount",1L));
         assertThatThrownBy(()->service.files(report,actor,false,"key",null,1,1)).isInstanceOf(ApiException.class);
         for(int size:new int[]{0,201})assertThatThrownBy(()->service.files(report,actor,false,null,null,1,size)).isInstanceOf(ApiException.class);
         assertThatThrownBy(()->service.files(report,actor,false,null,null,0,20)).isInstanceOf(ApiException.class);
-        verifyNoInteractions(artifacts);
+        verifyNoInteractions(artifacts); verify(reviews,never()).items(any()); verify(reviews,never()).manifest(any());
     }
     @Test void returnsExactLinesOrSafeReasonForMissingOrChangedBytes() {
         manifest(fixture());
