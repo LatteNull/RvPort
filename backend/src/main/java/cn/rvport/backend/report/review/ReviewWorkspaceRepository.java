@@ -23,7 +23,12 @@ public class ReviewWorkspaceRepository {
 
     public record Draft(UUID reportId, UUID projectId, UUID sourceRevisionId, String contextHash,
             String publishState, long version, long reviewRevision, boolean writable,
-            UUID currentConfirmationId, UUID previousConfirmationId) { }
+            UUID currentConfirmationId, UUID previousConfirmationId,long migrationProjectionVersion) {
+        public Draft(UUID reportId,UUID projectId,UUID sourceRevisionId,String contextHash,String publishState,long version,
+                long reviewRevision,boolean writable,UUID currentConfirmationId,UUID previousConfirmationId) {
+            this(reportId,projectId,sourceRevisionId,contextHash,publishState,version,reviewRevision,writable,currentConfirmationId,previousConfirmationId,0);
+        }
+    }
 
     public void lockProject(UUID projectId) {
         dsl.fetch("select pg_advisory_xact_lock(hashtextextended('rvport-kb-context:' || cast(? as text),0))",projectId);
@@ -136,24 +141,67 @@ public class ReviewWorkspaceRepository {
     public Optional<Draft> draft(UUID reportId) {
         return dsl.fetchOptional("""
                 select r.report_id, r.project_id, r.source_revision_id, r.context_hash, r.publish_state,
-                       d.version, d.review_revision, d.writable, d.current_confirmation_id, d.previous_confirmation_id
+                       d.version, d.review_revision, d.writable, d.current_confirmation_id, d.previous_confirmation_id,d.migration_projection_version
                 from report_review_runs r join report_review_drafts d on d.report_id=r.report_id
                 where r.report_id=?
                 """, reportId).map(r -> new Draft(r.get("report_id",UUID.class),r.get("project_id",UUID.class),
                     r.get("source_revision_id",UUID.class),r.get("context_hash",String.class),r.get("publish_state",String.class),
                     r.get("version",Long.class),r.get("review_revision",Long.class),r.get("writable",Boolean.class),
-                    r.get("current_confirmation_id",UUID.class),r.get("previous_confirmation_id",UUID.class)));
+                    r.get("current_confirmation_id",UUID.class),r.get("previous_confirmation_id",UUID.class),
+                    r.get("migration_projection_version",Long.class)==null?0:r.get("migration_projection_version",Long.class)));
     }
 
     // 自动分流不产生人工事件。人工处置、显式确认或上次可靠继承才可作为下一版的人工决定。
-    private static final String SELECT_ITEMS = """
-            select i.*, r.manifest->'displayEvidence'->'items'->(i.id::text) as display_evidence,
+    private static final String MANUAL_DECISION = """
                 (i.origin='MANUAL' or i.inheritance @> '{"manualDecision":true}'::jsonb
                 or exists (select 1 from report_review_events e where e.report_id=i.report_id and e.item_id=i.id)
                 or exists (select 1 from report_fix_list_items f where f.report_id=i.report_id and f.item_id=i.id
                            and f.review_state=i.review_state)) as has_manual_decision
+            """;
+    private static final String SELECT_ITEMS = """
+            select i.*, r.manifest->'displayEvidence'->'items'->(i.id::text) as display_evidence,
+            """ + MANUAL_DECISION + """
             from report_review_items i left join report_review_runs r on r.report_id=i.report_id where i.report_id=?
             """;
+
+    /** 继承只需要人工事实和迁移标量，不能逐项解压报告的展示快照。 */
+    public List<Map<String,Object>> inheritanceItems(UUID reportId) {
+        return dsl.fetch("""
+                select i.id,i.origin,i.identity_hash,i.evidence_hash,i.review_state,i.restore_state,
+                    i.exclusion_reason,i.exclusion_reason_en,i.title,i.title_en,i.relative_path,
+                    i.start_line,i.start_column,i.end_line,i.end_column,i.source_content_hash,
+                    i.snippet_hash,i.manual_details,i.created_by,
+                    case when i.origin='MANUAL' then i.original_snapshot
+                         else jsonb_strip_nulls(jsonb_build_object(
+                           'migrationState',i.original_snapshot->'migrationState',
+                           'migrationRunId',i.original_snapshot->'migrationRunId',
+                           'migrationResultVersion',i.original_snapshot->'migrationResultVersion',
+                           'migrationPublicationOperationId',i.original_snapshot->'migrationPublicationOperationId',
+                           'migrationInputSourceRevisionId',i.original_snapshot->'migrationInputSourceRevisionId',
+                           'migrationResultCommit',i.original_snapshot->'migrationResultCommit')) end as original_snapshot,
+                """ + MANUAL_DECISION + """
+                from report_review_items i where i.report_id=? order by i.created_at,i.id
+                """, reportId).map(this::mapProjection);
+    }
+
+    /** 迁移输入保留原始扫描事实，不加载报告展示 manifest，也不补算展示字段。 */
+    public List<Map<String,Object>> migrationItems(UUID reportId) {
+        return dsl.fetch("""
+                select i.id,i.origin,i.source_type,i.source_ref_id,i.original_snapshot,
+                    i.title,i.relative_path,i.start_line,i.end_line,i.review_state,r.project_id
+                from report_review_items i join report_review_runs r on r.report_id=i.report_id
+                where i.report_id=? order by i.created_at,i.id
+                """,reportId).map(this::mapProjection);
+    }
+
+    public long migrationItemCount(UUID reportId) {
+        return dsl.fetchOne("""
+                select count(*) as total from report_review_items
+                where report_id=? and origin='SCANNER'
+                  and jsonb_typeof(original_snapshot->'evidence'->'scannerFindingId')='string'
+                  and length(btrim(original_snapshot->'evidence'->>'scannerFindingId'))>0
+                """,reportId).get("total",Long.class);
+    }
 
     public Optional<Map<String,Object>> item(UUID reportId, UUID itemId) {
         return dsl.fetchOptional(SELECT_ITEMS + " and i.id=?",reportId,itemId).map(this::map);
@@ -292,8 +340,7 @@ public class ReviewWorkspaceRepository {
     }
 
     Map<String,Object> map(Record row) {
-        Map<String,Object> result=new LinkedHashMap<>();
-        row.intoMap().forEach((key,value) -> result.put(camel(key),decode(value)));
+        Map<String,Object> result=mapProjection(row);
         if(result.containsKey("originalSnapshot")) {
             boolean fixed=result.get("displayEvidence")!=null;
             if(!fixed) {
@@ -302,6 +349,12 @@ public class ReviewWorkspaceRepository {
             }
             result.put("displayEvidenceOrigin",fixed?"SNAPSHOT":"READ_TIME");
         }
+        return result;
+    }
+
+    private Map<String,Object> mapProjection(Record row) {
+        Map<String,Object> result=new LinkedHashMap<>();
+        row.intoMap().forEach((key,value) -> result.put(camel(key),decode(value)));
         return result;
     }
 

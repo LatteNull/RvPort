@@ -15,8 +15,11 @@ public class ReportReviewPublication {
     private final ReportOrganizationRepository files;
     private final DSLContext dsl;
     private final ReportInputSelectionPolicy policy;
-    public ReportReviewPublication(ReviewWorkspaceRepository reviews,ReportRepository reports,ReportOrganizationRepository files,DSLContext dsl,ReportInputSelectionPolicy policy) {
+    private final cn.rvport.backend.source.baseline.SourceReportPublicationGuard sourceGuard;
+    public ReportReviewPublication(ReviewWorkspaceRepository reviews,ReportRepository reports,ReportOrganizationRepository files,DSLContext dsl,ReportInputSelectionPolicy policy,
+            cn.rvport.backend.source.baseline.SourceReportPublicationGuard sourceGuard) {
         this.reviews=reviews; this.reports=reports; this.files=files; this.dsl=dsl; this.policy=policy;
+        this.sourceGuard=sourceGuard;
     }
     @Transactional
     public ReportView publish(UUID report,ReportReviewManifest manifest,ReportAiReviewRuntime.Reviewed reviewed,
@@ -26,8 +29,10 @@ public class ReportReviewPublication {
         if(manifest.baseReportId()!=null) {
             var base=reviews.draft(manifest.baseReportId()).orElseThrow(()->conflict("REPORT_REVIEW_BASE_CHANGED"));
             if(base.reviewRevision()!=manifest.baseReviewRevision()) throw conflict("REPORT_REVIEW_BASE_CHANGED");
+            if(manifest.baseMigrationProjectionVersion()!=null && base.migrationProjectionVersion()!=manifest.baseMigrationProjectionVersion())
+                throw conflict("REPORT_REVIEW_BASE_CHANGED");
         }
-        boolean current=manifest.contextHash().equals(policy.current(manifest.projectId()).contextHash());
+        boolean current=manifest.contextHash().equals(policy.current(manifest.projectId()).contextHash()) && sourceGuard.current(report,manifest);
         if(current) reviews.supersede(manifest.projectId());
         reviews.initializeDraft(report,current,manifest.items(),reviewed.results());
         for(var file:manifest.source().files()) files.upsertFileContext(new ReportFileContextView(UUID.randomUUID(),report,manifest.sourceRevisionId(),

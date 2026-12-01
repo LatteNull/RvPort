@@ -159,6 +159,8 @@ def run(command, env, deadline, cancelled):
         cli_command = local_command(command, url)
         if env.get('RVPORT_OCX_REVIEW_WORKSPACE'):
             codex_env['RVPORT_REPORT_REVIEW_SANDBOX'] = env['RVPORT_OCX_REVIEW_WORKSPACE']
+            if env.get('RVPORT_SANDBOX_WRITABLE_SOURCE') == '1':
+                codex_env['RVPORT_SANDBOX_WRITABLE_SOURCE'] = '1'
             cli_command = [sys.executable, str(home / 'report_review_sandbox.py'), *cli_command]
         codex = subprocess.Popen(cli_command, env=codex_env)
         while time.monotonic() < deadline and not cancelled.is_set():

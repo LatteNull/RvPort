@@ -25,6 +25,21 @@ class TaskDispatchServiceTests {
     private final TaskDispatchService service = new TaskDispatchService(queueClient, repository, eventService);
 
     @Test
+    void recoveredTaskKeepsAttemptNumberAndPublishFailureLeavesDurablePendingState() {
+        TaskView initial = task(TaskStatus.PENDING, 40);
+        TaskView pending = new TaskView(initial.id(), initial.projectId(), "REPORT_GENERATE", initial.status(), 40,
+                "recover", initial.createdBy(), initial.createdAt(), null, null, null, 60, "WORKER_LOST", "recover", 2);
+        service.publishAndMarkQueued(pending);
+        var message = ArgumentCaptor.forClass(TaskQueueMessage.class);
+        verify(queueClient).publish(message.capture());
+        assertThat(message.getValue().attempt()).isEqualTo(3);
+        org.mockito.Mockito.reset(queueClient, repository);
+        org.mockito.Mockito.doThrow(new IllegalStateException("broker unavailable")).when(queueClient).publish(any());
+        assertThatThrownBy(() -> service.publishAndMarkQueued(pending)).hasMessage("broker unavailable");
+        verify(repository, never()).markQueued(any());
+    }
+
+    @Test
     void publishesMessageMarksTaskQueuedAndAppendsEvent() {
         TaskView pending = task(TaskStatus.PENDING, 0);
         TaskView queued = task(TaskStatus.QUEUED, 0);

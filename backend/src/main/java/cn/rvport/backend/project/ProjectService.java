@@ -32,6 +32,7 @@ public class ProjectService {
     private final ProjectContextService projectContextService;
     private final ProjectWorkflowStatusService workflowStatusService;
     private final TaskRepository taskRepository;
+    private final cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces;
 
     public ProjectService(
             ProjectRepository projectRepository,
@@ -42,7 +43,8 @@ public class ProjectService {
             ProjectAccessService projectAccessService,
             ProjectContextService projectContextService,
             ProjectWorkflowStatusService workflowStatusService,
-            TaskRepository taskRepository
+            TaskRepository taskRepository,
+            cn.rvport.backend.source.baseline.SourceWorkspaceQueryService sourceWorkspaces
     ) {
         this.projectRepository = projectRepository;
         this.sourceService = sourceService;
@@ -53,6 +55,7 @@ public class ProjectService {
         this.projectContextService = projectContextService;
         this.workflowStatusService = workflowStatusService;
         this.taskRepository = taskRepository;
+        this.sourceWorkspaces=sourceWorkspaces;
     }
 
     @Transactional(readOnly = true)
@@ -122,12 +125,14 @@ public class ProjectService {
                 .stream()
                 .map(TaskResponse::from)
                 .toList();
+        var sourceWorkspace=sourceWorkspaces.facts(projectId,actorUserId);
         return new ProjectOverviewResponse(
                 project,
                 new ProjectOverviewResponse.CurrentContextResponse(activeSource, runtimeEnvironmentSummary),
-                workflowStatusService.aggregate(projectId, activeSource, runtimeEnvironmentSummary, context),
+                cn.rvport.backend.source.baseline.SourceWorkflowGate.apply(workflowStatusService.aggregate(projectId, activeSource, runtimeEnvironmentSummary, context),sourceWorkspace),
                 recentTasks,
-                latestTaskEventId
+                latestTaskEventId,
+                sourceWorkspace
         );
     }
 

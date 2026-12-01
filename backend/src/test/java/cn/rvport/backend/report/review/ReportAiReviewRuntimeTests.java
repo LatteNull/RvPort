@@ -77,6 +77,7 @@ class ReportAiReviewRuntimeTests {
                 "key","src/a.c",1,1,1,1,hash,null,null,new ReviewDecision(ReviewState.PENDING_REVIEW,null,null),null,Map.of(),actor));
         var manifest=new ReportReviewManifest(project,revision,"ctx",ReportMode.AI_ENHANCED,null,initial.source(),items,null,null);
         var checkpoints=mock(ReportAiCheckpointRepository.class);
+        when(checkpoints.reserve(any(),any(),anyLong(),anyLong())).thenReturn(new ReportAiCheckpointRepository.Reservation(UUID.randomUUID(),15));
         Map<Integer,List<AiReviewValidator.Result>> saved=new HashMap<>();
         when(checkpoints.find(any(),anyString(),anyString(),anyInt())).thenAnswer(call->Optional.ofNullable(saved.get(call.getArgument(3))));
         doAnswer(call->{saved.put(call.getArgument(3),call.getArgument(4));return null;})
@@ -167,6 +168,7 @@ class ReportAiReviewRuntimeTests {
 
     @Test void checkpointRecoveryRevalidatesSourceAndNeverReexecutesAValidatedBatch() throws Exception {
         var store = mock(ReportAiCheckpointRepository.class);
+        when(store.reserve(any(),any(),anyLong(),anyLong())).thenReturn(new ReportAiCheckpointRepository.Reservation(UUID.randomUUID(),15));
         var batched = new ReportAiReviewRuntime(models, registry, artifacts, json, store);
         var manifest = manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.PENDING_REVIEW);
         var cache = new java.util.concurrent.atomic.AtomicReference<List<AiReviewValidator.Result>>();
@@ -198,5 +200,41 @@ class ReportAiReviewRuntimeTests {
         assertThatThrownBy(() -> service.run(manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.TO_FIX),selection,context))
                 .hasMessage("REPORT_AI_CONFIGURATION_CHANGED");
         verifyNoInteractions(adapter);
+    }
+    @Test void exhaustedDurableBudgetDoesNotCallTheModelAndCannotReuseInvalidCheckpoint() throws Exception {
+        var store=mock(ReportAiCheckpointRepository.class);
+        when(context.publish(any())).thenAnswer(call->((java.util.function.Supplier<?>)call.getArgument(0)).get());
+        when(store.reserve(any(),any(),anyLong(),anyLong())).thenReturn(new ReportAiCheckpointRepository.Reservation(null,0));
+        var runtime=new ReportAiReviewRuntime(models,registry,artifacts,json,store);
+        var manifest=manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.TO_FIX);
+        assertThatThrownBy(()->runtime.run(manifest,selection,context)).isInstanceOfSatisfying(ReportAiFailure.class,
+                error->{assertThat(error.getMessage()).isEqualTo("REPORT_AI_BUDGET_EXHAUSTED");assertThat(error.diagnostics()).containsEntry("validatedItems",0).containsKey("planDigest");});
+        verifyNoInteractions(adapter);
+        when(store.find(any(),anyString(),anyString(),anyInt())).thenReturn(Optional.of(List.of()));
+        assertThatThrownBy(()->runtime.run(manifest,selection,context)).hasMessage("REPORT_AI_OUTPUT_INVALID");
+        verifyNoInteractions(adapter);
+    }
+    @Test void outputAndRecordQuotaFailuresAreTerminalAndNotPartialSuccess() throws Exception {
+        var limits=new ReportAiBudget(1,65536,65536,100,1L<<30,100,7200);
+        var runtime=new ReportAiReviewRuntime(models,registry,artifacts,json,null,limits);
+        when(adapter.run(any())).thenAnswer(call->{
+            AgentRuntimeExecutionRequest request=call.getArgument(0);Files.writeString(request.workspace().resolve("output/results.jsonl"),"x".repeat(101));
+            return new CodexProcessResult(0,false,"","");
+        });
+        assertThatThrownBy(()->runtime.run(manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.TO_FIX),selection,context))
+                .hasMessage("REPORT_AI_OUTPUT_LIMIT_EXCEEDED");
+        assertThatThrownBy(()->ReportAiReviewRuntime.readLine(new java.io.StringReader("x".repeat(1024*1024+1))))
+                .hasMessage("REPORT_AI_OUTPUT_LIMIT_EXCEEDED");
+        assertThat(ReportAiReviewRuntime.readLine(new java.io.StringReader(""))).isNull();
+    }
+    @Test void queueOnlyDeadlineRefundsReservationWithoutRefundingPriorAttemptBudget() throws Exception {
+        var store=mock(ReportAiCheckpointRepository.class);var reservation=new ReportAiCheckpointRepository.Reservation(UUID.randomUUID(),10);
+        when(context.publish(any())).thenAnswer(call->((java.util.function.Supplier<?>)call.getArgument(0)).get());
+        when(store.reserve(any(),any(),anyLong(),anyLong())).thenReturn(reservation);
+        when(adapter.run(any())).thenReturn(new CodexProcessResult(-1,true,"","RVPORT_OCX_QUEUE_DEADLINE","",
+                new ProcessExecutionDiagnostics(10000,0,0,10000,true)));
+        var runtime=new ReportAiReviewRuntime(models,registry,artifacts,json,store);
+        assertThatThrownBy(()->runtime.run(manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.TO_FIX),selection,context)).hasMessage("REPORT_AI_TIMEOUT");
+        verify(store).settle(context.task().id(),context.attemptId(),reservation,0);verify(store,never()).save(any(),any(),any(),anyInt(),any());
     }
 }

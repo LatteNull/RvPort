@@ -17,7 +17,8 @@ ARG NODE_VERSION=22.23.2
 ARG NPM_REGISTRY=https://registry.npmjs.com
 ARG PI_PACKAGE=@mariozechner/pi-coding-agent@0.73.0
 
-RUN echo "Types: deb" > /etc/apt/sources.list.d/rvport.sources \
+RUN rm -f /etc/apt/sources.list.d/ubuntu.sources \
+    && echo "Types: deb" > /etc/apt/sources.list.d/rvport.sources \
     && echo "URIs: ${APT_URI}" >> /etc/apt/sources.list.d/rvport.sources \
     && echo "Suites: noble noble-updates noble-backports" >> /etc/apt/sources.list.d/rvport.sources \
     && echo "Components: main universe restricted multiverse" >> /etc/apt/sources.list.d/rvport.sources \
@@ -81,7 +82,11 @@ RUN python3 -m pip install --no-cache-dir --break-system-packages \
 
 # 入口适配脚本
 COPY backend/executor/entrypoint.sh /opt/rvport/entrypoint.sh
-RUN chmod +x /opt/rvport/entrypoint.sh \
+RUN sed -i 's/\r$//' /opt/rvport/entrypoint.sh \
+    && chmod +x /opt/rvport/entrypoint.sh \
+    && if /opt/rvport/entrypoint.sh >/tmp/entrypoint-check.log 2>&1; then exit 1; fi \
+    && grep -q 'MODEL' /tmp/entrypoint-check.log \
+    && rm /tmp/entrypoint-check.log \
     && git config --global --add safe.directory '*'
 
 ENV PATH="/usr/local/bin:${PATH}"

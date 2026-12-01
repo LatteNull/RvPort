@@ -94,7 +94,7 @@ class AiMigrationAgentRuntimeContainerTests {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
         var captured = new java.util.concurrent.atomic.AtomicReference<Path>();
-        when(containers.execute(eq(taskId), any(Path.class), any(Path.class), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(), any()))
                 .thenAnswer(invocation -> {
                     Path workerWs = invocation.getArgument(1);
                     Path hostWs = invocation.getArgument(2);
@@ -140,7 +140,7 @@ class AiMigrationAgentRuntimeContainerTests {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
         var registered = new java.util.concurrent.atomic.AtomicReference<cn.rvport.backend.worker.CancellableResource>();
-        when(containers.execute(eq(taskId), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             // 模拟 ExecutorContainerService：容器启动后把"杀容器"交给调用方登记
             @SuppressWarnings("unchecked")
             java.util.function.Consumer<Runnable> register = invocation.getArgument(5);
@@ -168,7 +168,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void 容器失败与超时语义透传() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.execute(eq(taskId), any(), any(), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ExecutorContainerResult(1, false, "", "boom", "boom"));
         assertThatThrownBy(() -> service("container").run(projection(), sourceRoot, selection, context))
                 .isInstanceOf(IOException.class).hasMessage("AI_MIGRATION_AGENT_FAILED");
@@ -180,7 +180,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void 容器超时映射() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.execute(eq(taskId), any(), any(), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ExecutorContainerResult(-1, true, "", "", ""));
         assertThatThrownBy(() -> service("container").run(projection(), sourceRoot, selection, context))
                 .hasMessage("AI_MIGRATION_AGENT_TIMEOUT");
@@ -191,7 +191,7 @@ class AiMigrationAgentRuntimeContainerTests {
         // 技能由宿主侧 git 卷提供（管理端更新），容器路径不得在每次运行时克隆仓库
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.execute(eq(taskId), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path workerWs = invocation.getArgument(1);
             Files.writeString(workerWs.resolve("output/migration_result.json"),
                     "{\"entries\":[{\"id\":\"finding:a\",\"status\":\"DONE\"}]}");
@@ -214,7 +214,7 @@ class AiMigrationAgentRuntimeContainerTests {
         var same = new AiMigrationAgentRuntime(models, registry, json, props, containers, skillRepository);
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.execute(eq(taskId), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path workerWs = invocation.getArgument(1);
             Path hostWs = invocation.getArgument(2);
             assertThat(hostWs).isEqualTo(workerWs.toAbsolutePath().normalize());

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties("sourceBaseline")
 public record KbScanInput(
         UUID projectId,
         UUID scanRunId,

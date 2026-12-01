@@ -34,6 +34,115 @@ public class MigrationStatusWriter {
     public record StatusEntry(String itemId, String state) {
     }
 
+    /** 已验证发布的状态投影以版本登记；重试不能覆盖后来的回滚版本。 */
+    @org.springframework.transaction.annotation.Transactional
+    public void stage(UUID reportId,UUID runId,long version,Map<String,Object> publication,UUID inputSource,List<StatusEntry> entries) {
+        if(version<1)throw new IllegalArgumentException("MIGRATION_RESULT_VERSION_INVALID");
+        for(var entry:entries) if(!java.util.Set.of("MIGRATED","MIGRATION_NO_WORK","MIGRATION_PENDING","NOT_MIGRATED").contains(entry.state()))
+            throw new IllegalArgumentException("MIGRATION_STATE_INVALID");
+        var payload=new java.util.LinkedHashMap<String,Object>();payload.put("entries",entries);payload.put("publication",publication);
+        payload.put("inputSourceRevisionId",inputSource.toString());
+        String encoded=jsonb(payload);
+        // 不能为尚未完成项目发布的模型输出登记可用投影。
+        if(!Boolean.TRUE.equals(dsl.fetchOne("""
+                select exists(select 1 from source_ai_validated_results v join ai_migration_runs r on r.id=v.run_id
+                    where v.run_id=? and r.report_id=? and v.response is not null
+                      and ((?=1 and v.response=?::jsonb) or exists(select 1 from source_migration_publications p
+                        where p.run_id=r.id and p.result_version=? and p.operation_id::text=? and p.project_result_commit=?)))
+                """,runId,reportId,version,jsonb(publication),version,publication.get("operationId"),publication.get("commit")).get(0,Boolean.class)))throw new IllegalStateException("MIGRATION_PUBLICATION_REQUIRED");
+        dsl.execute("""
+                insert into report_migration_projection_jobs(run_id,result_version,report_id,state,payload)
+                values(?,?,?,'PENDING',?::jsonb) on conflict do nothing
+                """,runId,version,reportId,encoded);
+        var actual=dsl.fetchOne("select payload=?::jsonb as same from report_migration_projection_jobs where run_id=? and result_version=? and report_id=?",
+                encoded,runId,version,reportId);
+        if(actual==null || !Boolean.TRUE.equals(actual.get("same",Boolean.class)))throw new IllegalStateException("MIGRATION_PROJECTION_CONFLICT");
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void apply(UUID reportId,UUID runId,long version) {
+        var report=dsl.fetchOne("select project_id from report_review_runs where report_id=?",reportId);
+        if(report==null)throw new IllegalStateException("MIGRATION_REPORT_MISSING");
+        UUID project=report.get(0,UUID.class);
+        dsl.fetch("select pg_advisory_xact_lock(hashtextextended('rvport-kb-context:' || cast(? as text),0))",project);
+        dsl.fetch("select id from projects where id=? for update",project);
+        var job=dsl.fetchOne("select state,payload from report_migration_projection_jobs where report_id=? and run_id=? and result_version=? for update",reportId,runId,version);
+        if(job==null)throw new IllegalStateException("MIGRATION_PROJECTION_MISSING");
+        if(!"PENDING".equals(job.get("state",String.class)))return;
+        if(Boolean.TRUE.equals(dsl.fetchOne("select exists(select 1 from report_migration_projection_jobs where run_id=? and report_id=? and result_version>?)",runId,reportId,version).get(0,Boolean.class))) {
+            dsl.execute("update report_migration_projection_jobs set state='SUPERSEDED',updated_at=now() where report_id=? and run_id=? and result_version=?",reportId,runId,version);return;
+        }
+        try {
+            var payload=mapper.readTree(job.get("payload",org.jooq.JSONB.class).data());
+            var publication=payload.path("publication");
+            for(var entry:payload.path("entries")) {
+                Map<String,Object> state=new java.util.LinkedHashMap<>();state.put("migrationState",entry.path("state").asText());
+                state.put("migrationRunId",runId.toString());state.put("migrationResultVersion",version);
+                state.put("migrationPublicationOperationId",publication.path("operationId").asText());
+                state.put("migrationInputSourceRevisionId",payload.path("inputSourceRevisionId").asText());
+                state.put("migrationResultCommit",publication.path("commit").asText());
+                dsl.execute("""
+                        update report_review_items i set original_snapshot=i.original_snapshot || ?::jsonb
+                        where i.report_id=? and i.origin='SCANNER' and i.original_snapshot->'evidence'->>'scannerFindingId'=?
+                          and not exists(select 1 from ai_migration_runs newer join ai_migration_runs current_run on current_run.id=?
+                            where newer.id::text=i.original_snapshot->>'migrationRunId'
+                              and (newer.created_at,newer.id)>(current_run.created_at,current_run.id))
+                        """,jsonb(state),reportId,entry.path("itemId").asText(),runId);
+            }
+        } catch(java.io.IOException ex) {throw new IllegalStateException("MIGRATION_PROJECTION_INVALID",ex);}
+        dsl.execute("update report_review_drafts set migration_projection_version=migration_projection_version+1,version=version+1,review_revision=review_revision+1,updated_at=now() where report_id=?",reportId);
+        dsl.execute("update report_migration_projection_jobs set state='APPLIED',reason_code=null,updated_at=now() where report_id=? and run_id=? and result_version=?",reportId,runId,version);
+        dsl.execute("update ai_migration_runs set summary=coalesce(summary,'{}'::jsonb) || jsonb_build_object('migrationProjectionState','APPLIED','migrationProjectionVersion',?::bigint) where id=?",version,runId);
+    }
+
+    public record Pending(UUID reportId,UUID runId,long version) { }
+    public List<Pending> pending() {
+        return dsl.fetch("""
+                select j.report_id,j.run_id,j.result_version from report_migration_projection_jobs j
+                join ai_migration_runs r on r.id=j.run_id where j.state='PENDING' and r.status='SUCCEEDED'
+                order by j.updated_at limit 100
+                """).map(row->new Pending(row.get("report_id",UUID.class),row.get("run_id",UUID.class),row.get("result_version",Long.class)));
+    }
+    public void diagnostic(Pending job) {
+        dsl.execute("update report_migration_projection_jobs set reason_code='MIGRATION_PROJECTION_RECOVERY_REQUIRED',updated_at=now() where run_id=? and report_id=? and result_version=? and state='PENDING'",job.runId(),job.reportId(),job.version());
+    }
+
+    public List<UUID> failedRuns() {
+        return dsl.fetch("""
+                select r.id from ai_migration_runs r join tasks t on t.id=r.task_id
+                where r.report_id is not null and r.status in ('FAILED','CANCELLED','TIMEOUT')
+                  and t.status in ('FAILED','CANCELLED','TIMEOUT') and r.summary->>'failureProjectionState' is distinct from 'APPLIED'
+                order by r.created_at limit 100
+                """).getValues("id",UUID.class);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void applyFailure(UUID runId) {
+        var row=dsl.fetchOne("select r.project_id,r.report_id,r.summary from ai_migration_runs r where r.id=?",runId);
+        if(row==null)return;
+        UUID project=row.get("project_id",UUID.class),report=row.get("report_id",UUID.class);
+        dsl.fetch("select pg_advisory_xact_lock(hashtextextended('rvport-kb-context:' || cast(? as text),0))",project);
+        dsl.fetch("select id from projects where id=? for update",project);
+        if(!Boolean.TRUE.equals(dsl.fetchOne("""
+                select exists(select 1 from ai_migration_runs r join tasks t on t.id=r.task_id where r.id=?
+                    and r.status in ('FAILED','CANCELLED','TIMEOUT') and t.status in ('FAILED','CANCELLED','TIMEOUT')
+                    and r.summary->>'failureProjectionState' is distinct from 'APPLIED')
+                """,runId).get(0,Boolean.class)))return;
+        int changed=dsl.execute("""
+                update report_review_items i set original_snapshot=(i.original_snapshot
+                    - 'migrationPublicationOperationId' - 'migrationResultCommit' - 'migrationInputSourceRevisionId') || jsonb_build_object(
+                    'migrationState','MIGRATION_FAILED','migrationRunId',?::text,'migrationResultVersion',0)
+                from ai_migration_runs current_run where current_run.id=? and i.report_id=current_run.report_id and i.origin='SCANNER'
+                  and i.original_snapshot->'evidence'->>'scannerFindingId' in
+                    (select jsonb_array_elements_text(coalesce(current_run.summary->'projectedItemIds','[]'::jsonb)))
+                  and not exists(select 1 from ai_migration_runs newer where newer.id::text=i.original_snapshot->>'migrationRunId'
+                    and (newer.created_at,newer.id)>(current_run.created_at,current_run.id))
+                  and not exists(select 1 from report_migration_projection_jobs j where j.run_id=current_run.id and j.state='APPLIED')
+                """,runId.toString(),runId);
+        if(changed>0)dsl.execute("update report_review_drafts set migration_projection_version=migration_projection_version+1,version=version+1,review_revision=review_revision+1,updated_at=now() where report_id=?",report);
+        dsl.execute("update ai_migration_runs set summary=coalesce(summary,'{}'::jsonb) || '{\"failureProjectionState\":\"APPLIED\"}'::jsonb where id=?",runId);
+    }
+
     /**
      * 按运行结果回写报告条目状态。返回成功更新的条目数（诊断用）。
      * 找不到匹配条目（报告已重生成等）不报错——快照重建是最终一致器（D4）。

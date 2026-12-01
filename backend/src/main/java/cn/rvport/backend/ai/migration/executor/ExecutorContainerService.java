@@ -29,8 +29,8 @@ public class ExecutorContainerService {
     private final DockerCli cli;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public ExecutorContainerService(AiMigrationExecutorProperties executorProperties) {
-        this(new ExecutorContainerProperties(executorProperties.image(), executorProperties.dockerTimeout()),
+    public ExecutorContainerService(AiMigrationExecutorProperties executorProperties, ExecutorIsolationProperties isolation) {
+        this(new ExecutorContainerProperties(executorProperties.image(), executorProperties.dockerTimeout(), isolation),
                 new ProcessDockerCli());
     }
 
@@ -75,19 +75,28 @@ public class ExecutorContainerService {
             Map<String, String> environment,
             CancellationToken cancellation,
             java.util.function.Consumer<Runnable> registerCancellation) throws IOException, InterruptedException {
-        String containerName = ExecutorContainerCommandFactory.containerName(taskId);
+        return executeAttempt(taskId,workspace,hostWorkspace,environment,cancellation,registerCancellation,taskId);
+    }
+
+    /** 真实 Worker 必须传领取 attempt，避免迟到取消杀掉同任务的新执行器。 */
+    public ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
+            CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId)
+            throws IOException,InterruptedException {
+        java.util.Objects.requireNonNull(attemptId,"AI_MIGRATION_ATTEMPT_REQUIRED");
+        String containerName = ExecutorContainerCommandFactory.containerName(taskId)+(attemptId.equals(taskId)?"":"-"+attemptId);
         // 重试场景的孤儿容器：--rm 容器异常残留（如 daemon 重启窗口）时先移除。
-        cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(containerName));
+        if(cli.ownsContainer(containerName))cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(containerName));
 
         List<String> command = ExecutorContainerCommandFactory.runCommand(
-                properties.image(), containerName, workspace, hostWorkspace, environment, Map.of());
+                properties.image(), containerName, workspace, hostWorkspace, environment, Map.of(), properties.isolation());
         log.info("executor container starting name={} image={}", containerName, properties.image());
 
         DockerCli.ProcessHandle process = cli.start(command);
         AtomicBoolean killed = new AtomicBoolean(false);
         Runnable killOnce = () -> {
             if (killed.compareAndSet(false, true)) {
-                cli.runQuiet(ExecutorContainerCommandFactory.killCommand(containerName));
+                process.abort();
+                if(cli.ownsContainer(containerName))cli.runQuiet(ExecutorContainerCommandFactory.killCommand(containerName));
                 log.info("executor container killed name={}", containerName);
             }
         };
@@ -123,6 +132,8 @@ public class ExecutorContainerService {
                 log.warn("executor container timed out name={} timeout={}s", containerName,
                         properties.dockerTimeout().toSeconds());
             }
+        } catch(IOException|InterruptedException|RuntimeException failure) {
+            killOnce.run();throw failure;
         } finally {
             if (killer != null) {
                 killer.interrupt();
@@ -178,7 +189,12 @@ public class ExecutorContainerService {
 
         void runQuiet(java.util.List<String> command);
 
+        default boolean ownsContainer(String name) {return false;}
+
+        default List<String> ownedNames(String network) throws IOException,InterruptedException {return List.of();}
+
         interface ProcessHandle {
+            default void abort() { }
             boolean waitFor(Duration timeout, StringBuilder stdout, StringBuilder stderr)
                     throws IOException, InterruptedException;
 
@@ -187,6 +203,35 @@ public class ExecutorContainerService {
     }
 
     static final class ProcessDockerCli implements DockerCli {
+        @FunctionalInterface interface Inspector { Process start(String name) throws IOException; }
+        private final Inspector inspector;
+        ProcessDockerCli() {
+            this(name -> new ProcessBuilder("docker","inspect","--format",
+                    "{{index .Config.Labels \"rvport.role\"}}|{{index .Config.Labels \"rvport.executor.name\"}}",name)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start());
+        }
+        ProcessDockerCli(Inspector inspector) { this.inspector=inspector; }
+        @Override public List<String> ownedNames(String network)throws IOException,InterruptedException {
+            var handle=start(List.of("docker","ps","-a","--filter","label=rvport.role=ai-executor",
+                    "--filter","label=rvport.executor.network="+network,"--format","{{.Names}}"));
+            StringBuilder out=new StringBuilder();
+            try {
+                if(!handle.waitFor(Duration.ofSeconds(5),out,new StringBuilder()) || handle.exitValue()!=0)return List.of();
+                return out.toString().lines().filter(name->!name.isBlank()).limit(1000).toList();
+            } finally {handle.abort();}
+        }
+        @Override public boolean ownsContainer(String name) {
+            if(!name.matches("rvport-executor-[0-9a-f-]{36,73}"))return false;
+            try {
+                var process=inspector.start(name);
+                try {
+                    if(!process.waitFor(5,TimeUnit.SECONDS))return false;
+                    byte[] bytes=process.getInputStream().readNBytes(1024);
+                    return process.exitValue()==0 && ("ai-executor|"+name).equals(new String(bytes,StandardCharsets.UTF_8).trim());
+                } finally {if(process.isAlive())process.destroyForcibly();}
+            } catch(IOException ex) {return false;}
+            catch(InterruptedException ex) {Thread.currentThread().interrupt();return false;}
+        }
         @Override
         public ProcessHandle start(java.util.List<String> command) throws IOException {
             ProcessBuilder builder = new ProcessBuilder(command);
@@ -197,6 +242,10 @@ public class ExecutorContainerService {
             Thread outReader = reader(process.getInputStream(), stdout);
             Thread errReader = reader(process.getErrorStream(), stderr);
             return new ProcessHandle() {
+                @Override public void abort() {
+                    process.descendants().forEach(java.lang.ProcessHandle::destroyForcibly);
+                    process.destroyForcibly();
+                }
                 @Override
                 public boolean waitFor(Duration timeout, StringBuilder out, StringBuilder err2)
                         throws IOException, InterruptedException {
@@ -238,11 +287,11 @@ public class ExecutorContainerService {
             Thread thread = new Thread(() -> {
                 try (var reader = new java.io.BufferedReader(
                         new java.io.InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
+                    char[] chunk=new char[8192];int count;
+                    while ((count = reader.read(chunk)) != -1) {
                         synchronized (sink) {
                             if (sink.length() < 4 * OUTPUT_LIMIT_CHARS) {
-                                sink.append(line).append('\n');
+                                sink.append(chunk,0,Math.min(count,4*OUTPUT_LIMIT_CHARS-sink.length()));
                             }
                         }
                     }

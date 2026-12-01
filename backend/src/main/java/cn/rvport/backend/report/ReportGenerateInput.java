@@ -2,6 +2,7 @@ package cn.rvport.backend.report;
 
 import java.util.UUID;
 
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties("sourceBaseline")
 public record ReportGenerateInput(
         UUID projectId,
         UUID sourceRevisionId,

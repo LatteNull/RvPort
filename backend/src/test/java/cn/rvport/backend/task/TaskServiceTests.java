@@ -27,6 +27,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @ExtendWith(MockitoExtension.class)
 class TaskServiceTests {
+    @Test void reportTaskDetailsExposeSafeDiagnosticsAfterAccessCheck() {
+        UUID id=UUID.randomUUID(),project=UUID.randomUUID(),actor=UUID.randomUUID();
+        var report=new TaskView(id,project,RvPortTaskTypes.REPORT_GENERATE,TaskStatus.FAILED,0,null,actor,null,null,null,null,60,null,null,0);
+        when(projectAccessService.requireTaskAccess(id,actor,false)).thenReturn(report);
+        when(taskRepository.reportDiagnostics(id)).thenReturn(Optional.of(org.jooq.JSONB.valueOf("{\"limitKind\":\"ITEM_COUNT\",\"retryable\":false}")));
+        assertThat(service().get(id,actor,false).diagnostics()).containsEntry("limitKind","ITEM_COUNT").containsEntry("retryable",false);
+        when(taskRepository.reportDiagnostics(id)).thenReturn(Optional.empty());assertThat(service().get(id,actor,false).diagnostics()).isNull();
+        when(taskRepository.reportDiagnostics(id)).thenReturn(Optional.of(org.jooq.JSONB.valueOf("{")));
+        assertThatThrownBy(()->service().get(id,actor,false)).hasMessage("REPORT_DIAGNOSTICS_INVALID");
+    }
 
     @Test void configurationIdentityRequiresExplicitSnapshotMatchingOriginalActor() {
         UUID id = UUID.randomUUID(), actor = UUID.randomUUID();
@@ -206,7 +216,7 @@ class TaskServiceTests {
             }
         };
         TaskService service = new TaskService(taskRepository, taskEventService, taskDispatchService, failingMapper,
-                projectAccessService, runtimeHandleRepository, taskCancelQueueClient, taskLogSseBroker, new TaskMetadataResolver());
+                projectAccessService, runtimeHandleRepository, taskCancelQueueClient, taskLogSseBroker, new TaskMetadataResolver(), sourceGate());
 
         assertThatThrownBy(() -> service.create(new TaskCreateCommand(
                 UUID.randomUUID(),
@@ -344,6 +354,10 @@ class TaskServiceTests {
 
     private TaskService service() {
         return new TaskService(taskRepository, taskEventService, taskDispatchService, new ObjectMapper(),
-                projectAccessService, runtimeHandleRepository, taskCancelQueueClient, taskLogSseBroker, new TaskMetadataResolver());
+                projectAccessService, runtimeHandleRepository, taskCancelQueueClient, taskLogSseBroker, new TaskMetadataResolver(), sourceGate());
+    }
+    private cn.rvport.backend.source.baseline.SourceTaskGate sourceGate() {
+        var gate=org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceTaskGate.class);
+        org.mockito.Mockito.lenient().when(gate.freeze(any())).thenAnswer(call->call.getArgument(0));return gate;
     }
 }

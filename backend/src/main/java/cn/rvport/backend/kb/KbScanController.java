@@ -29,9 +29,14 @@ import org.springframework.http.ResponseEntity;
 public class KbScanController {
 
     private final KbScanService kbScanService;
+    private final cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     public KbScanController(KbScanService kbScanService) {
-        this.kbScanService = kbScanService;
+        this(kbScanService,null);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public KbScanController(KbScanService kbScanService,cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts) {
+        this.kbScanService = kbScanService;this.sourceFacts=sourceFacts;
     }
 
     @PostMapping("/api/projects/{projectId}/kb-scans")
@@ -60,7 +65,8 @@ public class KbScanController {
             @PathVariable UUID projectId,
             HttpServletRequest request
     ) {
-        return ApiResponse.ok(kbScanService.latest(projectId, principal.id(), principal.superAdmin()), TraceIdFilter.currentTraceId(request));
+        var result=kbScanService.latest(projectId, principal.id(), principal.superAdmin());
+        return ApiResponse.ok(sourceFacts==null?result:sourceFacts.latest(result,projectId,principal.id()), TraceIdFilter.currentTraceId(request));
     }
 
     @GetMapping("/api/kb-scans/{scanId}")

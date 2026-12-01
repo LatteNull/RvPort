@@ -664,6 +664,9 @@ class StageReadinessServiceTests {
     }
 
     private StageReadinessService withKbContext(StageReadinessService service) {
+        var sourceBaseline=org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceBaselineEligibility.class);
+        org.mockito.Mockito.lenient().when(sourceBaseline.readiness(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any())).thenReturn(new StagePrerequisiteResponse("SOURCE_BASELINE",StagePrerequisiteStatus.SATISFIED,null,null,Map.of()));
+        ReflectionTestUtils.setField(service,"sourceBaseline",sourceBaseline);
         var runtimes = org.mockito.Mockito.mock(cn.rvport.backend.project.runtime.ProjectRuntimeEnvironmentRepository.class);
         org.mockito.Mockito.lenient().when(runtimes.find(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
             UUID project = call.getArgument(0);

@@ -52,8 +52,10 @@ public class ReviewSnapshotFactory {
                 Object state=previousOriginal.get("migrationState");
                 if(state!=null){
                     original.put("migrationState",state);
-                    Object previousRun=previousOriginal.get("migrationRunId");
-                    if(previousRun!=null) original.put("migrationRunId",previousRun);
+                    for(String key:List.of("migrationRunId","migrationResultVersion","migrationPublicationOperationId",
+                            "migrationInputSourceRevisionId","migrationResultCommit")) {
+                        Object value=previousOriginal.get(key);if(value!=null)original.put(key,value);
+                    }
                 }
             }
             boolean automatic = old != null && (!Boolean.TRUE.equals(old.get("hasManualDecision"))

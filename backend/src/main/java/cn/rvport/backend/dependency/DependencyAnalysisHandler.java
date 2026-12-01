@@ -44,6 +44,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DependencyAnalysisHandler implements TaskHandler {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.baseline.SourceAnalysisFacts sourceFacts;
 
     private static final Logger log = LoggerFactory.getLogger(DependencyAnalysisHandler.class);
     private static final String TOOL_NAME = "rvport-dependency-analysis";
@@ -167,6 +169,7 @@ public class DependencyAnalysisHandler implements TaskHandler {
                     "html"
             ), context);
             context.publish(() -> {
+                if(sourceFacts!=null)sourceFacts.record(context,run.sourceRevisionId(),summary);
                 repository.markFinished(run.id(), TaskStatus.SUCCEEDED, summary, warnings);
                 DependencyAnalysisView finished = repository.findById(run.id()).orElse(run);
                 archiveCandidateRegistrar.registerDependencyAnalysis(finished, summary, List.of(jsonArtifact, htmlArtifact));

@@ -17,6 +17,8 @@ class ReportReviewPublicationTests {
     final ReportOrganizationRepository files=mock(ReportOrganizationRepository.class);
     final ReportInputSelectionPolicy policy=mock(ReportInputSelectionPolicy.class);
     final ObjectMapper mapper=new ObjectMapper();
+    final cn.rvport.backend.source.baseline.SourceReportPublicationGuard sourceGuard=mock(cn.rvport.backend.source.baseline.SourceReportPublicationGuard.class);
+    @org.junit.jupiter.api.BeforeEach void sourceReady() { when(sourceGuard.current(any(),any())).thenReturn(true); }
     final ReportAiReviewRuntime.Reviewed empty=new ReportAiReviewRuntime.Reviewed(List.of(),Map.of("execution","NOT_REQUIRED"));
     final ReportSourceSnapshotService.File file=new ReportSourceSnapshotService.File("key","src/a.c","hash",3,UUID.randomUUID(),true,null);
 
@@ -31,7 +33,7 @@ class ReportReviewPublicationTests {
     }
     @Test void newerGenerationOrChangedBaseRejectsPublicationBeforeChangingTheCurrentReport() throws Exception {
         try(var db=new JooqMockDatabase()) {
-            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy);
+            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy,sourceGuard);
             var frozen=manifest(base,List.of());
             when(reviews.latestGeneration(project)).thenReturn(Optional.of(UUID.randomUUID()),Optional.of(report));
             assertThatThrownBy(()->service.publish(report,frozen,empty,Map.of(),"LOW",UUID.randomUUID()))
@@ -93,7 +95,7 @@ class ReportReviewPublicationTests {
     }
     @Test void changedContextProducesReadOnlyHistoryAndKeepsCurrentReport() throws Exception {
         try(var db=new JooqMockDatabase()) {
-            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy);
+            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy,sourceGuard);
             when(reviews.latestGeneration(project)).thenReturn(Optional.of(report));
             when(policy.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project,source,"changed",List.of()));
             service.publish(report,manifest(null,List.of()),empty,Map.of(),"UNKNOWN",UUID.randomUUID());
@@ -104,7 +106,7 @@ class ReportReviewPublicationTests {
     }
     @Test void currentReportPinsScannerFactsAndAttemptReviewSeparatelyFromManualEntries() throws Exception {
         try(var db=new JooqMockDatabase()) {
-            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy);
+            var service=new ReportReviewPublication(reviews,reports,files,db.dsl(),policy,sourceGuard);
             var scanner=item("SCANNER","src/a.c",1);
             var items=List.of(scanner,item("MANUAL","src/a.c",2),item("SCANNER",null,null),item("SCANNER","b.c",null));
             var result=new AiReviewValidator.Result(scanner.id(),AiReviewValidator.Verdict.INSUFFICIENT_EVIDENCE,

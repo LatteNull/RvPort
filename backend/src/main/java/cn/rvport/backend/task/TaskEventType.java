@@ -10,7 +10,10 @@ public enum TaskEventType {
     FAILED("task.failed"),
     CANCELLED("task.cancelled"),
     TIMEOUT("task.timeout"),
-    PROJECT_CONTEXT_CHANGED("project.context.changed");
+    PROJECT_CONTEXT_CHANGED("project.context.changed"),
+    SOURCE_COMMIT_UPDATED("source.commit.updated"),
+    SOURCE_BASELINE_UPDATED("source.baseline.updated"),
+    SOURCE_WORKSPACE_UPDATED("source.workspace.updated");
 
     private final String value;
 

@@ -14,15 +14,29 @@ public class ReportSourceRepository {
     private final ReviewWorkspaceRepository json;
     public ReportSourceRepository(DSLContext dsl, ReviewWorkspaceRepository json) { this.dsl=dsl; this.json=json; }
 
-    /** 最新成功迁移运行（loop change：AI_MIGRATION_RESULT 来源；sourceRevision 经 kb_scan_runs join 取）。 */
+    /** 第五来源只提供已协调的迁移结果来源事实，绑定实际输入和结果源码，不生成新缺陷。 */
     public Optional<Map<String,Object>> migration(UUID project, UUID source) {
         return dsl.fetchOptional("""
                 select r.id,r.status,r.finished_at,r.scan_run_id,r.item_count,r.done_count,r.pending_count,
-                    r.summary,'ai-migration-result.v1' as result_schema_version
-                  from ai_migration_runs r join kb_scan_runs k on k.id=r.scan_run_id
-                  where r.project_id=? and k.source_revision_id=? and r.status='SUCCEEDED'
+                    r.summary,'ai-migration-result.v2:'||j.result_version||':'||coalesce(p.operation_id::text,'NO_CHANGES') as result_schema_version,
+                    v.project_base_commit as input_commit,coalesce(p.project_result_commit,v.project_base_commit) as result_commit,
+                    j.result_version, p.operation_id, 'RESULT_PROVENANCE' as role,j.payload->'entries' as item_results,
+                    coalesce(p.artifact_version,1) as artifact_version,
+                    (select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'type',a.artifact_type,'sha256',a.sha256)), '[]'::jsonb)
+                       from stored_artifacts a where a.owner_type='AI_MIGRATION' and a.owner_id=r.id
+                         and a.artifact_type in ('MIGRATION_DIFF_V'||coalesce(p.artifact_version,1),
+                           'MIGRATION_SOURCE_V'||coalesce(p.artifact_version,1),'MIGRATION_PATCH_SERIES_V'||coalesce(p.artifact_version,1),'MIGRATION_RESULT_V1')) as artifacts,
+                    r.source_revision_id as input_source_revision_id,c.revision_id as result_source_revision_id
+                  from ai_migration_runs r join source_ai_validated_results v on v.run_id=r.id and v.response is not null
+                  join report_migration_projection_jobs j on j.run_id=r.id and j.report_id=r.report_id and j.state='APPLIED'
+                  left join source_migration_publications p on p.run_id=r.id and p.result_version=j.result_version
+                  join source_commit_records c on c.project_id=r.project_id and c.commit_sha=coalesce(p.project_result_commit,v.project_base_commit)
+                  where r.project_id=? and (r.source_revision_id=? or c.revision_id=?) and r.status='SUCCEEDED'
+                    and not exists(select 1 from report_migration_projection_jobs newer where newer.run_id=r.id and newer.result_version>j.result_version)
+                    and not exists(select 1 from report_migration_projection_jobs pending where pending.run_id=r.id and pending.state in ('PENDING','FAILED'))
+                    and not exists(select 1 from migration_rollback_operations pending where pending.run_id=r.id and pending.state in ('PREPARING','PREPARED','PUBLISHED'))
                   order by r.finished_at desc nulls last,r.id desc limit 1
-                """,project,source).map(json::map);
+                """,project,source,source).map(json::map);
     }
 
     public Optional<Map<String,Object>> kb(UUID project, UUID source, UUID environment, long version, UUID build) {

@@ -81,6 +81,22 @@ class MigrationRepoServiceTests {
     // ---- 以下为真实 git 分支（无 git 的镜像自动跳过） ----
 
     @Test
+    void soft回滚标记只记录HEAD树并保留暂存和工作区() throws Exception {
+        var svc=service();Path path=temp.resolve("soft-rollback");Files.createDirectories(path.resolve("source"));
+        Files.writeString(path.resolve("source/a.c"),"baseline\n");svc.initialize(path);String base=svc.commitFirstInit(path);
+        Files.writeString(path.resolve("source/a.c"),"committed\n");String changed=svc.commitAgentFinish(path);
+        Files.writeString(path.resolve("source/a.c"),"unstaged\n");
+        var cli=new Cli();cli.read(path,"reset","--soft",base);
+        String indexBefore=cli.read(path,"write-tree");String marker=svc.commitRollback(path);
+        assertThat(marker).isNotEqualTo(base).isNotEqualTo(changed);
+        assertThat(cli.read(path,"show","HEAD:source/a.c")).isEqualTo("baseline\n");
+        assertThat(cli.read(path,"write-tree")).isEqualTo(indexBefore);
+        assertThat(Files.readString(path.resolve("source/a.c"))).isEqualTo("unstaged\n");
+        assertThat(cli.read(path,"diff","--cached","--name-only")).contains("source/a.c");
+        assertThat(svc.history(path,10).getFirst().label().reason()).isEqualTo("migration-rollback");
+    }
+
+    @Test
     void init与基线提交及幂等() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         var svc = service();

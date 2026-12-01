@@ -47,6 +47,7 @@ public class TaskWorkerService {
     private final WorkerInstanceIdProvider workerInstanceIdProvider;
     private final TaskRetryPolicy taskRetryPolicy = new TaskRetryPolicy();
     private final TaskAttemptService attempts;
+    private final cn.rvport.backend.source.baseline.SourceTaskGate sourceGate;
 
     public TaskWorkerService(
             TaskRepository taskRepository,
@@ -63,7 +64,8 @@ public class TaskWorkerService {
             TaskSecretPayloadService taskSecretPayloadService,
             TaskExecutionRegistry taskExecutionRegistry,
             WorkerInstanceIdProvider workerInstanceIdProvider,
-            TaskAttemptService attempts
+            TaskAttemptService attempts,
+            cn.rvport.backend.source.baseline.SourceTaskGate sourceGate
     ) {
         this.taskRepository = taskRepository;
         this.taskEventService = taskEventService;
@@ -80,6 +82,7 @@ public class TaskWorkerService {
         this.taskExecutionRegistry = taskExecutionRegistry;
         this.workerInstanceIdProvider = workerInstanceIdProvider;
         this.attempts = attempts;
+        this.sourceGate=sourceGate;
     }
 
     public void process(UUID taskId) {
@@ -99,6 +102,7 @@ public class TaskWorkerService {
             return;
         }
         TaskView claimed = claim.task();
+        int effectiveAttempt = Math.max(attempt, claimed.retryCount() + 1);
         TaskRuntimeHandleView runtimeHandle = claim.handle();
 
         Boolean started = current(claim, () -> {
@@ -136,6 +140,7 @@ public class TaskWorkerService {
         taskExecutionRegistry.register(runningTaskHandle);
 
         try {
+            sourceGate.requireExecution(claimed,existing.getInputSnapshot());
             TaskExecutionContext context = new DefaultTaskExecutionContext(
                     claimed,
                     existing.getInputSnapshot(),
@@ -178,6 +183,8 @@ public class TaskWorkerService {
         } catch (TaskAttemptLostException ex) {
             log.info("Task attempt stopped after losing ownership taskId={} handleId={}", taskId, runtimeHandle.id());
         } catch (TaskCancelledException ex) {
+            // 中断已经被转换为业务取消；数据库收尾和队列 ACK 不能继承中断标志。
+            Thread.interrupted();
             TaskView current = taskRepository.findById(claimed.id()).orElse(claimed);
             if (taskRepository.isTerminal(current.status()) && current.status() != TaskStatus.CANCELLED) {
                 return;
@@ -207,16 +214,17 @@ public class TaskWorkerService {
                         claimed.id(), claimed.type(), ex.errorCode(), safeMessage(ex.safeMessage()),
                         ex.getCause().getClass().getName(), safeMessage(ex.getCause().getMessage()), sanitizedThrowable(ex));
             }
-            retryOrFail(claim, attempt, maxAttempts, ex.errorCode(), ex.safeMessage(), ex);
+            retryOrFail(claim, effectiveAttempt, maxAttempts, ex.errorCode(), ex.safeMessage(), ex);
         } catch (ApiException ex) {
             String errorCode = taskErrorCode(ex.code());
             log.warn("Task handler rejected request taskId={} type={} code={} message={}",
                     claimed.id(), claimed.type(), errorCode, ex.getMessage());
-            retryOrFail(claim, attempt, maxAttempts, errorCode, ex.getMessage(), ex);
+            retryOrFail(claim, effectiveAttempt, maxAttempts, errorCode, ex.getMessage(), ex);
         } catch (RuntimeException ex) {
             log.warn("Task handler failed taskId={} type={}", claimed.id(), claimed.type(), ex);
-            retryOrFail(claim, attempt, maxAttempts, TaskErrorCode.HANDLER_FAILED, safeMessage(ex), ex);
+            retryOrFail(claim, effectiveAttempt, maxAttempts, TaskErrorCode.HANDLER_FAILED, safeMessage(ex), ex);
         } finally {
+            Thread.interrupted();
             taskExecutionRegistry.remove(runningTaskHandle);
         }
     }
@@ -229,6 +237,7 @@ public class TaskWorkerService {
             String errorMessage,
             RuntimeException cause
     ) {
+        Thread.interrupted();
         TaskView task = claim.task();
         Boolean retry = current(claim, () -> {
         if (taskRetryPolicy.shouldRetry(errorCode) && attempt < maxAttempts) {

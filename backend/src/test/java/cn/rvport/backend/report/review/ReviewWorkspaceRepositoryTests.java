@@ -15,6 +15,35 @@ import org.junit.jupiter.api.Test;
 class ReviewWorkspaceRepositoryTests {
     final UUID report=UUID.randomUUID(),project=UUID.randomUUID(),source=UUID.randomUUID(),actor=UUID.randomUUID(),item=UUID.randomUUID();
     final ObjectMapper mapper=new ObjectMapper();
+    @Test void inheritanceAndMigrationQueriesNeverReadOrComputeDisplayEvidence() throws Exception {
+        try (var db = new JooqMockDatabase()) {
+            var repo = new ReviewWorkspaceRepository(db.dsl(), mapper);
+            var snapshot = Map.of("migrationState", "MIGRATED", "migrationRunId", UUID.randomUUID().toString());
+            enqueue(db, Map.of("id", item, "origin", "SCANNER", "original_snapshot", JSONB.valueOf(mapper.writeValueAsString(snapshot)),
+                    "has_manual_decision", false));
+            assertThat(repo.inheritanceItems(report)).singleElement().satisfies(row -> {
+                assertThat(row).containsEntry("originalSnapshot", snapshot).containsEntry("hasManualDecision", false);
+                assertThat(row).doesNotContainKeys("displayEvidence", "displayEvidenceOrigin", "aiReview");
+            });
+            assertThat(db.lastExecution().sql()).doesNotContain("r.manifest", "report_review_runs", "display_evidence", "i.*")
+                    .contains("migrationState", "migrationRunId", "i.origin='MANUAL'", "report_review_events", "f.review_state=i.review_state");
+            assertThat(db.lastExecution().bindings()).containsExactly(report);
+            var details = Map.of("snippet", "line", "reason", "reason-only");
+            enqueue(db, Map.of("id", item, "origin", "MANUAL", "manual_details", JSONB.valueOf(mapper.writeValueAsString(details)),
+                    "original_snapshot", JSONB.valueOf(mapper.writeValueAsString(details)), "restore_state", "TO_FIX"));
+            assertThat(repo.inheritanceItems(report)).singleElement().satisfies(row -> assertThat(row)
+                    .containsEntry("manualDetails", details).containsEntry("originalSnapshot", details).containsEntry("restoreState", "TO_FIX")
+                    .doesNotContainKey("displayEvidence"));
+            enqueue(db, Map.of("id", item, "original_snapshot", JSONB.valueOf("{\"evidence\":{\"scannerFindingId\":\"id\"}}")));
+            assertThat(repo.migrationItems(report)).singleElement().satisfies(row -> assertThat(row)
+                    .containsKey("originalSnapshot").doesNotContainKeys("displayEvidence", "displayEvidenceOrigin"));
+            assertThat(db.lastExecution().sql()).doesNotContain("manifest", "display_evidence");
+            enqueue(db, Map.of("total", 3L)); assertThat(repo.migrationItemCount(report)).isEqualTo(3);
+            assertThat(db.lastExecution().sql()).contains("origin='SCANNER'", "jsonb_typeof", "btrim").doesNotContain("manifest", "review_state");
+            enqueue(db, Map.of("total", 0L)); assertThat(repo.migrationItemCount(report)).isZero();
+            db.verifyComplete();
+        }
+    }
     @Test void generationReadIsBoundToProjectSourceAndContextAndNeverWrites() throws Exception {
         try(var db=new JooqMockDatabase()) {
             var repo=new ReviewWorkspaceRepository(db.dsl(),mapper);
@@ -92,7 +121,7 @@ class ReviewWorkspaceRepositoryTests {
             var row=new LinkedHashMap<String,Object>();
             row.put("report_id",report); row.put("project_id",project); row.put("source_revision_id",source); row.put("context_hash","hash");
             row.put("publish_state","CURRENT"); row.put("version",2L); row.put("review_revision",3L); row.put("writable",true);
-            row.put("current_confirmation_id",null); row.put("previous_confirmation_id",null);
+            row.put("current_confirmation_id",null); row.put("previous_confirmation_id",null);row.put("migration_projection_version",0L);
             enqueue(db,row); var draft=repo.draft(report).orElseThrow();
             assertThat(draft).isEqualTo(new ReviewWorkspaceRepository.Draft(report,project,source,"hash","CURRENT",2,3,true,null,null));
             enqueue(db,Map.of("id",item,"original_snapshot",JSONB.valueOf("{\"reason\":\"evidence\"}")));

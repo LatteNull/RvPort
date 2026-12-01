@@ -130,7 +130,7 @@ def test_listener_ownership_and_extra_ports(tmp_path):
         runtime.verify_listeners(10,1234,proc)
 
 
-@pytest.mark.parametrize('scenario', ['ok', 'proxy-failed', 'deadline', 'startup-failed'])
+@pytest.mark.parametrize('scenario', ['ok', 'migration', 'proxy-failed', 'deadline', 'startup-failed'])
 def test_runtime_separates_credentials_and_cleans(tmp_path, monkeypatch, scenario):
     calls = []
     proxy = Mock(); proxy.poll.return_value = None
@@ -156,11 +156,14 @@ def test_runtime_separates_credentials_and_cleans(tmp_path, monkeypatch, scenari
            'OPENAI_MODEL': 'model', 'OPENAI_API_KEY': 'private-key', 'RVPORT_OCX_EXECUTABLE': 'ocx',
            'PATH': '/bin', 'UNRELATED_SECRET': 'other-secret'}
     command = ['codex', 'model_providers.rvport-openai-compatible.base_url="old"']
-    if scenario == 'ok':
+    if scenario in ('ok', 'migration'):
         env['RVPORT_OCX_REVIEW_WORKSPACE'] = '/fixture/review'
+        if scenario == 'migration':
+            env['RVPORT_SANDBOX_WRITABLE_SOURCE'] = '1'
         assert runtime.run(command, env, time.monotonic()+3, cancelled) == 0
         assert calls[1][0][1] == str(tmp_path / 'report_review_sandbox.py')
         assert calls[1][1]['env']['RVPORT_REPORT_REVIEW_SANDBOX'] == '/fixture/review'
+        assert calls[1][1]['env'].get('RVPORT_SANDBOX_WRITABLE_SOURCE') == ('1' if scenario == 'migration' else None)
         assert 'RVPORT_OCX_HOME' not in calls[1][1]['env']
         assert calls[1][1]['env']['OPENAI_API_KEY'] != 'private-key'
     else:

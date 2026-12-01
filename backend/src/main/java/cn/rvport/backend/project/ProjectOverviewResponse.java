@@ -10,8 +10,12 @@ public record ProjectOverviewResponse(
         CurrentContextResponse currentContext,
         WorkflowResponse workflow,
         List<TaskResponse> recentTasks,
-        long latestTaskEventId
+        long latestTaskEventId,
+        java.util.Map<String,Object> sourceWorkspace
 ) {
+    public ProjectOverviewResponse(ProjectResponse project,CurrentContextResponse currentContext,WorkflowResponse workflow,List<TaskResponse> recentTasks,long latestTaskEventId) {
+        this(project,currentContext,workflow,recentTasks,latestTaskEventId,java.util.Map.of());
+    }
     public ProjectOverviewResponse {
         recentTasks = recentTasks == null ? List.of() : List.copyOf(recentTasks);
     }

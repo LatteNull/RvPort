@@ -85,7 +85,7 @@ class AiMigrationRepositoryTests {
             var allFields = new org.jooq.Field<?>[AiMigrationRuns.AI_MIGRATION_RUNS.fields().length + 1];
             System.arraycopy(AiMigrationRuns.AI_MIGRATION_RUNS.fields(), 0, allFields, 0,
                     AiMigrationRuns.AI_MIGRATION_RUNS.fields().length);
-            allFields[allFields.length - 1] = KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID;
+            allFields[allFields.length - 1] = AiMigrationRepository.EFFECTIVE_SOURCE;
             var allValues = new Object[allFields.length];
             var byName = new java.util.HashMap<org.jooq.Field<?>, Object>();
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.ID, runId);
@@ -100,7 +100,7 @@ class AiMigrationRepositoryTests {
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.MODEL_PROFILE_ID, profile);
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.AGENT_RUNTIME_ID, runtime);
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.SUMMARY, JSONB.jsonb("{\"itemCount\":3}"));
-            byName.put(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID, revision);
+            byName.put(AiMigrationRepository.EFFECTIVE_SOURCE, revision);
             for (int i = 0; i < allFields.length; i++) {
                 allValues[i] = byName.get(allFields[i]);
             }
@@ -139,8 +139,8 @@ class AiMigrationRepositoryTests {
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.SUMMARY, JSONB.jsonb(""));
             var allFields = new org.jooq.Field<?>[fields.length + 1];
             System.arraycopy(fields, 0, allFields, 0, fields.length);
-            allFields[fields.length] = KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID;
-            byName.put(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID, revision);
+            allFields[fields.length] = AiMigrationRepository.EFFECTIVE_SOURCE;
+            byName.put(AiMigrationRepository.EFFECTIVE_SOURCE, revision);
             var values = new Object[allFields.length];
             for (int i = 0; i < allFields.length; i++) {
                 values[i] = byName.get(allFields[i]);
@@ -176,8 +176,8 @@ class AiMigrationRepositoryTests {
             // SUMMARY 保持 null：覆盖 fromJsonb 的 null 分支
             var allFields = new org.jooq.Field<?>[fields.length + 1];
             System.arraycopy(fields, 0, allFields, 0, fields.length);
-            allFields[fields.length] = KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID;
-            byName.put(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID, revision);
+            allFields[fields.length] = AiMigrationRepository.EFFECTIVE_SOURCE;
+            byName.put(AiMigrationRepository.EFFECTIVE_SOURCE, revision);
             var values = new Object[allFields.length];
             for (int i = 0; i < allFields.length; i++) {
                 values[i] = byName.get(allFields[i]);
@@ -216,8 +216,8 @@ class AiMigrationRepositoryTests {
             byName.put(AiMigrationRuns.AI_MIGRATION_RUNS.AGENT_RUNTIME_ID, runtime);
             var allFields = new org.jooq.Field<?>[fields.length + 1];
             System.arraycopy(fields, 0, allFields, 0, fields.length);
-            allFields[fields.length] = KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID;
-            byName.put(KbScanRuns.KB_SCAN_RUNS.SOURCE_REVISION_ID, revision);
+            allFields[fields.length] = AiMigrationRepository.EFFECTIVE_SOURCE;
+            byName.put(AiMigrationRepository.EFFECTIVE_SOURCE, revision);
             var values = new Object[allFields.length];
             for (int i = 0; i < allFields.length; i++) {
                 values[i] = byName.get(allFields[i]);

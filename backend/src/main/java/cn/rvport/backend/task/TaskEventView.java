@@ -20,8 +20,17 @@ public record TaskEventView(
         String stageId,
         TaskEventResource resource,
         List<String> changedFields,
-        OffsetDateTime occurredAt
+        OffsetDateTime occurredAt,
+        java.util.Map<String,Object> source,
+        String messageEn
 ) {
+    public TaskEventView(long id,String eventId,UUID projectId,UUID taskId,String taskType,String eventType,TaskStatus status,
+            Integer progress,String message,String logLevel,String logExcerpt,String stageId,TaskEventResource resource,List<String> changedFields,OffsetDateTime occurredAt) {
+        this(id,eventId,projectId,taskId,taskType,eventType,status,progress,message,logLevel,logExcerpt,stageId,resource,changedFields,occurredAt,null,null);
+    }
+    public TaskEventView withSource(java.util.Map<String,Object> source,String messageEn) {
+        return new TaskEventView(id,eventId,projectId,taskId,taskType,eventType,status,progress,message,logLevel,logExcerpt,stageId,resource,changedFields,occurredAt,source,messageEn);
+    }
     public static TaskEventView from(TaskEventsRecord record) {
         return from(record, null, null, TaskEventResource.empty(), List.of());
     }

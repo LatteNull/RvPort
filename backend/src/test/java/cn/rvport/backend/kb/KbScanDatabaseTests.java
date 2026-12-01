@@ -36,7 +36,7 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 仅连接显式提供的隔离测试库；每次创建独立 schema，验证真实迁移和事务。 */
+/** 仅连接显式提供的隔离 PostgreSQL；每次创建独立数据库，验证真实迁移和事务。 */
 @EnabledIfEnvironmentVariable(named = "RVPORT_MIGRATION_TEST_ENABLED", matches = "true")
 class KbScanDatabaseTests {
     @TempDir Path sourcePath;
@@ -44,19 +44,21 @@ class KbScanDatabaseTests {
     JdbcTemplate jdbc;
 
     @Test void upgradesLegacyRowsEnforcesConstraintsOrdersRunsAndSerializesCreation() throws Exception {
-        String schema = "kb_test_" + UUID.randomUUID().toString().replace("-", "");
+        String isolatedDatabase = "kb_test_" + UUID.randomUUID().toString().replace("-", "");
         String baseUrl = System.getenv("RVPORT_MIGRATION_TEST_JDBC_URL");
         String user = System.getenv("RVPORT_MIGRATION_TEST_USERNAME");
         String password = System.getenv("RVPORT_MIGRATION_TEST_PASSWORD");
         var admin = new DriverManagerDataSource(baseUrl, user, password);
-        new JdbcTemplate(admin).execute("create schema " + schema);
-        var dataSource = new DriverManagerDataSource(baseUrl + (baseUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema, user, password);
+        // 历史迁移按全库约束名称检测存在性；独立数据库与实际空库部署一致，不借用其它 schema 的约束。
+        new JdbcTemplate(admin).execute("create database " + isolatedDatabase);
+        String isolatedUrl = baseUrl.replaceFirst("/[^/?]+(\\?.*)?$", "/" + isolatedDatabase + "$1");
+        var dataSource = new DriverManagerDataSource(isolatedUrl, user, password);
         jdbc = new JdbcTemplate(dataSource);
         try {
             try (var connection = dataSource.getConnection()) {
                 var database = new PostgresDatabase();
                 database.setConnection(new JdbcConnection(connection));
-                database.setDefaultSchemaName(schema);
+                database.setDefaultSchemaName("public");
                 try (var liquibase = new Liquibase("db/changelog/db.changelog-master.yaml", new ClassLoaderResourceAccessor(), database)) {
                     var changes = liquibase.getDatabaseChangeLog().getChangeSets();
                     int baseline = (int) changes.stream().takeWhile(change -> !change.getFilePath().contains("/0128-")).count();
@@ -142,8 +144,8 @@ class KbScanDatabaseTests {
             assertThat(context.currentRun(project, source)).isEmpty();
             assertThat(repository.findById(scanSuccess).orElseThrow().status()).isEqualTo(TaskStatus.SUCCEEDED);
         } finally {
-            // schema name is generated locally, never derived from credentials or a caller-supplied path.
-            new JdbcTemplate(admin).execute("drop schema " + schema + " cascade");
+            // 只清理本测试生成的随机数据库，不从凭据或调用方路径构造名称。
+            new JdbcTemplate(admin).execute("drop database " + isolatedDatabase + " with (force)");
         }
     }
 
@@ -154,8 +156,10 @@ class KbScanDatabaseTests {
         var broker = mock(TaskSseBroker.class);
         var broadcaster = mock(TaskSseEventBroadcaster.class);
         var tasks = new TaskRepository(dsl);
+        var sourceGate=mock(cn.rvport.backend.source.baseline.SourceTaskGate.class);
+        when(sourceGate.freeze(any())).thenAnswer(call->call.getArgument(0));
         var taskService = new TaskService(tasks, new TaskEventService(new TaskEventRepository(dsl, mapper), broker, broadcaster),
-                dispatch, mapper, access, null, null, null, new TaskMetadataResolver());
+                dispatch, mapper, access, null, null, null, new TaskMetadataResolver(), sourceGate);
         var audit = mock(AuditLogService.class);
         var properties = new RvPortProperties(null, new RvPortProperties.KbScan(null,null,sourcePath.toString(),
                 null,null,null,"c,cpp","x86","riscv64",null,null), null);

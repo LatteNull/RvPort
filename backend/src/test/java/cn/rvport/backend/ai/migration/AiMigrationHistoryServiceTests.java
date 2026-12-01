@@ -131,6 +131,17 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
+    void 运行工作区及soft回滚不改写已发布条目状态() throws Exception {
+        seedRepo();String base=repo.firstInitHash(runRepo);
+        when(repository.reportIdOf(runId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
+        service.rollback(runId,new AiMigrationHistoryService.RollbackRequest("working-tree",null),actor,false);
+        service.rollback(runId,new AiMigrationHistoryService.RollbackRequest("commit",base),actor,false);
+        org.mockito.Mockito.verifyNoInteractions(statusWriter);
+        assertThat(Files.readString(runRepo.resolve("source/src/a.c"))).contains("__riscv");
+        assertThat(repo.gitRead(runRepo,"show","HEAD:source/src/a.c")).isEqualTo("int a;\n");
+    }
+
+    @Test
     void 回滚三原语与marker() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
@@ -268,7 +279,7 @@ class AiMigrationHistoryServiceTests {
                 Map.of("originalSnapshot", Map.of("evidence", Map.of("scannerFindingId", "f3"))), // 无文件 → 按 "" 处理
                 Map.of()));                                                                     // 无 originalSnapshot → 跳过
         // a.c 在基线→HEAD 间已变更（seedRepo 改写），不动；其余重算
-        service.rollback(runId, new AiMigrationHistoryService.RollbackRequest("commit", repo.headHash(runRepo).orElseThrow()), actor, false);
+        service.rollback(runId, new AiMigrationHistoryService.RollbackRequest("hard", repo.headHash(runRepo).orElseThrow()), actor, false);
         org.mockito.Mockito.verify(statusWriter).resetToBaseline(reportId, List.of("f2", "f3"));
         // 运行无报告输入：不触发重算
         UUID runB = UUID.randomUUID();

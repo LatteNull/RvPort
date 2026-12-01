@@ -2,6 +2,7 @@ package cn.rvport.backend.analysis;
 
 import java.util.UUID;
 
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties("sourceBaseline")
 public record SpecializedAnalysisTaskInput(
         UUID projectId,
         UUID runId,
