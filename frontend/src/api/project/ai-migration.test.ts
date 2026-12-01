@@ -5,6 +5,7 @@ vi.mock('../request', () => ({ default: request }))
 
 import {
   createProjectAiMigration,
+  getAiMigrationArtifactContent,
   getAiMigrationArtifactDownloadUrl,
   getAiMigrationHistory,
   getAiMigrationRepoFile,
@@ -46,11 +47,19 @@ it('reads history and an exact file revision with cancellation', () => {
   })
 })
 
+it('reads the requested artifact version', () => {
+  getAiMigrationArtifactContent('run', 'diff', 3)
+  expect(request.get).toHaveBeenCalledWith('/ai-migrations/run/artifacts/diff', {
+    params: { artifactVersion: 3 },
+    suppressErrorToast: true
+  })
+})
+
 it.each(['diff', 'result', 'source', 'patch-series'] as const)(
   'downloads %s through the authenticated API route',
   (kind) => {
-    expect(getAiMigrationArtifactDownloadUrl('run', kind)).toBe(
-      `/api/ai-migrations/run/artifacts/${kind}/download`
+    expect(getAiMigrationArtifactDownloadUrl('run', kind, 3)).toBe(
+      `/api/ai-migrations/run/artifacts/${kind}/download?artifactVersion=3`
     )
   }
 )

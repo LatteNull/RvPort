@@ -17,7 +17,7 @@ import RunOverview from './components/RunOverview'
 import { migrationIssueLink } from './issues'
 import { groupMigrationFiles, parseMigrationPatch, summarizeMigrationPatch } from './patch'
 import { parseAiMigrationResult } from './result'
-import { isActiveMigration } from './runs'
+import { findMigrationArtifact, isActiveMigration } from './runs'
 import { accessStatus, useMigrationArtifact, useMigrationRun } from './useMigrationRun'
 
 import styles from './index.module.scss'
@@ -82,8 +82,7 @@ export default function MigrationRun({
   const showChangeCard = ready && Boolean(patchSummary?.totals || parsedResult || canReview)
   const reviewing = canReview && searchParams.get('view') === 'review'
   const hasReviewFiles = review.files.length > 0
-  const canEdit =
-    ready && Boolean(run?.artifacts.some((item) => item.artifactType === 'MIGRATION_SOURCE'))
+  const canEdit = ready && Boolean(findMigrationArtifact(run, 'source'))
   const editing = canEdit && searchParams.get('view') === 'editor'
   const active = isActiveMigration(status)
   const recovery =

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 
 import { getAiMigrationArtifactContent, getAiMigrationRun } from '@/api/project/ai-migration'
@@ -11,7 +11,7 @@ import type { ProjectTask } from '@/types/project/task'
 
 import { useProjectTaskEventsConnected } from '../projectTaskEventConnection'
 import { projectQueryKeys as keys } from '../queryKeys'
-import { isActiveMigration } from './runs'
+import { findMigrationArtifact, isActiveMigration } from './runs'
 
 export function accessStatus(error: unknown) {
   return isAxiosError(error) ? error.response?.status : undefined
@@ -92,12 +92,13 @@ export function useMigrationArtifact(
   run: AiMigrationRun | undefined,
   kind: AiMigrationArtifactKind
 ) {
-  const type = kind === 'diff' ? 'MIGRATION_DIFF' : 'MIGRATION_RESULT'
-  const artifact = run?.artifacts.find((entry) => entry.artifactType === type)
+  const artifact = findMigrationArtifact(run, kind)
   const runId = run?.id ?? ''
   const query = useQuery({
     queryKey: keys.aiMigrationArtifact(projectId, runId, kind, artifact?.id),
-    queryFn: () => getAiMigrationArtifactContent(runId, kind),
+    queryFn: artifact
+      ? () => getAiMigrationArtifactContent(runId, kind, artifact.version)
+      : skipToken,
     enabled: run?.status === 'SUCCEEDED' && Boolean(artifact),
     retry: false
   })

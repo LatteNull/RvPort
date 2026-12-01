@@ -8,7 +8,7 @@ import type { ProjectTask, ProjectTaskStatus } from '@/types/project/task'
 import { getTaskStatusPresentation } from '@/utils/display'
 
 import { projectAssessmentPath } from '../../projectView'
-import { isActiveMigration } from '../runs'
+import { findMigrationArtifact, isActiveMigration } from '../runs'
 import { RunElapsed } from './RunActivity'
 
 import styles from '../index.module.scss'
@@ -40,21 +40,19 @@ export default function RunOverview({
   const presentation = getTaskStatusPresentation(status, {
     labels: { RUNNING: '迁移中', SUCCEEDED: '迁移完成' }
   })
-  const downloads = [
-    { kind: 'diff', label: '下载补丁', available: diffAvailable },
-    { kind: 'result', label: '下载逐条结论', available: resultAvailable },
-    {
-      kind: 'source',
-      label: '下载完整源码',
-      available: run.artifacts.some((item) => item.artifactType === 'MIGRATION_SOURCE')
-    },
-    {
-      kind: 'patch-series',
-      label: '下载补丁序列',
-      available: run.artifacts.some((item) => item.artifactType === 'MIGRATION_PATCH_SERIES')
-    }
-  ] as const
-  const canDownload = ready && downloads.some((item) => item.available)
+  const downloads = (
+    [
+      { kind: 'diff', label: '下载补丁', available: diffAvailable },
+      { kind: 'result', label: '下载逐条结论', available: resultAvailable },
+      { kind: 'source', label: '下载完整源码', available: true },
+      { kind: 'patch-series', label: '下载补丁序列', available: true }
+    ] as const
+  ).map(({ kind, label, available }) => ({
+    kind,
+    label,
+    artifact: available ? findMigrationArtifact(run, kind) : undefined
+  }))
+  const canDownload = ready && downloads.some(({ artifact }) => artifact)
   const counts =
     run.falsePositiveCount > 0 && run.doneCount === 0 && run.pendingCount === 0
       ? `${run.falsePositiveCount} 条均无需迁移`
@@ -108,11 +106,13 @@ export default function RunOverview({
           disabled={!canDownload}
           trigger={['click']}
           menu={{
-            items: downloads.map(({ kind, label, available }) => ({
+            items: downloads.map(({ kind, label, artifact }) => ({
               key: kind,
-              disabled: !available,
-              label: available ? (
-                <a href={getAiMigrationArtifactDownloadUrl(run.id, kind)}>{label}</a>
+              disabled: !artifact,
+              label: artifact ? (
+                <a href={getAiMigrationArtifactDownloadUrl(run.id, kind, artifact.version)}>
+                  {label}
+                </a>
               ) : (
                 label
               )

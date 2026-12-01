@@ -37,8 +37,8 @@ vi.mock('@/api/project/ai-migration', () => ({
   getAiMigrationManualPatchUrl: (id: string, commit: string) =>
     `/api/ai-migrations/${id}/editor/commits/${commit}/patch?download=true`,
   getAiMigrationArtifactContent: api.artifact,
-  getAiMigrationArtifactDownloadUrl: (id: string, kind: string) =>
-    `/api/ai-migrations/${id}/artifacts/${kind}/download`
+  getAiMigrationArtifactDownloadUrl: (id: string, kind: string, version: number) =>
+    `/api/ai-migrations/${id}/artifacts/${kind}/download?artifactVersion=${version}`
 }))
 vi.mock('@/api/project/build-validation', () => ({ getProjectTask: api.task }))
 vi.mock('@/api/project/task', () => ({ cancelProjectTask: api.cancel }))
@@ -91,11 +91,17 @@ vi.mock('../StageDrawer/components/TaskLogPanel', () => ({
 }))
 
 const artifacts = [
-  { id: 'artifact-diff', artifactType: 'MIGRATION_DIFF' },
-  { id: 'artifact-result', artifactType: 'MIGRATION_RESULT' }
+  { id: 'artifact-diff', artifactType: 'MIGRATION_DIFF_V1' },
+  { id: 'artifact-result', artifactType: 'MIGRATION_RESULT_V1' }
 ]
 const completed = () =>
-  makeMigrationRun({ status: 'SUCCEEDED', doneCount: 1, falsePositiveCount: 1, artifacts })
+  makeMigrationRun({
+    status: 'SUCCEEDED',
+    doneCount: 1,
+    falsePositiveCount: 1,
+    summary: { artifactVersion: 1 },
+    artifacts
+  })
 const render = (search = '', workflowStages?: ProjectWorkflowStageStatus[]) =>
   renderWithQueryClient(
     <MemoryRouter initialEntries={[`/projects/project-1/workflow/manual/runs/run-1${search}`]}>
@@ -171,10 +177,12 @@ it('enables the full source and patch series downloads only when the run publish
   )
   api.run.mockResolvedValue({
     ...completed(),
+    summary: { artifactVersion: 3 },
     artifacts: [
       ...artifacts,
-      { id: 'source', artifactType: 'MIGRATION_SOURCE' },
-      { id: 'series', artifactType: 'MIGRATION_PATCH_SERIES' }
+      { id: 'diff-v3', artifactType: 'MIGRATION_DIFF_V3' },
+      { id: 'source-v3', artifactType: 'MIGRATION_SOURCE_V3' },
+      { id: 'series-v3', artifactType: 'MIGRATION_PATCH_SERIES_V3' }
     ]
   })
   await act(() =>
@@ -184,12 +192,38 @@ it('enables the full source and patch series downloads only when the run publish
   )
   expect(await downloads.findByRole('link', { name: '下载完整源码' })).toHaveAttribute(
     'href',
-    '/api/ai-migrations/run-1/artifacts/source/download'
+    '/api/ai-migrations/run-1/artifacts/source/download?artifactVersion=3'
   )
   expect(downloads.getByRole('link', { name: '下载补丁序列' })).toHaveAttribute(
     'href',
-    '/api/ai-migrations/run-1/artifacts/patch-series/download'
+    '/api/ai-migrations/run-1/artifacts/patch-series/download?artifactVersion=3'
   )
+  expect(await downloads.findByRole('link', { name: '下载补丁' })).toHaveAttribute(
+    'href',
+    '/api/ai-migrations/run-1/artifacts/diff/download?artifactVersion=3'
+  )
+  expect(downloads.getByRole('link', { name: '下载逐条结论' })).toHaveAttribute(
+    'href',
+    '/api/ai-migrations/run-1/artifacts/result/download?artifactVersion=3'
+  )
+  expect(api.artifact).toHaveBeenCalledWith('run-1', 'diff', 3)
+})
+
+it('does not fall back when the published version is missing its patch and source', async () => {
+  api.run.mockResolvedValue({
+    ...completed(),
+    summary: { artifactVersion: 2 },
+    artifacts: [
+      ...artifacts,
+      { id: 'source-v1', artifactType: 'MIGRATION_SOURCE_V1' },
+      { id: 'unversioned-diff', artifactType: 'MIGRATION_DIFF' }
+    ]
+  })
+  render()
+  expect(await screen.findByText('暂未找到补丁')).toBeVisible()
+  await waitFor(() => expect(api.artifact).toHaveBeenCalledWith('run-1', 'result', 2))
+  expect(api.artifact).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('button', { name: '编辑修复结果' })).not.toBeInTheDocument()
 })
 
 it('shows active migration progress when there is no associated KB scan', async () => {
@@ -247,7 +281,7 @@ it('updates in place on completion and keeps the activity and focus', async () =
   const downloads = await openDownloads()
   expect(downloads.getByRole('link', { name: '下载补丁' })).toHaveAttribute(
     'href',
-    '/api/ai-migrations/run-1/artifacts/diff/download'
+    '/api/ai-migrations/run-1/artifacts/diff/download?artifactVersion=1'
   )
 })
 
@@ -580,7 +614,7 @@ it('opens a full source workspace for an empty AI patch and saves an independent
     ...completed(),
     doneCount: 0,
     falsePositiveCount: 8,
-    artifacts: [...artifacts, { id: 'source', artifactType: 'MIGRATION_SOURCE' }]
+    artifacts: [...artifacts, { id: 'source', artifactType: 'MIGRATION_SOURCE_V1' }]
   })
   api.artifact.mockImplementation(async (_, kind) => ({
     kind,
@@ -669,7 +703,7 @@ it('retains the Web IDE draft when the server rejects a stale revision', async (
   const latest = 'c'.repeat(40)
   api.run.mockResolvedValue({
     ...completed(),
-    artifacts: [...artifacts, { id: 'source', artifactType: 'MIGRATION_SOURCE' }]
+    artifacts: [...artifacts, { id: 'source', artifactType: 'MIGRATION_SOURCE_V1' }]
   })
   api.editor.mockResolvedValue({ head: base, aiCommit: base, files: ['main.c'] })
   api.file.mockResolvedValue('int a;\n')

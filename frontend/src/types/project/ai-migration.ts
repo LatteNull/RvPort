@@ -51,7 +51,7 @@ export interface AiMigrationRun {
   sourceRevisionId: string | null
   reportId?: string | null
   status: ProjectTaskStatus
-  summary: { missingCount?: number } | null
+  summary: { missingCount?: number; artifactVersion?: number } | null
   itemCount: number
   doneCount: number
   falsePositiveCount: number

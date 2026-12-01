@@ -35,14 +35,23 @@ export function getAiMigrationRun(runId: string) {
   return request.get<AiMigrationRun>(`/ai-migrations/${runId}`, { suppressErrorToast: true })
 }
 
-export function getAiMigrationArtifactContent(runId: string, kind: AiMigrationArtifactKind) {
+export function getAiMigrationArtifactContent(
+  runId: string,
+  kind: AiMigrationArtifactKind,
+  artifactVersion: number
+) {
   return request.get<AiMigrationArtifactContent>(`/ai-migrations/${runId}/artifacts/${kind}`, {
+    params: { artifactVersion },
     suppressErrorToast: true
   })
 }
 
-export function getAiMigrationArtifactDownloadUrl(runId: string, kind: AiMigrationDownloadKind) {
-  return `/api/ai-migrations/${runId}/artifacts/${kind}/download`
+export function getAiMigrationArtifactDownloadUrl(
+  runId: string,
+  kind: AiMigrationDownloadKind,
+  artifactVersion: number
+) {
+  return `/api/ai-migrations/${runId}/artifacts/${kind}/download?artifactVersion=${artifactVersion}`
 }
 
 export function getAiMigrationHistory(runId: string, signal?: AbortSignal) {

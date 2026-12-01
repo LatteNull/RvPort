@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { getProjectAiMigrations } from '@/api/project/ai-migration'
 import type { PageResponse } from '@/types'
-import type { AiMigrationArtifactKind, AiMigrationRun } from '@/types/project/ai-migration'
+import type { AiMigrationDownloadKind, AiMigrationRun } from '@/types/project/ai-migration'
 import type { ProjectTask } from '@/types/project/task'
 
 import { projectQueryKeys as keys } from '../queryKeys'
@@ -11,9 +11,24 @@ export function isActiveMigration(status?: string) {
   return status === 'PENDING' || status === 'QUEUED' || status === 'RUNNING'
 }
 
-export function hasMigrationArtifact(run: AiMigrationRun, kind: AiMigrationArtifactKind) {
-  const type = kind === 'diff' ? 'MIGRATION_DIFF' : 'MIGRATION_RESULT'
-  return run.artifacts.some((artifact) => artifact.artifactType === type)
+const migrationArtifactTypes = {
+  diff: 'MIGRATION_DIFF',
+  result: 'MIGRATION_RESULT',
+  source: 'MIGRATION_SOURCE',
+  'patch-series': 'MIGRATION_PATCH_SERIES'
+} satisfies Record<AiMigrationDownloadKind, string>
+
+export function findMigrationArtifact(
+  run: AiMigrationRun | undefined,
+  kind: AiMigrationDownloadKind
+) {
+  const version = run?.summary?.artifactVersion
+  if (!run || !version || version < 1 || !Number.isSafeInteger(version)) return undefined
+
+  // The original agent conclusions stay at V1 across rollbacks.
+  const type = `${migrationArtifactTypes[kind]}_V${kind === 'result' ? 1 : version}`
+  const artifact = run.artifacts.find((entry) => entry.artifactType === type)
+  return artifact && { id: artifact.id, version }
 }
 
 export function migrationEntry(run: AiMigrationRun) {
@@ -21,7 +36,7 @@ export function migrationEntry(run: AiMigrationRun) {
     return { hint: 'AI 迁移中', actionLabel: '查看进度' }
   }
   if (run.status === 'SUCCEEDED') {
-    const hint = hasMigrationArtifact(run, 'diff') ? '补丁已生成' : '迁移任务已完成'
+    const hint = findMigrationArtifact(run, 'diff') ? '补丁已生成' : '迁移任务已完成'
     return { hint, actionLabel: '查看结果' }
   }
   const hint =
