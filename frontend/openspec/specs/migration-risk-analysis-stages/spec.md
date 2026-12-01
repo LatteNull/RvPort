@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义强弱内存序分析与浮点精度扫描的前端阶段入口、真实接口交互及风险展示规则，使用户能够在 Workflow 和 Step 中查看前置条件、发起分析、追溯执行与证据，并按既有边界将结果纳入报告。
+定义强弱内存序分析与浮点精度扫描的前端阶段入口、真实接口交互及风险展示规则，使用户能够在 Workflow 和 Step 中查看前置条件、发起分析、追溯执行与证据，并通过报告草稿复核处理结果。
 
 ## Requirements
 
@@ -66,9 +66,9 @@
 
 #### Scenario: 结果纳入报告
 
-- **WHEN** 用户确认当前源码的已发布 finding 或 source candidate
-- **THEN** 前端 SHALL 使用 `MEMORY_ORDER_FINDING` 或 `FLOATING_POINT_FINDING` 的既有报告输入操作
-- **AND** SHALL NOT 自动确认候选或将旧源码结果加入当前报告
+- **WHEN** 用户查看当前源码的已发布 finding 或 source candidate
+- **THEN** 前端 SHALL 保留来源类型、风险与证据，并提供结果评估复核入口
+- **AND** SHALL NOT 调用已退役的 migration-input 写接口、自动确认候选或将旧源码结果加入当前报告
 
 ### Requirement: 分析风险与完整性独立表达
 
@@ -167,3 +167,36 @@
 - **WHEN** codeContext 的 Finding、run、sourceRevision、文件与位置范围匹配，但接口没有分析快照 digest
 - **THEN** 页面 MAY 在主位置提供单独的按需补充阅读入口，明确未校验分析 digest
 - **AND** 补充源码 SHALL NOT 替代分析快照或参与步骤、位置的证据复用；切换后 SHALL 收起该阅读区
+
+### Requirement: 浮点 Finding 身份与历史位置独立
+
+前端 SHALL 以 Finding ID 为独立条目，不按规则、文件、函数或编译单元合并结果，也不按 occurrences 数量拆分历史 Finding。每条结果的位置、证据、置信度与状态 SHALL 来自自身数据，协议继续兼容 schema v2。
+
+#### Scenario: 同函数两个独立归约循环
+
+- **WHEN** reduction-reassociation@1.1 返回同函数、同规则、同文件的两个不同 Finding ID
+- **THEN** 前端 SHALL 展示两个条目，分别打开各自详情，不能复用另一条的证据或判断
+
+#### Scenario: 单位置结果
+
+- **WHEN** 一条 Finding 只有一个位置
+- **THEN** 页面 SHALL 直接显示文件与行号，不显示位置下拉框
+
+#### Scenario: 历史 Finding 包含多个位置
+
+- **WHEN** 历史 schema v2 的单条 Finding 包含多个 occurrences
+- **THEN** 前端 SHALL 保留一个列表条目，在详情允许位置切换，并以 primaryOccurrenceId 选择主位置
+
+### Requirement: 专项分析来源详情与报告复核分离
+
+专项分析 SHALL 保留风险、证据和完整性事实；报告纳入状态由结果评估草稿中的具体条目决定，来源阶段不直接修改报告输入。
+
+#### Scenario: 从专项分析查看报告复核
+
+- **WHEN** 用户在当前浮点或内存序分析中查看问题
+- **THEN** 前端 SHALL 提供结果评估复核入口，不调用已退役的 migration-input 写接口。
+
+#### Scenario: 浏览历史分析
+
+- **WHEN** 用户查看历史分析的证据
+- **THEN** 前端 SHALL 保持来源只读，不把历史候选自动纳入当前报告。

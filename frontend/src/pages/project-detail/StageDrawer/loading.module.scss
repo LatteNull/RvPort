@@ -19,6 +19,7 @@
   top: 0;
   right: 0;
   display: flex;
+  width: var(--stage-drawer-width);
   height: 100%;
   flex-direction: column;
   color: var(--ant-color-text);

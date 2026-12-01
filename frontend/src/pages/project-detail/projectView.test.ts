@@ -38,12 +38,14 @@ describe('projectView', () => {
     }
   })
 
-  it('builds shareable view paths', () => {
+  it('builds shareable Workflow paths for both views while Step is disabled', () => {
     expect(projectViewPath('project-1', 'workflow')).toBe('/projects/project-1/workflow')
     expect(projectViewPath('project-1', 'workflow', 'assets')).toBe(
       '/projects/project-1/workflow/assets'
     )
-    expect(projectViewPath('project-1', 'steps', 'env')).toBe('/projects/project-1/steps/env')
-    expect(projectViewPath('project-1', 'steps', 'report')).toBe('/projects/project-1/steps/report')
+    expect(projectViewPath('project-1', 'steps', 'env')).toBe('/projects/project-1/workflow/env')
+    expect(projectViewPath('project-1', 'steps', 'report')).toBe(
+      '/projects/project-1/workflow/report'
+    )
   })
 })

@@ -10,7 +10,6 @@ import PrerequisitePanel from '../components/PrerequisitePanel'
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import ComparisonRecordDetail from './components/ComparisonRecordDetail'
 import TestBatchResults from './components/TestBatchResults'
@@ -115,7 +114,6 @@ export default function Test({
           </Tooltip>
         ) : undefined
       }
-      size={getStageDrawerWidth('test')}
       title={title}
       visible={visible}
       onClose={onClose}

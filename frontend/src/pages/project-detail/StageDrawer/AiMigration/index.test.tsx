@@ -1,289 +1,303 @@
-import { screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AxiosError } from 'axios'
+import { beforeEach, expect, it, vi } from 'vitest'
 
-import type { AiMigrationRun } from '@/api/project/ai-migration'
-import { renderWithStrictQueryClient } from '@/test/strict-mode-utils'
+import { createAgentRuntime, createModelProfile } from '@/test/model-profile-fixtures'
+import { renderWithQueryClient } from '@/test/test-utils'
+import type { ProjectOverview } from '@/types/project'
 
-import { StagePresentationContext } from '../components/StagePresentationContext'
+import { makeMigrationRun } from '../../MigrationRun/testFixtures'
+import { ProjectOverviewContext } from '../../ProjectOverviewContext'
+import { projectQueryKeys } from '../../queryKeys'
 import AiMigration from '.'
 
-const {
-  createProjectAiMigration,
-  getAiMigrationArtifactContent,
-  getProjectAiMigrations,
-  getProjectKnowledgeBaseScanLatest
-} = vi.hoisted(() => ({
-  createProjectAiMigration: vi.fn(),
-  getAiMigrationArtifactContent: vi.fn(),
-  getProjectAiMigrations: vi.fn(),
-  getProjectKnowledgeBaseScanLatest: vi.fn()
+const api = vi.hoisted(() => ({
+  assignments: vi.fn(),
+  scans: vi.fn(),
+  report: vi.fn(),
+  readiness: vi.fn(),
+  create: vi.fn(),
+  runs: vi.fn()
+}))
+vi.mock('@/api/admin/models', () => ({ getModelStageAssignments: api.assignments }))
+vi.mock('@/api/project/knowledge-base', () => ({ getProjectKnowledgeBaseScans: api.scans }))
+vi.mock('@/api/project/assessment-review', () => ({
+  getAssessmentLatest: api.report
+}))
+vi.mock('@/api/project/workflow', () => ({ getProjectStageReadiness: api.readiness }))
+vi.mock('@/api/project/ai-migration', () => ({
+  createProjectAiMigration: api.create,
+  getProjectAiMigrations: api.runs
 }))
 
-vi.mock('@/api/project/ai-migration', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/project/ai-migration')>()),
-  createProjectAiMigration,
-  getAiMigrationArtifactContent,
-  getProjectAiMigrations
-}))
+const sourceId = 'source-1'
+const projectId = 'project-1'
 
-vi.mock('@/api/project/knowledge-base', () => ({
-  getProjectKnowledgeBaseScanLatest
-}))
-
-vi.mock('@/components/BaseDrawer', () => ({
-  default: ({
-    children,
-    extra,
-    title
-  }: {
-    children: React.ReactNode
-    extra?: React.ReactNode
-    title: React.ReactNode
-  }) => (
-    <div>
-      {title}
-      {extra}
-      {children}
-    </div>
-  )
-}))
-
-// 保留传入的属性：高度由 height 属性交给编辑器，桩若丢弃属性就测不到它的缺失。
-vi.mock('@/components/MonacoEditor', () => ({
-  default: ({ height, value }: { height?: string | number; value?: string }) => (
-    <pre aria-label="迁移补丁内容" data-editor-height={height}>
-      {value}
-    </pre>
-  )
-}))
-
-const stage = {
-  id: 'ai-migration',
-  order: 8,
-  title: 'AI 迁移',
-  subtitle: '',
-  status: 'done' as const
-}
-
-function migrationRun(overrides: Partial<AiMigrationRun> = {}): AiMigrationRun {
+function migrationReadiness(reasonCode: string, selectedCount: number, projectableCount: number) {
   return {
-    artifacts: [
-      { artifactType: 'MIGRATION_DIFF', contentType: 'text/x-diff', id: 'diff-1', sizeBytes: 120 },
+    prerequisites: [
       {
-        artifactType: 'MIGRATION_RESULT',
-        contentType: 'application/json',
-        id: 'result-1',
-        sizeBytes: 80
+        key: 'REPORT',
+        status: projectableCount > 0 ? 'SATISFIED' : 'MISSING',
+        referenceId: 'report-1',
+        reasonCode,
+        details: { selectedCount, projectableCount, blockedCount: selectedCount - projectableCount }
       }
-    ],
-    createdAt: '2026-11-22T06:13:21Z',
-    doneCount: 16,
-    falsePositiveCount: 0,
-    id: 'run-1',
-    itemCount: 20,
-    pendingCount: 4,
-    projectId: 'project-1',
-    scanRunId: 'scan-run-1',
-    sourceRevisionId: 'source-1',
-    status: 'SUCCEEDED',
-    taskId: 'task-1',
-    ...overrides
+    ]
   }
 }
 
-function latestScan(status: string) {
-  return {
-    context: {},
-    execution: null,
-    freshness: 'CURRENT',
-    result: { id: 'scan-1', status }
-  }
-}
-
-function renderDrawer() {
-  return renderWithStrictQueryClient(
-    <StagePresentationContext.Provider value={{ presentation: 'drawer' } as never}>
-      <AiMigration onClose={vi.fn()} projectId="project-1" stage={stage} visible />
-    </StagePresentationContext.Provider>
+function render(visible = true) {
+  const onOpenRun = vi.fn()
+  const refetch = vi.fn()
+  const view = (open: boolean) => (
+    <MemoryRouter>
+      <ProjectOverviewContext.Provider
+        value={{
+          projectId,
+          data: { currentContext: { activeSourceRevision: { id: sourceId } } } as ProjectOverview,
+          isLoading: false,
+          isFetching: false,
+          isError: false,
+          refetch
+        }}
+      >
+        <AiMigration projectId={projectId} visible={open} onOpenRun={onOpenRun} />
+      </ProjectOverviewContext.Provider>
+    </MemoryRouter>
   )
+  const page = renderWithQueryClient(view(visible))
+  return {
+    ...page,
+    onOpenRun,
+    show: (open: boolean) => page.rerender(view(open))
+  }
 }
 
-describe('AI migration drawer', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    getProjectKnowledgeBaseScanLatest.mockResolvedValue(latestScan('SUCCEEDED'))
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [],
-      page: 0,
-      pageSize: 50,
-      total: 0
-    })
-    getAiMigrationArtifactContent.mockResolvedValue({
-      content: '+added line\n',
-      filename: 'migration-diff.patch',
-      kind: 'diff',
-      truncated: false
-    })
-    createProjectAiMigration.mockResolvedValue({ id: 'task-new', status: 'PENDING' })
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.assignments.mockResolvedValue([
+    {
+      stage: 'AI_MIGRATION',
+      modelProfile: createModelProfile({ wireApi: 'CHAT' }),
+      agentRuntime: createAgentRuntime()
+    }
+  ])
+  api.report.mockResolvedValue({
+    currentReport: { reportId: 'report-1', sourceRevisionId: sourceId }
   })
+  api.readiness.mockResolvedValue(migrationReadiness('REPORT_READY', 3, 2))
+  api.runs.mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 20 })
+})
 
-  it('summarizes each run in words and offers the patch for finished runs', async () => {
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [
-        migrationRun(),
-        migrationRun({
-          artifacts: [],
-          doneCount: 0,
-          id: 'run-2',
-          pendingCount: 0,
-          status: 'RUNNING'
-        })
-      ],
-      page: 0,
-      pageSize: 50,
-      total: 2
-    })
-
-    renderDrawer()
-
-    expect(await screen.findByText('16 条已迁移，4 条待人工确认')).toBeInTheDocument()
-    expect(screen.getByText(/迁移在隔离容器中执行/)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /查看补丁/ })).toHaveLength(1)
-    expect(screen.getByRole('link', { name: '下载补丁文件' })).toHaveAttribute(
-      'href',
-      '/api/ai-migrations/run-1/artifacts/diff/download'
+it('loads one shared first page only when the repair panel is visible', async () => {
+  api.runs.mockResolvedValue({ items: [makeMigrationRun()], total: 1, page: 0, pageSize: 20 })
+  const page = render(false)
+  const refresh = () =>
+    act(() =>
+      page.queryClient.invalidateQueries({ queryKey: projectQueryKeys.aiMigrations(projectId) })
     )
-    expect(screen.getByRole('link', { name: '下载逐条目结论' })).toHaveAttribute(
-      'href',
-      '/api/ai-migrations/run-1/artifacts/result/download'
-    )
+
+  await refresh()
+  expect(api.runs).not.toHaveBeenCalled()
+  page.show(true)
+  expect(await screen.findByRole('button', { name: '查看进度' })).toBeInTheDocument()
+  expect(api.runs).toHaveBeenCalledTimes(1)
+  await refresh()
+  expect(api.runs).toHaveBeenCalledTimes(2)
+
+  page.show(false)
+  await refresh()
+  expect(api.runs).toHaveBeenCalledTimes(2)
+})
+
+it('distinguishes an unreadable model binding from history failure and retries only the history', async () => {
+  api.assignments.mockRejectedValue(new Error('model service unavailable'))
+  api.runs
+    .mockRejectedValueOnce(new Error('migration history unavailable'))
+    .mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 20 })
+  render()
+
+  const bindings = screen.getByRole('region', { name: '执行配置' })
+  expect(await within(bindings).findAllByText('读取失败')).toHaveLength(2)
+  expect(within(bindings).queryByText('未绑定')).not.toBeInTheDocument()
+  expect(await screen.findByText('无法读取迁移模型和 Agent 配置，请刷新后重试。')).toBeVisible()
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
+
+  const history = screen.getByRole('region', { name: '迁移运行历史' })
+  expect(await within(history).findByText('迁移运行记录读取失败。')).toBeVisible()
+  await userEvent.click(within(history).getByRole('button', { name: /^重\s*试$/ }))
+  expect(await within(history).findByText('还没有发起过 AI 迁移')).toBeVisible()
+  expect(api.runs).toHaveBeenCalledTimes(2)
+  expect(api.assignments).toHaveBeenCalledTimes(1)
+  expect(api.assignments).toHaveBeenCalledWith(
+    expect.objectContaining({ suppressErrorToast: true })
+  )
+})
+
+it('does not poll the list while a migration is running', async () => {
+  vi.useFakeTimers()
+  api.runs.mockResolvedValue({ items: [makeMigrationRun()], total: 1, page: 0, pageSize: 20 })
+  const page = render()
+  try {
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByRole('button', { name: '查看进度' })).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(api.runs).toHaveBeenCalledTimes(1)
+  } finally {
+    page.unmount()
+    page.queryClient.clear()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps the most recent result for this source available without blocking a new migration', async () => {
+  api.runs.mockResolvedValue({
+    items: [
+      makeMigrationRun({ id: 'other', sourceRevisionId: 'old' }),
+      makeMigrationRun({ id: 'completed', status: 'SUCCEEDED', scanRunId: null })
+    ],
+    total: 2,
+    page: 0,
+    pageSize: 20
   })
+  render()
+  const summary = await screen.findByText('当前源码最近运行')
+  const history = screen.getByRole('region', { name: '迁移运行历史' })
+  expect(within(history).queryByText(/scan-1|关联扫描/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('link', { name: '查看结果' })).toHaveLength(1)
+  expect(within(summary.closest('li')!).getByRole('link', { name: '查看结果' })).toHaveAttribute(
+    'href',
+    '/projects/project-1/workflow/manual/runs/completed?view=review'
+  )
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeEnabled()
+})
 
-  it('opens the patch view with the artifact content and returns to the run list', async () => {
-    const user = userEvent.setup()
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [migrationRun()],
-      page: 0,
-      pageSize: 50,
-      total: 1
+it('opens the run from the task resource and locks repeated submissions', async () => {
+  let resolve!: (value: unknown) => void
+  api.create.mockReturnValue(
+    new Promise((complete) => {
+      resolve = complete
     })
+  )
+  const { onOpenRun } = render()
+  const start = screen.getByRole('button', { name: '发起迁移' })
+  await waitFor(() => expect(start).toBeEnabled())
+  await userEvent.dblClick(start)
+  expect(api.create).toHaveBeenCalledExactlyOnceWith(projectId)
+  resolve({ id: 'task-1', projectId, resource: { type: 'ai_migration_run', id: 'run-1' } })
+  await waitFor(() => expect(onOpenRun).toHaveBeenCalledExactlyOnceWith('run-1'))
+})
 
-    renderDrawer()
-
-    await user.click(await screen.findByRole('button', { name: /查看补丁/ }))
-
-    expect(await screen.findByRole('button', { name: '返回迁移运行' })).toBeInTheDocument()
-    expect(screen.getByLabelText('迁移补丁内容')).toHaveTextContent('+added line')
-    expect(getAiMigrationArtifactContent).toHaveBeenCalledWith('run-1', 'diff')
-
-    await user.click(screen.getByRole('button', { name: '返回迁移运行' }))
-
-    expect(await screen.findByText('16 条已迁移，4 条待人工确认')).toBeInTheDocument()
-    expect(screen.queryByLabelText('迁移补丁内容')).not.toBeInTheDocument()
+it('recovers a created run by task ID when the resource is missing', async () => {
+  api.create.mockImplementation(async () => {
+    api.runs.mockResolvedValue({ items: [makeMigrationRun()], total: 1, page: 0, pageSize: 20 })
+    return { id: 'task-1', projectId, resource: {} }
   })
+  const { onOpenRun } = render()
+  const start = screen.getByRole('button', { name: '发起迁移' })
+  await waitFor(() => expect(start).toBeEnabled())
+  await userEvent.click(start)
+  await waitFor(() => expect(onOpenRun).toHaveBeenCalledWith('run-1'))
+})
 
-  it('gives the patch editor an explicit height so the whole diff is visible', async () => {
-    const user = userEvent.setup()
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [migrationRun()],
-      page: 0,
-      pageSize: 50,
-      total: 1
+it('checks an active run past other versions and retains older results in the history', async () => {
+  const failed = makeMigrationRun({ id: 'failed', status: 'FAILED' })
+  const success = makeMigrationRun({ id: 'success', status: 'SUCCEEDED' })
+  api.runs.mockImplementation(async (_, page) =>
+    page === 0
+      ? { items: [failed, success], total: 21, page, pageSize: 20 }
+      : { items: [makeMigrationRun()], total: 21, page, pageSize: 20 }
+  )
+  const { onOpenRun } = render()
+  await userEvent.click(await screen.findByRole('button', { name: '查看进度' }))
+  expect(onOpenRun).toHaveBeenCalledWith('run-1')
+  expect(screen.getByRole('link', { name: '查看结果' })).toHaveAttribute(
+    'href',
+    '/projects/project-1/workflow/manual/runs/success?view=review'
+  )
+})
+
+it('opens and refreshes without querying KB scans and explains service-side lack of projectable entries', async () => {
+  api.create.mockRejectedValue(
+    Object.assign(new AxiosError(), {
+      response: { status: 400, data: { error: { code: 'AI_MIGRATION_NO_ENTRIES' } } }
     })
-    getAiMigrationArtifactContent.mockResolvedValue({
-      content: Array.from({ length: 40 }, (_, index) => `+line ${index + 1}`).join('\n'),
-      filename: 'migration-diff.patch',
-      kind: 'diff',
-      truncated: false
-    })
+  )
+  render()
+  const start = screen.getByRole('button', { name: '发起迁移' })
+  await waitFor(() => expect(start).toBeEnabled())
+  expect(screen.queryByText('知识库扫描')).not.toBeInTheDocument()
+  expect(api.scans).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: /^刷\s*新$/ }))
+  await waitFor(() => expect(api.report).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(start).toBeEnabled())
+  expect(api.scans).not.toHaveBeenCalled()
+  await userEvent.click(start)
+  expect(
+    await screen.findByText('当前评估报告的待修复条目中没有可提交的迁移项。')
+  ).toBeInTheDocument()
+})
 
-    renderDrawer()
-    await user.click(await screen.findByRole('button', { name: /查看补丁/ }))
+it('requires a current report and does not require a confirmed fix list', async () => {
+  api.report.mockResolvedValueOnce({ currentReport: null })
+  render()
+  expect(await screen.findByText('请先生成当前源码的评估报告。')).toBeVisible()
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: /^刷\s*新$/ }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '发起迁移' })).toBeEnabled())
+  expect(screen.getByText('report-1')).toBeVisible()
+})
 
-    // 编辑器组件把 className 与内联 height 放在同一元素上，样式表里的高度会被默认的 100%
-    // 覆盖并塌缩成一条缝；高度必须经 height 属性显式传入。
-    expect(await screen.findByLabelText('迁移补丁内容')).toHaveAttribute(
-      'data-editor-height',
-      'clamp(320px, 55vh, 720px)'
-    )
-    expect(screen.getByLabelText('迁移补丁内容')).toHaveTextContent('+line 40')
+it.each([
+  ['AI_MIGRATION_REPORT_STALE', 3, '评估报告已过期，请重新生成后发起迁移。'],
+  ['AI_MIGRATION_NO_ENTRIES', 0, '当前评估报告的待修复条目中没有可提交的迁移项。']
+] as const)('rejects unavailable report input %#', async (reasonCode, selectedCount, message) => {
+  api.readiness.mockResolvedValue(migrationReadiness(reasonCode, selectedCount, 0))
+  render()
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
+  expect(api.create).not.toHaveBeenCalled()
+})
+
+it('starts from report fix items without a confirmed list after readiness allows it', async () => {
+  api.report.mockResolvedValue({
+    currentReport: { reportId: 'report-1', sourceRevisionId: sourceId, draftVersion: 1 },
+    currentFixList: { available: false }
   })
-
-  it('explains a run that produced no code changes instead of showing an empty editor', async () => {
-    const user = userEvent.setup()
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [migrationRun()],
-      page: 0,
-      pageSize: 50,
-      total: 1
-    })
-    getAiMigrationArtifactContent.mockResolvedValue({
-      content: '   ',
-      filename: 'migration-diff.patch',
-      kind: 'diff',
-      truncated: false
-    })
-
-    renderDrawer()
-    await user.click(await screen.findByRole('button', { name: /查看补丁/ }))
-
-    expect(await screen.findByText('本次运行没有产生代码改动')).toBeInTheDocument()
-    expect(screen.queryByLabelText('迁移补丁内容')).not.toBeInTheDocument()
+  api.readiness.mockResolvedValueOnce(migrationReadiness('AI_MIGRATION_NO_ENTRIES', 8, 0))
+  api.create.mockResolvedValue({
+    id: 'task-1',
+    projectId,
+    resource: { type: 'ai_migration_run', id: 'run-1' }
   })
+  render()
+  expect(await screen.findByText(/待修复 8 条，可提交 0 条，暂不可提交 8 条/)).toBeVisible()
+  expect(screen.getByText(/人工补充或无法定位到源码的条目会被跳过/)).toBeVisible()
+  const start = screen.getByRole('button', { name: '发起迁移' })
+  expect(start).toBeDisabled()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.readiness).toHaveBeenCalledWith(projectId, 'ai-migration')
+  await userEvent.click(screen.getByRole('button', { name: /^刷\s*新$/ }))
+  await waitFor(() => expect(start).toBeEnabled())
+  await userEvent.click(start)
+  expect(api.create).toHaveBeenCalledExactlyOnceWith(projectId)
+})
 
-  it('gives the patch editor an explicit height so the whole diff is visible', async () => {
-    const user = userEvent.setup()
-    getProjectAiMigrations.mockResolvedValue({
-      hasMore: false,
-      items: [migrationRun()],
-      page: 0,
-      pageSize: 50,
-      total: 1
-    })
-    getAiMigrationArtifactContent.mockResolvedValue({
-      content: Array.from({ length: 40 }, (_, index) => `+line ${index + 1}`).join('\n'),
-      filename: 'migration-diff.patch',
-      kind: 'diff',
-      truncated: false
-    })
-
-    renderDrawer()
-    await user.click(await screen.findByRole('button', { name: /查看补丁/ }))
-
-    // 编辑器组件把 className 与内联 height 放在同一元素上，样式表里的高度会被默认的 100%
-    // 覆盖并塌缩成一条缝；高度必须经 height 属性显式传入。
-    expect(await screen.findByLabelText('迁移补丁内容')).toHaveAttribute(
-      'data-editor-height',
-      'clamp(320px, 55vh, 720px)'
-    )
-    expect(screen.getByLabelText('迁移补丁内容')).toHaveTextContent('+line 40')
-  })
-
-  it('requires a succeeded scan before a migration can be started', async () => {
-    getProjectKnowledgeBaseScanLatest.mockResolvedValue(latestScan('RUNNING'))
-
-    renderDrawer()
-
-    // 最新扫描查询返回前不显示提示，等待扫描态落定后再断言。
-    expect(await screen.findByText('请先生成评估报告')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /发起迁移/ })).toBeDisabled()
-    expect(await screen.findByText('还没有发起过 AI 迁移')).toBeInTheDocument()
-    expect(createProjectAiMigration).not.toHaveBeenCalled()
-  })
-
-  it('starts a migration when a scan is ready', async () => {
-    const user = userEvent.setup()
-
-    renderDrawer()
-
-    await user.click(await screen.findByRole('button', { name: /发起迁移/ }))
-
-    await waitFor(() => expect(createProjectAiMigration).toHaveBeenCalledWith('project-1'))
-  })
+it('links to account model configuration when the chosen protocol differs', async () => {
+  api.assignments.mockResolvedValue([
+    {
+      stage: 'AI_MIGRATION',
+      modelProfile: createModelProfile({ wireApi: 'RESPONSES' }),
+      agentRuntime: createAgentRuntime()
+    }
+  ])
+  render()
+  expect(await screen.findByRole('link', { name: '前往模型配置' })).toHaveAttribute(
+    'href',
+    '/settings/models'
+  )
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
 })

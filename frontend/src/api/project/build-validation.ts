@@ -12,6 +12,7 @@ import type {
 } from '@/types/project/task-log'
 
 import request from '../request'
+import { getKbPreviewBuildLatest, isKbPreviewProject } from './kbPreview'
 import type { BackendTask } from './shared'
 
 export function getProjectBuildValidations(
@@ -44,6 +45,9 @@ export function getProjectBuildValidationLatest(
   projectId: string,
   mode: 'SOURCE_ONLY' | 'VALIDATION'
 ) {
+  if (mode === 'SOURCE_ONLY' && isKbPreviewProject(projectId)) {
+    return Promise.resolve(getKbPreviewBuildLatest(projectId))
+  }
   return request.get<ProjectDomainLatest<ProjectBuildValidation>>(
     `/projects/${projectId}/builds/latest`,
     { params: { mode } }
@@ -63,8 +67,8 @@ export function cancelProjectBuildValidation(buildId: string) {
   return request.post<BackendTask>(`/builds/${buildId}/cancel`)
 }
 
-export function getProjectTask(taskId: string) {
-  return request.get<BackendTask>(`/tasks/${taskId}`)
+export function getProjectTask(taskId: string, config?: { suppressErrorToast?: boolean }) {
+  return request.get<BackendTask>(`/tasks/${taskId}`, config)
 }
 
 export function getProjectTaskLogContent(

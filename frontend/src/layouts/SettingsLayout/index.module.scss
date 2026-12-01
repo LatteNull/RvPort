@@ -1,0 +1,14 @@
+.settings {
+  width: 100%;
+  min-width: 0;
+}
+
+.tabs {
+  :global(.ant-tabs-nav) {
+    margin: 0;
+  }
+}
+
+.body {
+  padding-top: 20px;
+}

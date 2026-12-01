@@ -47,20 +47,21 @@
 
 ## 阶段业务
 
-| 能力规范                                                               | 职责                                     | 主要实现入口                                                     |
-| ---------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------- |
-| [environment-management](environment-management/spec.md)               | 环境资源、当前环境、连接检查与脚本       | `src/pages/project-detail/StageDrawer/Environment/`              |
-| [source-artifact-management](source-artifact-management/spec.md)       | 当前源码、来源锁定、压缩包与 Git 更新    | `src/pages/project-detail/StageDrawer/Assets/`                   |
-| [knowledge-base-scan](knowledge-base-scan/spec.md)                     | 当前扫描、结果、历史与 AI 建议任务       | `src/pages/project-detail/StageDrawer/KnowledgeBase/`            |
-| [knowledge-base-finding-detail](knowledge-base-finding-detail/spec.md) | Finding 判断、代码证据、多位置与 AI 补充 | `src/pages/project-detail/StageDrawer/KnowledgeBase/components/` |
-| [build-readiness-stages](build-readiness-stages/spec.md)               | x86 单端构建与记录                       | `src/pages/project-detail/StageDrawer/X86Build/`                 |
-| [dependency-analysis](dependency-analysis/spec.md)                     | 依赖分析、证据、自动修复与报告输入入口   | `src/pages/project-detail/StageDrawer/DependencyAnalysis/`       |
-| [assessment-report](assessment-report/spec.md)                         | 报告输入、生成及模块—文件—Finding 阅读   | `src/pages/project-detail/StageDrawer/AssessmentReport/`         |
-| [manual-repair](manual-repair/spec.md)                                 | 依赖/源码修复和验证路径引导              | `src/pages/project-detail/StageDrawer/ManualRepair/`             |
-| [build-validation](build-validation/spec.md)                           | 双端构建门禁、配置与记录                 | `src/pages/project-detail/StageDrawer/Build/`                    |
-| [automated-test-stage](automated-test-stage/spec.md)                   | 双端批次、构建输入、结果比较与历史       | `src/pages/project-detail/StageDrawer/AutomatedTest/`            |
-| [optimization-cycle-stage](optimization-cycle-stage/spec.md)           | 本轮收敛、历史轮次与下一步               | `src/pages/project-detail/StageDrawer/OptimizationCycle/`        |
-| [project-archive-stage](project-archive-stage/spec.md)                 | 当前源码交付、归档历史与下载             | `src/pages/project-detail/StageDrawer/Archive/`                  |
+| 能力规范                                                                 | 职责                                   | 主要实现入口                                                     |
+| ------------------------------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------- |
+| [environment-management](environment-management/spec.md)                 | 环境资源、当前环境、连接检查与脚本     | `src/pages/project-detail/StageDrawer/Environment/`              |
+| [source-artifact-management](source-artifact-management/spec.md)         | 源码导入、来源锁定与分析基线确认       | `src/pages/project-detail/StageDrawer/Assets/`                   |
+| [knowledge-base-scan](knowledge-base-scan/spec.md)                       | 当前扫描、结果与历史                   | `src/pages/project-detail/StageDrawer/KnowledgeBase/`            |
+| [knowledge-base-finding-detail](knowledge-base-finding-detail/spec.md)   | Finding 判断、代码证据与多位置         | `src/pages/project-detail/StageDrawer/KnowledgeBase/components/` |
+| [build-readiness-stages](build-readiness-stages/spec.md)                 | x86 单端构建与记录                     | `src/pages/project-detail/StageDrawer/X86Build/`                 |
+| [dependency-analysis](dependency-analysis/spec.md)                       | 依赖分析、证据、自动修复与报告输入入口 | `src/pages/project-detail/StageDrawer/DependencyAnalysis/`       |
+| [migration-risk-analysis-stages](migration-risk-analysis-stages/spec.md) | 强弱内存序分析、浮点精度扫描与证据展示 | `src/pages/project-detail/StageDrawer/RiskAnalysis/`             |
+| [assessment-report](assessment-report/spec.md)                           | 报告输入、生成及模块—文件—Finding 阅读 | `src/pages/project-detail/StageDrawer/AssessmentReport/`         |
+| [manual-repair](manual-repair/spec.md)                                   | 依赖/源码修复和验证路径引导            | `src/pages/project-detail/StageDrawer/ManualRepair/`             |
+| [build-validation](build-validation/spec.md)                             | 双端构建门禁、配置与记录               | `src/pages/project-detail/StageDrawer/Build/`                    |
+| [automated-test-stage](automated-test-stage/spec.md)                     | 双端批次、构建输入、结果比较与历史     | `src/pages/project-detail/StageDrawer/AutomatedTest/`            |
+| [optimization-cycle-stage](optimization-cycle-stage/spec.md)             | 本轮收敛、历史轮次与下一步             | `src/pages/project-detail/StageDrawer/OptimizationCycle/`        |
+| [project-archive-stage](project-archive-stage/spec.md)                   | 当前源码交付、归档历史与下载           | `src/pages/project-detail/StageDrawer/Archive/`                  |
 
 ## 校验
 

@@ -62,6 +62,44 @@ vi.mock('@/components/BaseTable', () => ({
 }))
 
 describe('knowledge scan result presentation', () => {
+  it('shows recorded input identity and offers a manual rescan only when a new build is available', () => {
+    const onRescan = vi.fn()
+    const props = {
+      projectId: 'project-1',
+      onOpenFinding: vi.fn(),
+      onShowScanInfo: vi.fn(),
+      onRescan
+    }
+    const view = renderWithQueryClient(<ScanResults {...props} scan={createKnowledgeScan()} />)
+    expect(screen.getByText('输入未知')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '使用构建结果重新扫描' })).not.toBeInTheDocument()
+    view.rerender(
+      <ScanResults
+        {...props}
+        scan={createKnowledgeScan({ inputOrigin: 'SOURCE_DISCOVERY' })}
+        newerBuildAvailable
+      />
+    )
+    expect(screen.getByText('仅当前源码')).toBeInTheDocument()
+    expect(onRescan).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '使用构建结果重新扫描' }))
+    expect(onRescan).toHaveBeenCalledOnce()
+    view.rerender(
+      <ScanResults {...props} scan={createKnowledgeScan({ inputX86BuildId: 'build-1' })} />
+    )
+    expect(screen.getByText('当前源码 + x86 构建 build-1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '使用构建结果重新扫描' })).not.toBeInTheDocument()
+    view.rerender(
+      <ScanResults
+        {...props}
+        scan={createKnowledgeScan({
+          inputOrigin: 'BUILD_ARTIFACTS',
+          summary: { inputPlan: { build: { id: 'build-2' } } }
+        })}
+      />
+    )
+    expect(screen.getByText('当前源码 + x86 构建 build-2')).toBeInTheDocument()
+  })
   it('updates execution metadata and callback ownership without changing the finding identity', async () => {
     api.getProjectKnowledgeBaseFindings.mockResolvedValue({ items: [] })
     row = createKnowledgeFinding({ migrationInputRefId: 'input-1' })
@@ -106,6 +144,13 @@ describe('knowledge scan result presentation', () => {
       view.rerender(<ScanResults {...props} />)
     }
     fireEvent.click(screen.getByRole('button', { name: 'src/main.cpp' }))
+    expect(screen.getAllByRole('link', { name: '前往结果评估' })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '前往结果评估' })).toHaveAttribute(
+      'href',
+      '/projects/project-2/workflow/report'
+    )
+    expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '前往结果评估复核' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '查看扫描信息' }))
     fireEvent.click(screen.getByRole('button', { name: '查看历史记录' }))
     await userEvent.click(screen.getByRole('button', { name: '重新扫描' }))
@@ -117,6 +162,7 @@ describe('knowledge scan result presentation', () => {
     props = { ...props, readOnly: true, onRescan: undefined, onShowHistory: undefined }
     view.rerender(<ScanResults {...props} />)
     expect(screen.getByText('只读记录')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '前往结果评估' })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '纳入报告' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新扫描' })).not.toBeInTheDocument()

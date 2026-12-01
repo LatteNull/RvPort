@@ -124,6 +124,30 @@ describe('StageStateNotice', () => {
     expect(onManageSource).toHaveBeenCalledOnce()
   })
 
+  it('marks an optional input as information even when it is unavailable', () => {
+    const { container } = render(
+      <StageStateNotice
+        description="当前源码已满足"
+        prerequisites={[
+          {
+            key: 'build',
+            label: 'x86 构建（可选增强）',
+            optional: true,
+            ready: false,
+            value: '尚无成功构建'
+          }
+        ]}
+        title="可以配置扫描"
+        variant="ready"
+      />
+    )
+
+    const row = screen.getByText('x86 构建（可选增强）').closest('[data-optional]')
+    expect(row).toHaveAttribute('data-optional', 'true')
+    expect(row?.querySelector('[data-icon="info-circle"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-icon="lock"]')).not.toBeInTheDocument()
+  })
+
   it('announces a processing state', () => {
     render(
       <StageStateNotice description="任务正在后台执行" title="正在执行" variant="processing" />

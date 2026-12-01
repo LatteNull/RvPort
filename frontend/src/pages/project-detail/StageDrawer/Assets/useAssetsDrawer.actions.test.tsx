@@ -13,7 +13,10 @@ const { updateProjectSourceFromGit, uploadProjectSourceArtifact, overviewState }
     overviewState: { data: undefined as ProjectOverview | undefined }
   })
 )
-const { feedbackError } = vi.hoisted(() => ({ feedbackError: vi.fn() }))
+const { feedbackError, feedbackSuccess } = vi.hoisted(() => ({
+  feedbackError: vi.fn(),
+  feedbackSuccess: vi.fn()
+}))
 vi.mock('@/api/project/assets', () => ({ updateProjectSourceFromGit, uploadProjectSourceArtifact }))
 vi.mock('../../ProjectOverviewContext', () => ({
   useProjectOverviewData: () => ({
@@ -24,15 +27,19 @@ vi.mock('../../ProjectOverviewContext', () => ({
     refetch: vi.fn()
   })
 }))
-vi.mock('@/utils/feedback', () => ({ feedback: { success: vi.fn(), error: feedbackError } }))
+vi.mock('@/utils/feedback', () => ({
+  feedback: { success: feedbackSuccess, error: feedbackError }
+}))
 
 import { projectQueryKeys } from '../../queryKeys'
 import { useAssetsDrawer } from './useAssetsDrawer'
+import { uninitializedWorkspace } from './workspace.fixtures'
 
 function setup(sourceInputType: 'GIT' | 'ARCHIVE' | null) {
   overviewState.data = {
     project: { sourceInputType },
     currentContext: { activeSourceRevision: null },
+    sourceWorkspace: uninitializedWorkspace,
     recentTasks: []
   } as unknown as ProjectOverview
   const client = createTestQueryClient()
@@ -134,6 +141,7 @@ describe('source asset submissions', () => {
     expect(result.current.isEditing).toBe(true)
     overviewState.data = {
       ...overviewState.data!,
+      sourceWorkspace: { ...uninitializedWorkspace, state: 'READY' },
       currentContext: {
         ...overviewState.data!.currentContext,
         activeSourceRevision: {
@@ -200,24 +208,48 @@ describe('source asset submissions', () => {
     expect(feedbackError).toHaveBeenCalledWith('请选择源码压缩包')
   })
 
-  it('updates the overview cache after a successful archive upload', async () => {
-    const artifact = { id: 'source-2', type: 'ARCHIVE', version: 'v2' }
-    uploadProjectSourceArtifact.mockResolvedValue(artifact)
-    const file = Object.assign(new File(['source'], 'source.zip'), {
-      uid: 'upload-1',
-      lastModifiedDate: new Date()
-    })
-    const { client, result } = setup('ARCHIVE')
-    await act(async () => {
-      await result.current.handleUpload({
-        file: [{ uid: file.uid, name: file.name, originFileObj: file }]
+  it.each([
+    ['source-2', '源码已提交，请确认分析基线'],
+    ['source-1', '源码内容无变化，未新增提交']
+  ])(
+    'keeps the archive baseline until explicit confirmation when upload returns %s',
+    async (revisionId, message) => {
+      const artifact = { id: revisionId, type: 'ARCHIVE', version: 'v2' }
+      uploadProjectSourceArtifact.mockResolvedValue(artifact)
+      const file = Object.assign(new File(['source'], 'source.zip'), {
+        uid: 'upload-1',
+        lastModifiedDate: new Date()
       })
-    })
-    expect(uploadProjectSourceArtifact.mock.calls[0][0]).toBe('project-1')
-    expect(uploadProjectSourceArtifact.mock.calls[0][1].file).toBe(file)
-    expect(
-      client.getQueryData<ProjectOverview>(projectQueryKeys.overview('project-1'))?.currentContext
-        .activeSourceRevision
-    ).toEqual(artifact)
-  })
+      const { client, result, rerender } = setup('ARCHIVE')
+      const overviewKey = projectQueryKeys.overview('project-1')
+      const baseline = {
+        id: 'source-1',
+        type: 'ARCHIVE',
+        version: 'v1',
+        versionNote: '',
+        updatedAt: '2026-10-28T00:00:00Z',
+        active: true
+      } as const
+      const context = client.getQueryData<ProjectOverview>(overviewKey)!
+      overviewState.data = {
+        ...context,
+        sourceWorkspace: { ...uninitializedWorkspace, state: 'READY', headRevisionId: baseline.id },
+        currentContext: { ...context.currentContext, activeSourceRevision: baseline }
+      }
+      client.setQueryData(overviewKey, overviewState.data)
+      rerender({ projectId: 'project-1' })
+      await act(async () => {
+        await result.current.handleUpload({
+          file: [{ uid: file.uid, name: file.name, originFileObj: file }]
+        })
+      })
+      expect(uploadProjectSourceArtifact.mock.calls[0][0]).toBe('project-1')
+      expect(uploadProjectSourceArtifact.mock.calls[0][1].file).toBe(file)
+      expect(
+        client.getQueryData<ProjectOverview>(overviewKey)?.currentContext.activeSourceRevision
+      ).toEqual(baseline)
+      expect(client.getQueryState(overviewKey)?.isInvalidated).toBe(true)
+      expect(feedbackSuccess).toHaveBeenLastCalledWith(message)
+    }
+  )
 })

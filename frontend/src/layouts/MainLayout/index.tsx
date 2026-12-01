@@ -1,9 +1,16 @@
 import { useSyncExternalStore } from 'react'
 import { Suspense } from 'react'
-import { Link, Outlet, useMatch, useNavigate } from 'react-router'
-import { DownOutlined, LogoutOutlined, SettingOutlined, UserOutlined } from '@ant-design/icons'
+import { Link, Outlet, useNavigate } from 'react-router'
+import {
+  ApiOutlined,
+  AppstoreOutlined,
+  DownOutlined,
+  LogoutOutlined,
+  SettingOutlined,
+  UserOutlined
+} from '@ant-design/icons'
 import type { MenuProps } from 'antd'
-import { Button, Dropdown, Layout } from 'antd'
+import { Avatar, Button, Dropdown, Layout } from 'antd'
 
 import { logout as logoutApi } from '@/api/auth'
 import logo from '@/assets/images/logo.svg'
@@ -24,7 +31,6 @@ export default function MainLayout() {
     getAuthGeneration
   )
   const navigate = useNavigate()
-  const isProjectWorkbench = Boolean(useMatch('/projects/:projectId/*'))
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
   const session = useSubmissionSession(user?.id ?? 'logout')
@@ -50,14 +56,19 @@ export default function MainLayout() {
   const menuItems: MenuProps['items'] = [
     {
       key: 'profile',
-      icon: <UserOutlined />,
-      label: '个人中心'
+      icon: <SettingOutlined />,
+      label: '个人设置'
+    },
+    {
+      key: 'models',
+      icon: <ApiOutlined />,
+      label: '模型配置'
     },
     ...(user?.isSuperAdmin
       ? [
           {
             key: 'admin',
-            icon: <SettingOutlined />,
+            icon: <AppstoreOutlined />,
             label: '管理中心'
           }
         ]
@@ -72,6 +83,7 @@ export default function MainLayout() {
   ]
   const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
     if (key === 'profile') navigate('/settings/profile')
+    if (key === 'models') navigate('/settings/models')
     if (key === 'admin') navigate('/admin/users')
     if (key === 'logout') void handleLogout()
   }
@@ -83,12 +95,7 @@ export default function MainLayout() {
         跳至主内容
       </a>
       <Header className={styles.header}>
-        <div
-          className={[styles.headerInner, isProjectWorkbench && styles.workspaceInner]
-            .filter(Boolean)
-            .join(' ')}
-          data-layout-width={isProjectWorkbench ? 'workspace' : 'default'}
-        >
+        <div className={styles.headerInner} data-layout-width="workspace">
           <Link aria-label="RvPort，返回项目列表" className={styles.logoLink} to="/home">
             <img src={logo} alt="" className={styles.logo} height={33} width={121} />
           </Link>
@@ -99,6 +106,7 @@ export default function MainLayout() {
               disabled={loggingOut}
               type="text"
             >
+              <Avatar className={styles.userAvatar} icon={<UserOutlined />} size={28} />
               <span className={styles.userName}>{userName}</span>
               <DownOutlined className={styles.userMenuArrow} />
             </Button>
@@ -106,12 +114,7 @@ export default function MainLayout() {
         </div>
       </Header>
       <Content className={styles.content} id="main-content" tabIndex={-1}>
-        <div
-          className={[styles.contentInner, isProjectWorkbench && styles.workspaceInner]
-            .filter(Boolean)
-            .join(' ')}
-          data-layout-width={isProjectWorkbench ? 'workspace' : 'default'}
-        >
+        <div className={styles.contentInner} data-layout-width="workspace">
           <Suspense fallback={<ContentState kind="loading" description="正在加载页面" compact />}>
             <Outlet key={generation} />
           </Suspense>

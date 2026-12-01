@@ -4,12 +4,16 @@ import { Button, Flex } from 'antd'
 import BaseDrawer, { type BaseDrawerProps } from '@/components/BaseDrawer'
 import TableViewStateProvider from '@/components/BaseTable/TableViewStateProvider'
 
+import { StageDrawerWidthContext } from '../drawerWidth'
 import StagePanel from './StagePanel'
 import { StagePresentationContext } from './StagePresentationContext'
+
+import layoutStyles from './StageSurface.module.scss'
 
 export default function StageSurface({
   afterOpenChange,
   children,
+  formColumn = false,
   extra,
   footer,
   onHistory,
@@ -23,6 +27,7 @@ export default function StageSurface({
   ...drawerProps
 }: BaseDrawerProps & {
   children?: ReactNode
+  formColumn?: boolean
   listStateScope?: 'owned' | 'external'
   panelTitleVisible?: boolean
   panelScrollKey?: string
@@ -39,6 +44,7 @@ export default function StageSurface({
     extra
   )
   const presentation = useContext(StagePresentationContext)
+  const width = useContext(StageDrawerWidthContext)
   // Complete detail content scrolls here; code/log viewers own their bounded inner viewport.
   const bodyStyle: CSSProperties = {
     flex: 1,
@@ -51,10 +57,13 @@ export default function StageSurface({
     overflowY: 'auto'
   }
   const resolvedStyles = typeof styles === 'function' ? undefined : styles
-  const surfaceStyles = {
-    ...resolvedStyles,
-    body: { ...bodyStyle, ...resolvedStyles?.body }
-  }
+  const resolveSurfaceStyles = (slots: typeof resolvedStyles) => ({
+    ...slots,
+    body: { ...bodyStyle, ...slots?.body },
+    // Keep the drawer's slide animation without animating layout during a viewport resize.
+    wrapper: { transitionProperty: 'transform', ...slots?.wrapper }
+  })
+  const surfaceStyles = resolveSurfaceStyles(resolvedStyles)
 
   const wrap = (content: ReactNode) =>
     listStateScope === 'external' ? (
@@ -83,22 +92,24 @@ export default function StageSurface({
   return wrap(
     <BaseDrawer
       {...drawerProps}
+      size={drawerProps.size ?? width}
       afterOpenChange={afterOpenChange}
       extra={actions}
-      footer={footer}
+      footer={
+        formColumn && footer != null ? (
+          <div className={`${layoutStyles.formColumn} ${layoutStyles.formFooter}`}>{footer}</div>
+        ) : (
+          footer
+        )
+      }
       loading={loading}
       styles={
-        typeof styles === 'function'
-          ? (info) => {
-              const slots = styles(info)
-              return { ...slots, body: { ...bodyStyle, ...slots?.body } }
-            }
-          : surfaceStyles
+        typeof styles === 'function' ? (info) => resolveSurfaceStyles(styles(info)) : surfaceStyles
       }
       title={title}
       visible={visible}
     >
-      {children}
+      {formColumn ? <div className={layoutStyles.formColumn}>{children}</div> : children}
     </BaseDrawer>
   )
 }

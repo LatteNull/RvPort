@@ -1,6 +1,7 @@
 import {
+  type FocusEventHandler,
   type KeyboardEventHandler,
-  memo,
+  type MouseEventHandler,
   useCallback,
   useEffect,
   useMemo,
@@ -9,179 +10,225 @@ import {
 } from 'react'
 import {
   Background,
-  Controls,
-  type Edge,
-  MarkerType,
-  type Node,
+  BackgroundVariant,
   type NodeMouseHandler,
   ReactFlow,
-  type ReactFlowInstance
+  type ReactFlowInstance,
+  type Viewport
 } from '@xyflow/react'
 
-import type { ProjectWorkflowStatus } from '@/types/project'
+import type { ProjectOverviewTask, ProjectWorkflowStatus } from '@/types/project'
 
-import { createWorkflowEdges, edgeTypes, highlightConnectedWorkflowEdges } from './edges'
+import { createWorkflowEdges, edgeTypes, inspectWorkflowEdges } from './edges'
 import {
   createWorkflowNodes,
   getWorkflowGroupCenter,
   getWorkflowStageCenter,
-  nodeTypes
+  nodeTypes,
+  type WorkflowNodeType
 } from './nodes'
+import { getExecutingWorkflowStages } from './stageData'
+import { getWorkflowInitialViewport, workflowFocusDuration } from './viewport'
+import { WorkflowCanvasControls } from './WorkflowCanvasControls'
+import { WorkflowInspectionContext } from './WorkflowInspectionContext'
 
 import '@xyflow/react/dist/style.css'
 import styles from './index.module.scss'
 
 interface WorkflowProps {
   workflowStatus?: ProjectWorkflowStatus
+  recentTasks?: ProjectOverviewTask[]
   onStageClick?: (stageId: string) => void
+  onResubmitSource?: () => void
   focusedStageId?: string
   focusRequest?: number
   focusEnabled?: boolean
   selectedStageId?: string
 }
 
-interface WorkflowCanvasProps {
-  nodes: Node[]
-  edges: Edge[]
-  focusedStageId?: string
-  focusRequest?: number
-  focusEnabled?: boolean
-  focusGroupId?: string
-  onNodeClick: NodeMouseHandler
-  onStageKeyDown: KeyboardEventHandler<HTMLDivElement>
-  onNodeMouseEnter: NodeMouseHandler
-  onNodeMouseLeave: NodeMouseHandler
-}
-
-const defaultEdgeOptions = {
-  markerEnd: {
-    type: MarkerType.ArrowClosed,
-    color: '#8ea4c2',
-    width: 12,
-    height: 12
-  },
-  style: {
-    stroke: '#8ea4c2',
-    strokeWidth: 2.5
-  }
-}
-
-const initialFocusedStageZoom = 0.92
-
-const defaultViewport = { x: 0, y: 0, zoom: initialFocusedStageZoom }
-
 const proOptions = { hideAttribution: true }
 
-const WorkflowCanvas = memo(function WorkflowCanvas({
-  nodes,
-  edges,
-  focusGroupId,
-  focusedStageId,
-  focusRequest,
-  focusEnabled = true,
-  onNodeClick,
-  onStageKeyDown,
-  onNodeMouseEnter,
-  onNodeMouseLeave
-}: WorkflowCanvasProps) {
-  const reactFlowInstanceRef = useRef<ReactFlowInstance | null>(null)
-
-  const centerFocusedStage = useCallback(
-    (reactFlowInstance: ReactFlowInstance) => {
-      const stageCenter = focusedStageId
-        ? getWorkflowStageCenter(focusedStageId)
-        : getWorkflowGroupCenter(focusGroupId)
-
-      if (!stageCenter) {
-        return
-      }
-
-      const zoom = Math.max(reactFlowInstance.getViewport().zoom, initialFocusedStageZoom)
-      void reactFlowInstance.setCenter(stageCenter.x, stageCenter.y, {
-        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320,
-        zoom
-      })
-    },
-    [focusGroupId, focusedStageId]
-  )
-
-  useEffect(() => {
-    const reactFlowInstance = reactFlowInstanceRef.current
-
-    if (!reactFlowInstance || !focusEnabled) {
-      return
-    }
-
-    centerFocusedStage(reactFlowInstance)
-  }, [centerFocusedStage, focusEnabled, focusRequest])
-
-  const handleInit = useCallback(
-    (reactFlowInstance: ReactFlowInstance) => {
-      reactFlowInstanceRef.current = reactFlowInstance
-      centerFocusedStage(reactFlowInstance)
-    },
-    [centerFocusedStage]
-  )
-
-  return (
-    <ReactFlow
-      nodes={nodes}
-      nodeTypes={nodeTypes}
-      edges={edges}
-      edgeTypes={edgeTypes}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      onNodeClick={onNodeClick}
-      onKeyDownCapture={onStageKeyDown}
-      onNodeMouseEnter={onNodeMouseEnter}
-      onNodeMouseLeave={onNodeMouseLeave}
-      defaultEdgeOptions={defaultEdgeOptions}
-      defaultViewport={defaultViewport}
-      onInit={handleInit}
-      proOptions={proOptions}
-    >
-      <Background />
-      <Controls />
-    </ReactFlow>
-  )
-})
+interface VerificationOrigin {
+  viewport: Viewport
+  trigger: HTMLButtonElement
+  keyboard: boolean
+}
 
 function Workflow({
   workflowStatus,
+  recentTasks,
   onStageClick,
+  onResubmitSource,
   focusedStageId,
   focusRequest,
-  focusEnabled,
+  focusEnabled = true,
   selectedStageId
 }: WorkflowProps) {
+  const reactFlowRef = useRef<ReactFlowInstance<WorkflowNodeType> | null>(null)
+  const flowSurfaceRef = useRef<HTMLDivElement>(null)
+  const initialViewportApplied = useRef(false)
+  const appliedFocusRequest = useRef<number | undefined>(undefined)
   const [hoveredNodeId, setHoveredNodeId] = useState<string>()
-  const nodes = useMemo(() => createWorkflowNodes(workflowStatus), [workflowStatus])
+  const [keyboardFocusedNodeId, setKeyboardFocusedNodeId] = useState<string>()
+  const [environmentFocused, setEnvironmentFocused] = useState(false)
+  const [verificationOrigin, setVerificationOrigin] = useState<VerificationOrigin>()
+  const returnButtonRef = useRef<HTMLButtonElement>(null)
+  const nodes = useMemo(() => {
+    const executingStages = getExecutingWorkflowStages(recentTasks)
+    return createWorkflowNodes(workflowStatus).map((node) => {
+      if (node.type !== 'pipeline-stage') return node
+      return executingStages.has(node.id)
+        ? { ...node, data: { ...node.data, executing: true } }
+        : node
+    })
+  }, [recentTasks, workflowStatus])
+  const edges = useMemo(() => createWorkflowEdges(workflowStatus), [workflowStatus])
+  const currentStageId = workflowStatus?.currentStageId
+  const currentStageCenter =
+    getWorkflowStageCenter(currentStageId === 'ai-migration' ? 'manual' : currentStageId) ??
+    getWorkflowGroupCenter(
+      currentStageId === 'optimize' ? 'optimization-test' : workflowStatus?.focusGroupId
+    )
+
+  const updateViewport = useCallback(
+    (instance: ReactFlowInstance<WorkflowNodeType>) => {
+      if (!focusEnabled) return
+      const requestedCenter =
+        focusRequest === undefined
+          ? null
+          : (getWorkflowStageCenter(focusedStageId) ??
+            getWorkflowGroupCenter(
+              focusedStageId === 'optimize' ? 'optimization-test' : workflowStatus?.focusGroupId
+            ))
+      if (!initialViewportApplied.current) {
+        const width = flowSurfaceRef.current?.clientWidth ?? 0
+        const height = flowSurfaceRef.current?.clientHeight ?? 0
+        if (width === 0 || height === 0) return
+        const focus =
+          requestedCenter ??
+          getWorkflowStageCenter(selectedStageId ?? workflowStatus?.currentStageId)
+        initialViewportApplied.current = true
+        if (requestedCenter) appliedFocusRequest.current = focusRequest
+        void instance.setViewport(getWorkflowInitialViewport(width, height, focus))
+      } else if (requestedCenter && appliedFocusRequest.current !== focusRequest) {
+        appliedFocusRequest.current = focusRequest
+        void instance.setCenter(requestedCenter.x, requestedCenter.y, {
+          zoom: instance.getViewport().zoom,
+          duration: workflowFocusDuration()
+        })
+      }
+    },
+    [
+      focusEnabled,
+      focusRequest,
+      focusedStageId,
+      selectedStageId,
+      workflowStatus?.currentStageId,
+      workflowStatus?.focusGroupId
+    ]
+  )
+
+  const handleInit = useCallback(
+    (instance: ReactFlowInstance<WorkflowNodeType>) => {
+      reactFlowRef.current = instance
+      updateViewport(instance)
+    },
+    [updateViewport]
+  )
+
+  useEffect(() => {
+    if (reactFlowRef.current) updateViewport(reactFlowRef.current)
+  }, [updateViewport])
+
+  const locateEnvironment = useCallback((trigger: HTMLButtonElement, keyboard: boolean) => {
+    const center = getWorkflowStageCenter('env')
+    const instance = reactFlowRef.current
+    if (!center || !instance) return
+    const viewport = instance.getViewport()
+    setVerificationOrigin((previous) => previous ?? { viewport, trigger, keyboard })
+    setEnvironmentFocused(true)
+    void instance.setCenter(center.x, center.y, {
+      zoom: viewport.zoom,
+      duration: workflowFocusDuration()
+    })
+  }, [])
+
+  useEffect(() => {
+    if (verificationOrigin?.keyboard) returnButtonRef.current?.focus({ preventScroll: true })
+  }, [verificationOrigin])
+
+  const returnToVerification = useCallback<MouseEventHandler<HTMLButtonElement>>(
+    ({ detail }) => {
+      if (!verificationOrigin) return
+      if (detail === 0 && verificationOrigin.trigger.isConnected) {
+        verificationOrigin.trigger.focus({ preventScroll: true })
+      }
+      void reactFlowRef.current?.setViewport(verificationOrigin.viewport, {
+        duration: workflowFocusDuration()
+      })
+      setVerificationOrigin(undefined)
+      setEnvironmentFocused(false)
+    },
+    [verificationOrigin]
+  )
+
+  const clearVerificationFocus = () => {
+    setVerificationOrigin(undefined)
+    setEnvironmentFocused(false)
+  }
+
+  const edgesWithActions = useMemo(
+    () =>
+      onResubmitSource
+        ? edges.map((edge) =>
+            edge.id === 'manual-assets'
+              ? { ...edge, data: { ...edge.data, onResubmitSource } }
+              : edge
+          )
+        : edges,
+    [edges, onResubmitSource]
+  )
+  const inspectedNodeId = keyboardFocusedNodeId ?? hoveredNodeId
+  const animateInspection = keyboardFocusedNodeId === undefined
+  const { edges: visibleEdges, adjacentNodeIds } = useMemo(
+    () => inspectWorkflowEdges(edgesWithActions, inspectedNodeId, animateInspection),
+    [edgesWithActions, inspectedNodeId, animateInspection]
+  )
+
   const visibleNodes = useMemo(
     () =>
-      selectedStageId
-        ? nodes.map((node) =>
-            node.type === 'pipeline-stage'
-              ? { ...node, data: { ...node.data, selected: node.id === selectedStageId } }
-              : node
-          )
-        : nodes,
-    [selectedStageId, nodes]
+      nodes.map((node): WorkflowNodeType => {
+        if (node.type === 'workflow-group' && node.id === 'group-optimization-test') {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              relationshipFocused: environmentFocused,
+              onLocateEnvironment: locateEnvironment
+            }
+          }
+        }
+        if (node.type !== 'pipeline-stage') return node
+        const selected = node.id === selectedStageId
+        const relationshipFocused = environmentFocused && node.id === 'env'
+        if (!selected && !relationshipFocused && !node.data.actionLabel) return node
+
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            selected,
+            relationshipFocused,
+            onOpen: onStageClick
+          }
+        }
+      }),
+    [nodes, environmentFocused, locateEnvironment, onStageClick, selectedStageId]
   )
-  const workflowEdges = useMemo(() => createWorkflowEdges(workflowStatus), [workflowStatus])
-  const currentStageId = nodes.find(
-    (node) => node.type === 'pipeline-stage' && node.data.focused
-  )?.id
-  const visibleEdges = useMemo(
-    () => highlightConnectedWorkflowEdges(workflowEdges, hoveredNodeId, currentStageId),
-    [currentStageId, hoveredNodeId, workflowEdges]
-  )
+
   const handleNodeClick = useCallback<NodeMouseHandler>(
     (_, node) => {
-      if (node.type !== 'pipeline-stage') {
-        return
-      }
-
-      onStageClick?.(node.id)
+      if (node.type === 'pipeline-stage') onStageClick?.(node.id)
     },
     [onStageClick]
   )
@@ -191,7 +238,7 @@ function Workflow({
         return
       const target = event.target
       if (!(target instanceof HTMLElement)) return
-      // 只处理聚焦在 ReactFlow 节点外壳上的 Enter；不截获节点内控件的键盘事件。
+      // 节点内的操作是原生按钮，只有节点外壳上的 Enter 由画布处理。
       const node = nodes.find(
         (item) => item.id === target.dataset.id && item.type === 'pipeline-stage'
       )
@@ -203,26 +250,62 @@ function Workflow({
     [nodes, onStageClick]
   )
   const handleNodeMouseEnter = useCallback<NodeMouseHandler>((_, node) => {
-    setHoveredNodeId(node.id)
+    if (node.type === 'pipeline-stage') setHoveredNodeId(node.id)
   }, [])
-  const handleNodeMouseLeave = useCallback<NodeMouseHandler>(() => {
-    setHoveredNodeId(undefined)
+  const handleNodeMouseLeave = useCallback<NodeMouseHandler>(() => setHoveredNodeId(undefined), [])
+  const clearRelationshipFocus = useCallback(() => setEnvironmentFocused(false), [])
+  const handleStageFocus = useCallback<FocusEventHandler<HTMLDivElement>>(({ target }) => {
+    const node =
+      target instanceof HTMLElement && target.matches(':focus-visible')
+        ? target.closest<HTMLElement>('.react-flow__node-pipeline-stage')
+        : null
+    setKeyboardFocusedNodeId(node?.dataset.id)
   }, [])
+  const handleStageBlur = useCallback(() => setKeyboardFocusedNodeId(undefined), [])
 
   return (
-    <div className={styles.canvasPanel}>
-      <WorkflowCanvas
-        nodes={visibleNodes}
-        edges={visibleEdges}
-        focusGroupId={workflowStatus?.focusGroupId}
-        focusedStageId={focusedStageId ?? workflowStatus?.currentStageId}
-        focusRequest={focusRequest}
-        focusEnabled={focusEnabled}
-        onNodeClick={handleNodeClick}
-        onStageKeyDown={handleStageKeyDown}
-        onNodeMouseEnter={handleNodeMouseEnter}
-        onNodeMouseLeave={handleNodeMouseLeave}
-      />
+    <div className={styles.canvasPanel} data-inspecting={inspectedNodeId ? true : undefined}>
+      <div
+        className={styles.flowSurface}
+        ref={flowSurfaceRef}
+        onFocusCapture={handleStageFocus}
+        onBlurCapture={handleStageBlur}
+      >
+        <WorkflowInspectionContext value={adjacentNodeIds}>
+          <ReactFlow
+            nodes={visibleNodes}
+            nodeTypes={nodeTypes}
+            edges={visibleEdges}
+            edgeTypes={edgeTypes}
+            edgesFocusable={false}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            minZoom={0.25}
+            onNodeClick={handleNodeClick}
+            onKeyDownCapture={handleStageKeyDown}
+            onNodeMouseEnter={handleNodeMouseEnter}
+            onNodeMouseLeave={handleNodeMouseLeave}
+            onPaneClick={clearRelationshipFocus}
+            onInit={handleInit}
+            proOptions={proOptions}
+          >
+            <Background gap={20} size={1} color="#c5d1e2" />
+            <Background
+              id="workflow-grid"
+              gap={120}
+              size={6}
+              color="#c3cfe0"
+              variant={BackgroundVariant.Cross}
+            />
+            <WorkflowCanvasControls
+              currentStageCenter={focusEnabled ? currentStageCenter : null}
+              onFocusCurrentStage={clearVerificationFocus}
+              onReturnToVerification={verificationOrigin ? returnToVerification : undefined}
+              returnButtonRef={returnButtonRef}
+            />
+          </ReactFlow>
+        </WorkflowInspectionContext>
+      </div>
     </div>
   )
 }

@@ -6,15 +6,17 @@ import { advanceAuthSession } from '@/store/authSession'
 vi.mock('@/components/BaseDrawer', () => ({
   default: ({
     children,
+    size,
     title,
     visible
   }: {
     children: React.ReactNode
+    size?: string
     title?: unknown
     visible: boolean
   }) =>
     visible ? (
-      <section aria-label="阶段抽屉">
+      <section aria-label="阶段抽屉" data-width={size}>
         <span>{typeof title === 'object' ? '阻断阶段' : String(title ?? '')}</span>
         {children}
       </section>
@@ -30,9 +32,29 @@ vi.mock('./Assets', () => ({
   )
 }))
 
+vi.mock('./Project', () => ({
+  default: ({ visible }: { visible: boolean }) => <StageSurface title="项目基础配置" visible={visible} />
+}))
+
+import StageSurface from './components/StageSurface'
 import StageDrawer from './index'
 
 describe('StageDrawer', () => {
+  it('passes the node width to the shared drawer surface', async () => {
+    render(
+      <StageDrawer
+        projectId="project-1"
+        visible
+        stage={{ id: 'project', order: 1, status: 'done', subtitle: '', title: '项目基础配置' }}
+        onClose={vi.fn()}
+      />
+    )
+    expect(await screen.findByRole('region', { name: '阶段抽屉' })).toHaveAttribute(
+      'data-width',
+      'min(100vw, 800px)'
+    )
+  })
+
   it('keeps the domain drawer mounted when its workflow status is blocked', async () => {
     const onClose = vi.fn()
     const { rerender } = render(

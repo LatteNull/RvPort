@@ -26,6 +26,7 @@ interface TaskLogPanelProps {
   status: string
   taskId: string
   title: string
+  collapsible?: boolean
   onTaskCompleted?: () => void
 }
 
@@ -38,8 +39,10 @@ export function TaskLogPanel(props: TaskLogPanelProps) {
     status,
     taskId,
     title,
+    collapsible = false,
     onTaskCompleted
   } = props
+  const [expanded, setExpanded] = useState(false)
   const [contentType, setContentType] = useState<ProjectTaskLogContentType>('merged')
   const terminal = isTerminalTaskLogStatus(status)
   const liveLogs = useTaskLogStream({
@@ -83,7 +86,7 @@ export function TaskLogPanel(props: TaskLogPanelProps) {
     connectionLabel = '正在整理最终日志'
   }
 
-  return (
+  const panel = (
     <section className={`${styles.root} ${className}`}>
       <div className={styles.frame}>
         <div className={styles.toolbar}>
@@ -184,5 +187,18 @@ export function TaskLogPanel(props: TaskLogPanelProps) {
         </div>
       </div>
     </section>
+  )
+
+  if (!collapsible) return panel
+  if (contentType === 'merged' && !showEditor && !(historical ? logsQuery.isError : liveLogs.error))
+    return null
+  return (
+    <details
+      className={styles.disclosure}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary>{title}</summary>
+      {expanded ? panel : null}
+    </details>
   )
 }

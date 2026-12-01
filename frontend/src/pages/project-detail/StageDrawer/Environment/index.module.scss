@@ -198,6 +198,13 @@
   }
 }
 
+@container stage-form (max-width: 520px) {
+  .environmentForm .environmentFormGrid,
+  .scriptForm .environmentFormGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .checkView {
   display: flex;
   flex-direction: column;
@@ -257,6 +264,7 @@
 }
 
 .logView {
+  container: environment-log / inline-size;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -273,7 +281,7 @@
 
   .logSummary {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: center;
     background: var(--ant-color-fill-quaternary);
 
@@ -307,7 +315,7 @@
 
   .logSummaryFacts {
     display: grid;
-    grid-template-columns: repeat(3, minmax(88px, auto));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 24px;
 
     div {
@@ -325,7 +333,7 @@
       color: var(--ant-color-text);
       font-size: var(--ant-font-size, 14px);
       font-weight: 500;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
   }
 
@@ -356,6 +364,12 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+}
+
+@container environment-log (max-width: 720px) {
+  .logView .logSummary {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

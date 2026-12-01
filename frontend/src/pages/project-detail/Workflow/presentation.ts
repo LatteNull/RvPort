@@ -1,7 +1,7 @@
 import type { ProjectWorkflowStatus } from '@/types/project'
 
 import { normalizeProjectPipelineStageStatus } from '../stageStatus'
-import { workflowGateways, workflowStages, type WorkflowStageStatus } from './topology'
+import { workflowStages, type WorkflowStageStatus } from './topology'
 
 export type WorkflowAssistStatus = 'READY' | 'WAITING' | 'BLOCKED'
 
@@ -14,14 +14,6 @@ export interface WorkflowStagePresentation {
 }
 
 type DependencyState = 'BLOCKED' | 'INCOMPLETE' | 'COMPLETED'
-
-export type WorkflowGatewayState = 'ACTIVE' | 'BLOCKED' | 'COMPLETE' | 'WAITING'
-
-export interface WorkflowGatewayPresentation {
-  completed: number
-  state: WorkflowGatewayState
-  total: number
-}
 
 export function deriveWorkflowPresentation(workflowStatus?: ProjectWorkflowStatus) {
   const statusByStageId = new Map(workflowStatus?.stages.map((stage) => [stage.id, stage.status]))
@@ -111,39 +103,6 @@ export function deriveWorkflowPresentation(workflowStatus?: ProjectWorkflowStatu
   return presentationByStageId
 }
 
-export function deriveWorkflowGatewayPresentation(workflowStatus?: ProjectWorkflowStatus) {
-  const stagePresentation = deriveWorkflowPresentation(workflowStatus)
-  const gatewayPresentation = new Map<string, WorkflowGatewayPresentation>()
-
-  for (const gateway of workflowGateways) {
-    const dependencies = gateway.prerequisiteIds
-      .map((stageId) => stagePresentation.get(stageId))
-      .filter((item): item is WorkflowStagePresentation => Boolean(item))
-    const completed = dependencies.filter(
-      (dependency) => dependency.status === 'done' && !dependency.flowBlocked
-    ).length
-    let state: WorkflowGatewayState
-
-    if (dependencies.some((dependency) => dependency.flowBlocked)) {
-      state = 'BLOCKED'
-    } else if (completed === dependencies.length) {
-      state = 'COMPLETE'
-    } else if (dependencies.some((dependency) => dependency.status === 'running')) {
-      state = 'ACTIVE'
-    } else {
-      state = 'WAITING'
-    }
-
-    gatewayPresentation.set(gateway.id, {
-      completed,
-      state,
-      total: gateway.prerequisiteIds.length
-    })
-  }
-
-  return gatewayPresentation
-}
-
 export function getWorkflowAssistText(assistStatus: WorkflowAssistStatus, dependencyIds: string[]) {
   const dependencyTitles = dependencyIds
     .map((stageId) => workflowStages.find((stage) => stage.id === stageId)?.title)
@@ -181,7 +140,8 @@ function stageTitles(stageIds: string[]) {
 export function getWorkflowNodeHint(
   stageId: string,
   presentation: WorkflowStagePresentation,
-  reasonCode?: string
+  reasonCode?: string,
+  canStart?: boolean | null
 ) {
   if (presentation.status === 'done') {
     return '已完成'
@@ -190,6 +150,8 @@ export function getWorkflowNodeHint(
   if (presentation.status === 'running') {
     return '正在执行'
   }
+
+  if (presentation.status === 'pending' && canStart === true) return '可以开始'
 
   if (presentation.flowBlocked) {
     if (presentation.status === 'blocked') {
@@ -204,6 +166,13 @@ export function getWorkflowNodeHint(
       return reasonTextByCode[reasonCode ?? ''] ?? '阶段执行失败'
     case 'pending': {
       const dependencies = stageTitles(presentation.dependencyIds)
+
+      if (canStart === false) {
+        return (
+          reasonTextByCode[reasonCode ?? ''] ??
+          (dependencies ? `等待 ${dependencies}` : '前置条件未满足')
+        )
+      }
 
       switch (presentation.assistStatus) {
         case 'READY':

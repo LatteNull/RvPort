@@ -5,7 +5,30 @@ import { describe, expect, it, vi } from 'vitest'
 import { StagePresentationContext } from './StagePresentationContext'
 import StageSurface from './StageSurface'
 
+import layoutStyles from './StageSurface.module.scss'
+
 describe('StageSurface', () => {
+  it('aligns a form and footer to the same column while leaving results full width', () => {
+    const { rerender } = render(
+      <StageSurface visible formColumn title="扫描" footer={<button>开始扫描</button>}>
+        <p>扫描参数</p>
+      </StageSurface>
+    )
+    expect(screen.getByText('扫描参数').parentElement).toHaveClass(layoutStyles.formColumn)
+    expect(screen.getByRole('button', { name: '开始扫描' }).parentElement).toHaveClass(
+      layoutStyles.formColumn,
+      layoutStyles.formFooter
+    )
+
+    rerender(
+      <StageSurface visible title="扫描">
+        <p>扫描结果</p>
+      </StageSurface>
+    )
+    expect(screen.getByText('扫描结果').parentElement).not.toHaveClass(layoutStyles.formColumn)
+    expect(screen.queryByRole('button', { name: '开始扫描' })).not.toBeInTheDocument()
+  })
+
   it('updates panel actions, content, slots and visibility independently', () => {
     const history = vi.fn(),
       visibility = vi.fn()
@@ -61,7 +84,11 @@ describe('StageSurface', () => {
   })
 
   it('merges callback-defined drawer styles with the scroll contract and forwards the current history action', () => {
-    const slots = vi.fn(() => ({ body: { padding: 11 }, header: { padding: 13 } }))
+    const slots = vi.fn(() => ({
+      body: { padding: 11 },
+      header: { padding: 13 },
+      wrapper: { zIndex: 1100 }
+    }))
     const history = vi.fn()
     const { rerender } = render(
       <StageSurface visible title="函数样式" styles={slots} onHistory={history}>
@@ -72,6 +99,10 @@ describe('StageSurface', () => {
       padding: '11px',
       overflowY: 'auto',
       minHeight: '0'
+    })
+    expect(screen.getByText('抽屉正文').closest('.ant-drawer-content-wrapper')).toHaveStyle({
+      transitionProperty: 'transform',
+      zIndex: 1100
     })
     expect(slots).toHaveBeenCalledWith(expect.objectContaining({ props: expect.anything() }))
     fireEvent.click(screen.getByRole('button', { name: '查看历史记录' }))

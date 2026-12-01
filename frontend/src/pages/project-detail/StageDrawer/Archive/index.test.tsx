@@ -199,7 +199,7 @@ describe('Archive drawer', () => {
     })
   })
 
-  it('maps archive candidate recovery by key rather than reason code', async () => {
+  it('directs users to source management when the current source is missing', async () => {
     mockArchiveState({
       freshness: 'EMPTY',
       prerequisiteStatus: 'MISSING',
@@ -209,10 +209,11 @@ describe('Archive drawer', () => {
     const { onStageChange } = renderDrawer()
 
     expect(await screen.findByText('暂不能执行项目归档')).toBeInTheDocument()
-    expect(screen.getByText('可归档内容')).toBeInTheDocument()
-    expect(screen.getByText('未满足')).toBeInTheDocument()
-    await userEvent.setup().click(screen.getByRole('button', { name: '前往优化闭环' }))
-    expect(onStageChange).toHaveBeenCalledWith('optimize')
+    expect(screen.getByText('当前源码')).toBeInTheDocument()
+    expect(screen.getByText('请先配置源码')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '前往优化闭环' })).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: '前往源码管理' }))
+    expect(onStageChange).toHaveBeenCalledWith('assets')
     expect(getProjectStageReadiness).toHaveBeenCalledWith('project-1', 'archive')
     expect(getProjectArchiveLatest).toHaveBeenCalledWith('project-1')
   })
@@ -244,7 +245,7 @@ describe('Archive drawer', () => {
     expect(await screen.findByText('当前源码')).toBeInTheDocument()
     expect(screen.getByText('可归档内容')).toBeInTheDocument()
     expect(screen.getByText('已满足')).toBeInTheDocument()
-    expect(screen.getByText('未满足')).toBeInTheDocument()
+    expect(screen.getByText('当前版本暂无可归档产物')).toBeInTheDocument()
   })
 
   it('creates an archive without eagerly refreshing current or history queries', async () => {
@@ -276,7 +277,7 @@ describe('Archive drawer', () => {
 
     expect(await screen.findByText('已满足项目归档条件')).toBeInTheDocument()
     expect(screen.getByText('可归档内容')).toBeInTheDocument()
-    expect(screen.getByText('已满足（1 项）')).toBeInTheDocument()
+    expect(screen.getByText('有 1 项可归档')).toBeInTheDocument()
     expect(screen.getByRole('status')).toContainElement(
       screen.getByRole('button', { name: '创建项目归档' })
     )
@@ -380,15 +381,14 @@ describe('Archive drawer', () => {
     expect(screen.getByRole('button', { name: '查看历史记录' })).toBeInTheDocument()
   })
 
-  it('routes users back to the optimization cycle when archive candidates are missing', async () => {
+  it('explains missing archive candidates without assuming an upstream stage', async () => {
     mockArchiveState({ freshness: 'EMPTY', prerequisiteStatus: 'MISSING', result: null })
-    const { onStageChange } = renderDrawer()
+    renderDrawer()
 
     expect(await screen.findByText('暂不能执行项目归档')).toBeInTheDocument()
     expect(screen.getByText('可归档内容')).toBeInTheDocument()
-    expect(screen.getByText('未满足')).toBeInTheDocument()
-    await userEvent.setup().click(screen.getByRole('button', { name: '前往优化闭环' }))
-    expect(onStageChange).toHaveBeenCalledWith('optimize')
+    expect(screen.getByText('当前版本暂无可归档产物')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^前往/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '创建项目归档' })).not.toBeInTheDocument()
   })
 

@@ -1,169 +1,151 @@
-import { render, screen } from '@testing-library/react'
+import { type ReactNode } from 'react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { type EdgeProps, Position } from '@xyflow/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { FeedbackEdge } from './FeedbackEdge'
-import { getFeedbackRoute, getWorkflowStepPath } from './routing'
+import { getAssessmentSweepPath, getFeedbackRoute } from './routing'
 import { WorkflowSmoothStepEdge } from './WorkflowSmoothStepEdge'
 
 vi.mock('@xyflow/react', async (load) => ({
   ...(await load<typeof import('@xyflow/react')>()),
-  BaseEdge: ({
-    id,
-    path,
-    markerStart,
-    markerEnd,
-    style,
-    interactionWidth
-  }: {
-    id: string
-    path: string
-    markerStart?: string
-    markerEnd?: string
-    style?: React.CSSProperties
-    interactionWidth?: number
-  }) => (
-    <path
-      id={id}
-      d={path}
-      markerStart={markerStart}
-      markerEnd={markerEnd}
-      style={style}
-      data-interaction-width={interactionWidth}
-    />
+  BaseEdge: ({ id, path, markerEnd }: { id: string; path: string; markerEnd?: string }) => (
+    <path id={id} d={path} markerEnd={markerEnd} />
+  ),
+  EdgeLabelRenderer: ({ children }: { children: ReactNode }) => (
+    <foreignObject>{children}</foreignObject>
   )
 }))
 
-const initial: EdgeProps = {
-  id: 'feedback-test',
-  source: 'test',
-  target: 'source',
-  sourceX: 400,
-  sourceY: 200,
-  targetX: 40,
-  targetY: 100,
-  sourcePosition: Position.Bottom,
-  targetPosition: Position.Bottom,
+const edge: EdgeProps = {
+  id: 'manual-assets',
+  source: 'manual',
+  target: 'assets',
+  sourceX: 1844,
+  sourceY: 172,
+  targetX: 438,
+  targetY: 172,
+  sourcePosition: Position.Top,
+  targetPosition: Position.Top,
   selected: false,
-  animated: true,
+  animated: false,
   deletable: false,
   selectable: false
 }
 
 describe('workflow edge rendering', () => {
-  it('reroutes feedback as endpoints move and independently updates label, marker and animation', () => {
-    let edge: EdgeProps = { ...initial, label: '重新处理', markerEnd: 'url(#old)' }
-    const view = render(
+  it('keeps the feedback label passive until the project provides a source management action', () => {
+    const label = '重新提交源码'
+    const onResubmitSource = vi.fn()
+    const { container, rerender } = render(
       <svg>
-        <FeedbackEdge {...edge} />
+        <FeedbackEdge {...edge} label={label} />
       </svg>
     )
-    const path = () => view.container.querySelector('path.react-flow__edge-path')!
-    expect(path().querySelector('animate')).toBeInTheDocument()
-    edge = { ...edge, sourceX: 500, sourceY: 230, targetX: 80, targetY: 150 }
-    view.rerender(
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(label).parentElement?.style.transform).toContain('calc(-100% - 8px)')
+    expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '前往扫描' })).not.toBeInTheDocument()
+
+    rerender(
       <svg>
-        <FeedbackEdge {...edge} />
+        <FeedbackEdge {...edge} label={label} data={{ onResubmitSource }} markerEnd="url(#new)" />
       </svg>
     )
-    const expected = getFeedbackRoute(edge.id, 500, 230, 80, 150)
-    expect(path()).toHaveAttribute('d', expected.path)
-    expect(view.container.querySelector('.workflow-edge-hover-underlay')).toHaveAttribute(
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(onResubmitSource).toHaveBeenCalledOnce()
+    expect(container.querySelector('path')).toHaveAttribute('marker-end', 'url(#new)')
+    expect(container.querySelector('path')).toHaveAttribute(
       'd',
-      expected.path
+      getFeedbackRoute(1844, 172, 438, 172).path
     )
-    expect(screen.getByText('重新处理')).toHaveAttribute('x', String(expected.labelX))
-    expect(screen.getByText('重新处理')).toHaveAttribute('y', String(expected.labelY))
-    const route = path().getAttribute('d')
-    edge = { ...edge, markerEnd: 'url(#new)' }
-    view.rerender(
-      <svg>
-        <FeedbackEdge {...edge} />
-      </svg>
-    )
-    expect(path()).toHaveAttribute('marker-end', 'url(#new)')
-    expect(path()).toHaveAttribute('d', route)
-    edge = { ...edge, label: '复检闭环' }
-    view.rerender(
-      <svg>
-        <FeedbackEdge {...edge} />
-      </svg>
-    )
-    expect(screen.queryByText('重新处理')).not.toBeInTheDocument()
-    expect(screen.getByText('复检闭环')).toBeInTheDocument()
-    edge = { ...edge, animated: false }
-    view.rerender(
-      <svg>
-        <FeedbackEdge {...edge} />
-      </svg>
-    )
-    expect(path().querySelector('animate')).not.toBeInTheDocument()
-    edge = { ...edge, id: 'feedback-new', label: undefined }
-    view.rerender(
-      <svg>
-        <FeedbackEdge {...edge} />
-      </svg>
-    )
-    expect(path()).toHaveAttribute('id', 'feedback-new')
-    expect(screen.queryByText('复检闭环')).not.toBeInTheDocument()
   })
 
-  it('updates step geometry and forwards independent directional markers and interaction width', () => {
-    let edge: EdgeProps = {
-      ...initial,
-      id: 'step-edge',
-      sourceX: 100,
-      targetX: 140,
-      sourcePosition: Position.Right,
-      targetPosition: Position.Left,
-      interactionWidth: 20,
-      style: { stroke: 'blue' }
-    }
+  it('shows the enhancement label on the open lane and retains the arrow at the scan card', () => {
+    const { container } = render(
+      <svg>
+        <WorkflowSmoothStepEdge
+          {...edge}
+          id="x86-build-kb"
+          sourceX={438}
+          sourceY={479}
+          targetX={724}
+          targetY={266}
+          label="增强扫描"
+          markerEnd="url(#arrow)"
+        />
+      </svg>
+    )
+    expect(screen.getByText('增强扫描')).toHaveAttribute('x', '581')
+    expect(screen.getByText('增强扫描')).toHaveAttribute('y', '319')
+    expect(container.querySelector('path')).toHaveAttribute('marker-end', 'url(#arrow)')
+  })
+
+  it('starts and stops the overlay sweep while retaining it for the fade-out', () => {
     const view = render(
       <svg>
         <WorkflowSmoothStepEdge {...edge} />
       </svg>
     )
-    const path = () => view.container.querySelector('path[id]')!
-    edge = {
-      ...edge,
-      sourceX: 110,
-      sourceY: 220,
-      targetX: 180,
-      targetY: 120,
-      sourcePosition: Position.Bottom,
-      targetPosition: Position.Top
-    }
+    const sweep = view.container.querySelector('g[aria-hidden="true"]')
+    expect(sweep).not.toHaveAttribute('data-sweeping')
     view.rerender(
       <svg>
-        <WorkflowSmoothStepEdge {...edge} />
+        <WorkflowSmoothStepEdge {...edge} data={{ sourceHovered: true }} />
       </svg>
     )
-    const expected = getWorkflowStepPath(edge)
-    expect(path()).toHaveAttribute('d', expected)
-    expect(view.container.querySelector('.workflow-edge-hover-underlay')).toHaveAttribute(
+    expect(sweep).toHaveAttribute('data-sweeping', 'true')
+    expect(sweep?.querySelector('path')).toHaveAttribute(
       'd',
-      expected
+      view.container.querySelector('path')?.getAttribute('d')
     )
-    const route = path().getAttribute('d')
-    edge = {
-      ...edge,
-      markerStart: 'url(#start)',
-      markerEnd: 'url(#end)',
-      interactionWidth: 30,
-      style: { stroke: 'red' },
-      id: 'step-new'
-    }
+    expect(sweep?.querySelector('path')).toHaveAttribute('pathLength', '100')
     view.rerender(
       <svg>
         <WorkflowSmoothStepEdge {...edge} />
       </svg>
     )
-    expect(path()).toHaveAttribute('d', route)
-    expect(path()).toHaveAttribute('id', 'step-new')
-    expect(path()).toHaveAttribute('marker-start', 'url(#start)')
-    expect(path()).toHaveAttribute('marker-end', 'url(#end)')
-    expect(path()).toHaveAttribute('data-interaction-width', '30')
-    expect(path()).toHaveStyle({ stroke: 'rgb(255, 0, 0)' })
+    expect(sweep).toBeInTheDocument()
+    expect(sweep).not.toHaveAttribute('data-sweeping')
+  })
+
+  it('draws the analysis sweep and arrival at fixed endpoints and keeps the trace for keyboard focus', () => {
+    const input = {
+      ...edge,
+      id: 'memory-order-analysis-assessment-input',
+      source: 'memory-order-analysis',
+      target: 'assessment-input',
+      sourceX: 954,
+      sourceY: 573,
+      sourcePosition: Position.Bottom
+    }
+    const view = render(
+      <svg>
+        <WorkflowSmoothStepEdge {...input} data={{ highlightAssessment: true, sweep: true }} />
+      </svg>
+    )
+    const sweep = view.container.querySelector('g[data-single-pass="true"]')
+    const path = getAssessmentSweepPath(954, 573)
+    expect(sweep).toHaveAttribute('data-sweeping', 'true')
+    expect(sweep?.querySelector('path')).toHaveAttribute('d', path)
+    expect(sweep?.querySelector('g')).toHaveAttribute('transform', 'translate(1184 266)')
+    expect(view.container.querySelector('path[aria-hidden="true"]')).toHaveAttribute('d', path)
+    expect(view.container.querySelector('path[id]')).toHaveAttribute('d', 'M 954 573 V 601')
+
+    view.rerender(
+      <svg>
+        <WorkflowSmoothStepEdge {...input} data={{ highlightAssessment: true, sweep: false }} />
+      </svg>
+    )
+    expect(sweep).not.toHaveAttribute('data-sweeping')
+    expect(view.container.querySelector('path[aria-hidden="true"]')).toHaveAttribute('d', path)
+
+    view.rerender(
+      <svg>
+        <WorkflowSmoothStepEdge {...input} />
+      </svg>
+    )
+    expect(sweep).not.toBeInTheDocument()
+    expect(view.container.querySelector('path[aria-hidden="true"]')).not.toBeInTheDocument()
   })
 })

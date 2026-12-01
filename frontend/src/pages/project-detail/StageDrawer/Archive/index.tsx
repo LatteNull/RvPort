@@ -10,7 +10,6 @@ import StageOverview from '../components/StageOverview'
 import type { StageStateAction } from '../components/StageStateNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
-import { getStageDrawerWidth } from '../drawerWidth'
 import { presentPrerequisites } from '../stagePresentation'
 import type { StageDrawerProps } from '../types'
 import { ArchiveItems } from './components/ArchiveItems'
@@ -103,7 +102,6 @@ export default function Archive({
       afterOpenChange={(open) => {
         if (!open) drawer.finishClose()
       }}
-      size={getStageDrawerWidth('archive')}
       onHistory={drawer.view.type === 'overview' ? drawer.showHistory : undefined}
       panelTitleVisible={drawer.view.type !== 'overview'}
       panelScrollKey={`${drawer.view.type}:${isDetail ? (archive?.id ?? '') : ''}`}
@@ -173,6 +171,7 @@ export default function Archive({
 
           gate={{
             ready: drawer.canCreate,
+            blockedDescription: '归档会收录当前源码版本已有的迁移产物。',
             prerequisites: presentPrerequisites(drawer.prerequisites, onStageChange)
           }}
           result={{

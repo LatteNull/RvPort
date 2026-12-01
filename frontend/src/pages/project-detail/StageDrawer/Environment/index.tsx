@@ -8,7 +8,6 @@ import RuntimeEnvironmentCards from '../components/RuntimeEnvironmentCards'
 import { StagePresentationContext } from '../components/StagePresentationContext'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import { EnvironmentDrawerFooter, EnvironmentDrawerTitle } from './components/drawer-chrome'
 import List from './components/List'
@@ -198,13 +197,13 @@ export default function Env({
     <TableViewStateProvider key={projectId} active={visible}>
       {modalContextHolder}
       <StageSurface
+        formColumn={interactiveView !== null}
         listStateScope="external"
         afterOpenChange={drawer.handleAfterOpenChange}
         keyboard={!drawer.busy}
         closable={!drawer.busy}
         maskClosable={!drawer.busy}
         loading={!drawer.isListReady}
-        size={getStageDrawerWidth('env')}
         title={isPanel ? (stage?.title ?? '环境管理') : title}
         footer={isPanel ? null : footer}
         visible={visible}

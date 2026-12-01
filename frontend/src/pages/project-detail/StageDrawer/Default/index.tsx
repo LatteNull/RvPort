@@ -3,7 +3,6 @@ import { Alert } from 'antd'
 import { getStageStatusText } from '../../stageStatus'
 import { DrawerInfoItem } from '../components'
 import StageSurface from '../components/StageSurface'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps, StageDrawerStage } from '../types'
 
 import styles from '../index.module.scss'
@@ -28,7 +27,6 @@ function DefaultBody({ stage }: { stage: StageDrawerStage }) {
 export default function Default({ visible, stage, onClose }: StageDrawerProps) {
   return (
     <StageSurface
-      size={getStageDrawerWidth(stage?.id)}
       visible={visible}
       title={stage ? { title: stage.title, subTitle: stage.subtitle } : undefined}
       onClose={onClose}

@@ -10,7 +10,7 @@ import type {
   ModelStageAssignment
 } from '@/types/admin/models'
 
-import request, { LONG_RUNNING_REQUEST_TIMEOUT_MS } from '../request'
+import request from '../request'
 
 export function getModelProfiles(params: ModelProfileListParams) {
   return request.get<PageResponse<ModelProfile>>('/me/model-profiles', { params })
@@ -30,9 +30,7 @@ export function deleteModelProfile(profileId: string) {
 
 export function testModelProfileConnectivity(profileId: string) {
   return request.post<ModelProfileConnectivityTestResult>(
-    `/me/model-profiles/${profileId}:test-connectivity`,
-    undefined,
-    { timeout: LONG_RUNNING_REQUEST_TIMEOUT_MS }
+    `/me/model-profiles/${profileId}:test-connectivity`
   )
 }
 
@@ -50,8 +48,14 @@ export function getAgentRuntimes() {
   return request.get<AgentRuntime[]>('/me/agent-runtimes')
 }
 
-export function getModelStageAssignments() {
-  return request.get<ModelStageAssignment[]>('/me/model-stage-assignments')
+export function getModelStageAssignments(options?: {
+  signal?: AbortSignal
+  suppressErrorToast?: boolean
+}) {
+  return request.get<ModelStageAssignment[]>('/me/model-stage-assignments', {
+    signal: options?.signal,
+    suppressErrorToast: options?.suppressErrorToast
+  })
 }
 
 export function updateModelStageAssignments(

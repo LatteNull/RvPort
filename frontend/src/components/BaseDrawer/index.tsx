@@ -3,6 +3,8 @@ import type { DrawerProps } from 'antd'
 import { Drawer } from 'antd'
 import clsx from 'clsx'
 
+import { DRAWER_WIDTH } from '@/theme'
+
 import moduleStyles from './index.module.scss'
 
 type AntdDrawerProps = DrawerProps
@@ -126,7 +128,7 @@ export default function BaseDrawer({
   keyboard = true,
   mask = { closable: true },
   placement = 'right',
-  size = 520,
+  size = DRAWER_WIDTH,
   styles,
   title,
   visible,

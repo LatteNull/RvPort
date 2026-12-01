@@ -21,7 +21,6 @@ import { useBuildReadinessContext } from '../buildReadinessContext'
 import PrerequisitePanel from '../components/PrerequisitePanel'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import BuildLogView from './components/BuildLogView'
 import X86BuildConfiguration from './components/X86BuildConfiguration'
@@ -187,7 +186,6 @@ export default function X86Build({
         ) : undefined
       }
       loading={false}
-      size={getStageDrawerWidth('x86-build')}
       title={title}
       panelTitleVisible={Boolean(selectedBuild)}
       panelScrollKey={selectedBuild?.id ?? 'records'}

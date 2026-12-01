@@ -59,6 +59,19 @@ const artifacts: PageResponse<ProjectKnowledgeBaseScanArtifact> = {
 afterEach(() => vi.restoreAllMocks())
 
 describe('knowledge-base scan information', () => {
+  it('shows a source-only result using the server input origin', () => {
+    render(
+      <ScanInfo
+        error={false}
+        loading={false}
+        scan={{ ...scan, inputOrigin: 'SOURCE_DISCOVERY' }}
+        onRetry={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('未使用（基础扫描）')).toBeInTheDocument()
+  })
+
   it('refreshes independent execution facts and rebinds artifact downloads to the current scan', async () => {
     let current = scan
     downloadUrl.mockImplementation(
@@ -120,6 +133,7 @@ describe('knowledge-base scan information', () => {
       <ScanInfo artifacts={artifacts} scan={scan} loading={false} error={false} onRetry={vi.fn()} />
     )
     expect(screen.getByText('scan-1')).toBeInTheDocument()
+    expect(screen.getByText('未知')).toBeInTheDocument()
     expect(screen.getByText('KB Scanner')).toBeInTheDocument()
     expect(screen.getByText('仅静态分析')).toBeInTheDocument()
     expect(screen.getByText('全部路径')).toBeInTheDocument()

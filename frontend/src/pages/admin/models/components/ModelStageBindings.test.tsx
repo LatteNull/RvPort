@@ -64,6 +64,9 @@ describe('model stage binding view', () => {
       model = { ...model, [field]: { ...model[field], isError: false } }
       view.rerender(<Binding model={model} />)
       expect(screen.getAllByRole('button', { name: /立即配置/ })).toHaveLength(3)
+      expect(screen.getByRole('region', { name: '结果评估 AI 复核' })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: '迁移修复' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: '知识库 AI 扩展' })).not.toBeInTheDocument()
     }
   )
 
@@ -101,14 +104,74 @@ describe('model stage binding view', () => {
     }
     view.rerender(<Binding model={model} />)
     for (const input of within(section).getAllByRole('combobox')) expect(input).toBeDisabled()
-    expect(within(screen.getByRole('region', { name: 'AI 迁移' })).getByRole('button', { name: /立即配置/ })).toBeDisabled()
+    expect(within(section).getByRole('button', { name: /保\s*存/ })).toBeDisabled()
     model = { ...model, bindingMutation: { ...model.bindingMutation, isPending: false } }
     view.rerender(<Binding model={model} />)
     await userEvent.click(within(section).getByRole('button', { name: /取\s*消/ }))
     expect(model.setEditingStage).toHaveBeenLastCalledWith(null)
-    const next = vi.fn()
-    view.rerender(<Binding model={{ ...model, setEditingStage: next }} />)
-    await userEvent.click(within(screen.getByRole('region', { name: 'AI 迁移' })).getByRole('button', { name: /立即配置/ }))
-    expect(next).toHaveBeenCalledWith('AI_MIGRATION')
+  })
+
+  it('saves the report AI review binding through the personal stage API model', async () => {
+    const model = modelFixture()
+    model.assignments.set('REPORT_AI_REVIEW', {
+      stage: 'REPORT_AI_REVIEW',
+      modelProfileId: 'profile-1',
+      agentRuntimeId: 'runtime-1',
+      modelProfile: createModelProfile(),
+      agentRuntime: createAgentRuntime(),
+      updatedAt: null
+    })
+    model.editingStage = 'REPORT_AI_REVIEW'
+    render(<Binding model={model} />)
+    const section = screen.getByRole('region', { name: '结果评估 AI 复核' })
+    await userEvent.click(within(section).getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() =>
+      expect(model.bindingMutation.mutate).toHaveBeenCalledWith({
+        stage: 'REPORT_AI_REVIEW',
+        modelProfileId: 'profile-1',
+        agentRuntimeId: 'runtime-1'
+      })
+    )
+  })
+
+  it('blocks resubmitting a Responses profile already bound to AI migration', async () => {
+    const model = modelFixture()
+    model.assignments.set('AI_MIGRATION', {
+      stage: 'AI_MIGRATION',
+      modelProfileId: 'profile-1',
+      agentRuntimeId: 'runtime-1',
+      modelProfile: createModelProfile(),
+      agentRuntime: createAgentRuntime(),
+      updatedAt: null
+    })
+    model.editingStage = 'AI_MIGRATION'
+    render(<Binding model={model} />)
+    const section = within(screen.getByRole('region', { name: '迁移修复' }))
+    expect(section.getByRole('status')).toHaveTextContent('Chat Completions')
+    await userEvent.click(section.getByRole('button', { name: /保\s*存/ }))
+    expect(await section.findByText('请选择已启用的 Chat Completions Profile')).toBeInTheDocument()
+    expect(model.bindingMutation.mutate).not.toHaveBeenCalled()
+  })
+
+  it('orders the stages by workflow and treats an empty backend assignment as unconfigured', () => {
+    const model = modelFixture()
+    model.assignments.set('TEST_LOG_COMPARE', {
+      stage: 'TEST_LOG_COMPARE',
+      modelProfileId: null,
+      agentRuntimeId: null,
+      modelProfile: null,
+      agentRuntime: null,
+      updatedAt: null
+    })
+    render(<Binding model={model} />)
+
+    expect(
+      screen
+        .getAllByRole('region')
+        .map((section) => within(section).getByRole('heading').textContent)
+    ).toEqual(['结果评估 AI 复核', '迁移修复', '测试结果比较'])
+    const comparison = screen.getByRole('region', { name: '测试结果比较' })
+    expect(within(comparison).getByText('未绑定模型 Profile')).toBeInTheDocument()
+    expect(within(comparison).getByRole('button', { name: /立即配置/ })).toBeInTheDocument()
   })
 })

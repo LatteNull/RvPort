@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+import { DRAWER_WIDTH } from '@/theme'
+
 const drawer = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }))
 
 vi.mock('antd', () => ({
@@ -43,7 +45,7 @@ describe('BaseDrawer', () => {
       expect(screen.getByText('表单内容')).toBeInTheDocument()
       expect(drawer.props?.open).toBe(props.visible)
       expect(drawer.props?.placement).toBe(props.placement ?? 'right')
-      expect(drawer.props?.size).toBe(props.size ?? 520)
+      expect(drawer.props?.size).toBe(props.size ?? DRAWER_WIDTH)
       expect(drawer.props?.mask).toEqual(props.mask ?? { closable: true })
       expect(drawer.props?.keyboard).toBe(props.keyboard ?? true)
       expect(drawer.props?.closable).toEqual(props.closable ?? { placement: 'end' })

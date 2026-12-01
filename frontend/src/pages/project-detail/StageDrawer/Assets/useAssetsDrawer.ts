@@ -4,15 +4,12 @@ import { Form } from 'antd'
 
 import { updateProjectSourceFromGit, uploadProjectSourceArtifact } from '@/api/project/assets'
 import { useSessionMutation } from '@/hooks/useSessionMutation'
-import type {
-  ProjectOverview,
-  ProjectOverviewTask,
-  UpdateProjectSourceFromGitRequest
-} from '@/types/project'
+import type { ProjectOverviewTask, UpdateProjectSourceFromGitRequest } from '@/types/project'
 import { feedback } from '@/utils/feedback'
 
 import { useProjectOverviewData } from '../../ProjectOverviewContext'
 import { projectQueryKeys } from '../../queryKeys'
+import { sourceWorkspaceQueryKeys } from '../../sourceWorkspaceQueryKeys'
 import { useStageDraft } from '../components/useStageDraft'
 import type { AssetsView, UploadValues } from './types'
 
@@ -39,6 +36,12 @@ export function useAssetsDrawer(
     refetch
   } = useProjectOverviewData(projectId)
   const artifact = overview?.currentContext.activeSourceRevision ?? undefined
+  const workspace = overview?.sourceWorkspace
+  const isManaged = Boolean(workspace && workspace.state !== 'UNINITIALIZED')
+  const canImport =
+    workspace?.state === 'READY' ||
+    workspace?.state === 'BASELINE_PENDING' ||
+    (workspace?.state === 'UNINITIALIZED' && !artifact)
   const configuredSourceMode =
     overview?.project.sourceInputType === 'ARCHIVE'
       ? 'upload'
@@ -72,7 +75,7 @@ export function useAssetsDrawer(
   const isImportPending = Boolean(
     sourceTask && ['PENDING', 'QUEUED', 'RUNNING'].includes(sourceTask.status)
   )
-  const isEditing = !isImportPending && (isEditingSource || !artifact)
+  const isEditing = canImport && !isImportPending && (isEditingSource || !artifact)
   const files = Form.useWatch('file', { form: uploadForm, preserve: true }) as
     UploadValues['file'] | undefined
   const gitValues = Form.useWatch([], { form: gitForm, preserve: true }) as
@@ -101,29 +104,31 @@ export function useAssetsDrawer(
   }
   const { isPending: isUploading, mutateAsync: handleUpload } = useSessionMutation({
     sessionKey: `upload-source:${projectId}`,
-    active: visible && isEditing,
+    active: visible,
     mutationFn: (values: UploadValues) => {
       const file = values.file[0]?.originFileObj
       if (!file) throw new Error('请选择源码压缩包')
       return uploadProjectSourceArtifact(projectId ?? '', { file })
     },
     onSuccess: (uploadedArtifact) => {
-      queryClient.setQueryData<ProjectOverview>(projectQueryKeys.overview(projectId), (current) =>
-        current
-          ? {
-              ...current,
-              currentContext: { ...current.currentContext, activeSourceRevision: uploadedArtifact }
-            }
-          : current
-      )
-      if (projectId) setSubmittedSourceMode({ mode: 'upload', projectId })
+      if (projectId) {
+        setSubmittedSourceMode({ mode: 'upload', projectId })
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: projectQueryKeys.overview(projectId) }),
+          queryClient.invalidateQueries({ queryKey: sourceWorkspaceQueryKeys.history(projectId) })
+        ])
+      }
       resetSourceInput()
-      feedback.success('当前源码已更新')
+      if (isManaged && uploadedArtifact.id === workspace?.headRevisionId) {
+        feedback.success('源码内容无变化，未新增提交')
+      } else {
+        feedback.success(isManaged ? '源码已提交，请确认分析基线' : '源码已导入并建立初始基线')
+      }
     }
   })
   const { isPending: isUpdatingGit, mutateAsync: handleGitUpdate } = useSessionMutation({
     sessionKey: `git-source:${projectId}`,
-    active: visible && isEditing,
+    active: visible,
     mutationFn: (values: UpdateProjectSourceFromGitRequest) =>
       updateProjectSourceFromGit(projectId ?? '', {
         ...values,
@@ -136,11 +141,13 @@ export function useAssetsDrawer(
       setView('git')
       setIsEditingSource(false)
       gitForm.setFieldValue('accessToken', undefined)
-      feedback.success('Git 更新任务已提交，请在后续阶段按需手动发起扫描')
+      feedback.success('Git 同步任务已提交')
     }
   })
   return {
     artifact,
+    workspace,
+    canImport,
     gitForm,
     handleGitUpdate,
     handleUpload,

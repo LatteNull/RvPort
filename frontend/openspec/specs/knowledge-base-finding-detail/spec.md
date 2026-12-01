@@ -120,23 +120,6 @@
 - **THEN** 系统 SHALL 复用该 scan 判断报告操作资格并提供 `sourceRevisionId`
 - **AND** 系统 SHALL NOT 因进入详情再次调用 `GET /kb-scans/{scanId}`
 
-### Requirement: 详情操作符合当前与历史上下文
-
-系统 SHALL 在 Finding 详情中清楚表达处理建议和报告纳入状态，并仅允许当前 Context 的结果改变报告输入。
-
-#### Scenario: 操作当前 Finding
-
-- **WHEN** 用户查看当前 Context 的 Finding 详情
-- **THEN** 系统 SHALL 在处理建议附近提供互斥的“纳入报告 / 排除”操作及当前状态
-- **AND** 空间允许时处理建议、报告状态与操作 SHALL 位于同一行动行，紧凑桌面可自然换行
-- **AND** 操作成功后 SHALL 刷新或校准当前 Finding、所属结果列表和报告 readiness
-
-#### Scenario: 查看历史 Finding
-
-- **WHEN** 用户从历史扫描记录进入 Finding 详情
-- **THEN** 系统 SHALL 显示只读标识和当时的 Finding 内容
-- **AND** 系统 SHALL NOT 提供会改变当前报告输入的操作
-
 ### Requirement: 诊断信息不干扰主要任务
 
 系统 SHALL 将原始扫描数据保留为次级诊断入口，并为详情请求与代码上下文请求提供独立的加载和失败反馈。
@@ -181,29 +164,6 @@
 - **THEN** 系统 SHALL 保留其余详情内容并在代码区域说明上下文不可用
 - **AND** 系统 SHALL NOT 将局部失败升级为整个详情页失败
 
-### Requirement: Finding 展示最新 AI 补充建议
-
-Finding 列表和详情 SHALL 使用后端随 Finding 返回的最新 `aiExtension`，并 SHALL 将 AI 内容明确标识为静态扫描结论的补充信息。
-
-#### Scenario: Finding 已有 AI 建议
-
-- **WHEN** Finding 响应包含 `aiExtension`
-- **THEN** 结果列表 SHALL 使用轻量标识说明该 Finding 已有 AI 补充
-- **AND** 详情 SHALL 分别展示扫描器建议、AI 摘要、AI 建议、置信度和生成时间
-- **AND** 详情 SHALL 说明 AI 补充不替代静态证据
-
-#### Scenario: Finding 没有 AI 建议
-
-- **WHEN** Finding 响应不包含 `aiExtension`
-- **THEN** 页面 SHALL 保持扫描器建议的正常展示
-- **AND** 页面 SHALL NOT 使用客户端生成内容或占位内容冒充 AI 建议
-
-#### Scenario: AI 任务完成时正在查看 Finding
-
-- **WHEN** 当前扫描的 AI 扩展任务进入成功或部分成功终态且用户正在查看 Finding 详情
-- **THEN** 页面 SHALL 刷新当前 Finding 和所属结果列表
-- **AND** 新返回的 `aiExtension` SHALL 在不退出详情的情况下可见
-
 ### Requirement: 知识库 Finding 代码证据展示
 
 知识库 Finding 详情 SHALL 使用共享 Monaco 工作区展示代码证据，并保持命中行、精确文本与实际源码位置一致。
@@ -219,3 +179,17 @@ Finding 列表和详情 SHALL 使用后端随 Finding 返回的最新 `aiExtensi
 
 - **WHEN** 用户选择另一个包含源码上下文的证据步骤
 - **THEN** Monaco SHALL 保留整行高亮并重新定位至该证据命中位置
+
+### Requirement: Finding 来源详情与报告复核分离
+
+知识库 Finding 详情 SHALL 展示扫描证据和历史来源事实；报告条目的纳入、排除和恢复 SHALL 在结果评估草稿中操作。当前来源详情可提供结果评估入口，历史来源详情保持只读。
+
+#### Scenario: 查看当前 Finding
+
+- **WHEN** 用户查看当前扫描的 Finding
+- **THEN** 前端 SHALL 提供结果评估复核入口，不调用已退役的 migration-input 导入或状态更新接口。
+
+#### Scenario: 查看历史 Finding
+
+- **WHEN** 用户查看历史扫描的 Finding
+- **THEN** 前端 SHALL 保留证据阅读能力，不将来源记录的旧状态呈现为当前报告草稿的处置结果。
