@@ -23,3 +23,10 @@
 
 - **WHEN** 用户修改语言或源架构后离开配置视图再返回
 - **THEN** 阶段草稿 SHALL 以 `language: string[]` 与 `sourceArch` 恢复用户上次选择
+
+#### Scenario: 源架构的未保存状态
+
+- **WHEN** 用户首次打开缺省扫描配置且未作修改
+- **THEN** 页面 SHALL 不报告未保存修改
+- **WHEN** 用户仅将源架构改为 ARM64
+- **THEN** 页面 SHALL 报告未保存修改；改回缺省 x86 后 SHALL 恢复未修改状态
