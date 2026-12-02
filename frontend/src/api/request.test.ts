@@ -9,8 +9,7 @@ import { registerFeedbackMessage } from '@/utils/feedback'
 import request, {
   DEFAULT_REQUEST_TIMEOUT_MS,
   requestClient,
-  resetRequestClientForTests,
-  UPLOAD_REQUEST_TIMEOUT_MS
+  resetRequestClientForTests
 } from './request'
 
 function response(config: InternalAxiosRequestConfig, data: unknown, status = 200): AxiosResponse {
@@ -39,10 +38,9 @@ describe('request client', () => {
     resetAuthStoreForTests()
   })
 
-  it('uses a bounded default timeout for ordinary requests', () => {
+  it('uses a five-minute default timeout for requests', () => {
     expect(requestClient.defaults.timeout).toBe(DEFAULT_REQUEST_TIMEOUT_MS)
-    expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(30_000)
-    expect(UPLOAD_REQUEST_TIMEOUT_MS).toBe(300_000)
+    expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(300_000)
   })
 
   it('does not show a network error for an intentionally cancelled read', async () => {

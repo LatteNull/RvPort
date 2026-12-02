@@ -1,19 +1,19 @@
 import { useEffect } from 'react'
-import { Button, Flex, Form, Input, Select } from 'antd'
+import { Button, Checkbox, Flex, Form, Input, Select } from 'antd'
 
 import styles from '../index.module.scss'
 
 export function ScanConfig({
   sourceReady,
-  x86BuildReady,
+  availableBuildId,
+  preview = false,
   onManageSource,
-  onManageX86Build,
   onReady
 }: {
   sourceReady: boolean
-  x86BuildReady: boolean
+  availableBuildId?: string
+  preview?: boolean
   onManageSource?: () => void
-  onManageX86Build?: () => void
   onReady?: () => void
 }) {
   useEffect(() => {
@@ -36,18 +36,24 @@ export function ScanConfig({
           ) : null}
         </div>
       ) : null}
-      {sourceReady && !x86BuildReady ? (
-        <div className={styles.helpPanel} role="alert">
-          请先完成当前源码的 x86 构建，再执行知识库扫描。
-          {onManageX86Build ? (
-            <Button type="link" onClick={onManageX86Build}>
-              前往 x86 构建
-            </Button>
-          ) : null}
+      {sourceReady && availableBuildId ? (
+        <div className={styles.helpPanel} role="status">
+          {preview
+            ? '模拟扫描默认使用当前构建增强分析，可切换为基础扫描。'
+            : '已有当前 x86 构建。扫描时服务端会自动检查编译数据库，匹配时用于增强分析。'}
+        </div>
+      ) : sourceReady ? (
+        <div className={styles.helpPanel} role="status">
+          当前没有可用 x86 构建，可以直接进行基础扫描；之后有构建结果可手动重新扫描。
         </div>
       ) : null}
       <>
-        <Flex gap={16}>
+        {preview && sourceReady && availableBuildId ? (
+          <Form.Item name="useX86Build" valuePropName="checked">
+            <Checkbox>使用当前 x86 构建增强本次扫描</Checkbox>
+          </Form.Item>
+        ) : null}
+        <Flex gap={16} wrap>
           <Form.Item
             className={styles.configFormItem}
             label="扫描语言"

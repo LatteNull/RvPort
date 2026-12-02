@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
-import type { ComponentType, LazyExoticComponent } from 'react'
+import type { ComponentType, CSSProperties, LazyExoticComponent } from 'react'
 
 import { getAuthGeneration, subscribeAuthSession } from '@/store/authSession'
 
 import { StagePresentationContext } from './components/StagePresentationContext'
 import StageViewLoading from './components/StageViewLoading'
 import Default from './Default'
-import { getStageDrawerWidth } from './drawerWidth'
+import { getStageDrawerWidth, StageDrawerWidthContext } from './drawerWidth'
 import { loadEnvironmentStage } from './stageLoaders'
 import type { StageDrawerProps } from './types'
 
@@ -16,7 +16,6 @@ type StageDrawerComponent =
   ComponentType<StageDrawerProps> | LazyExoticComponent<ComponentType<StageDrawerProps>>
 
 const stageDrawerById: Record<string, StageDrawerComponent> = {
-  'ai-migration': lazy(() => import('./AiMigration')),
   assets: lazy(() => import('./Assets')),
   archive: lazy(() => import('./Archive')),
   build: lazy(() => import('./Build')),
@@ -26,18 +25,21 @@ const stageDrawerById: Record<string, StageDrawerComponent> = {
   'floating-point-analysis': lazy(() => import('./RiskAnalysis')),
   manual: lazy(() => import('./ManualRepair')),
   optimize: lazy(() => import('./OptimizationCycle')),
+  'performance-optimization': lazy(() => import('./PerformanceOptimization')),
   project: lazy(() => import('./Project')),
   report: lazy(() => import('./AssessmentReport')),
   'rv-dependency-analysis': lazy(() => import('./DependencyAnalysis')),
   test: lazy(() => import('./AutomatedTest')),
+  'test-comparison': lazy(() => import('./TestComparison')),
   'x86-build': lazy(() => import('./X86Build'))
 }
 
 function StageDrawerLoading({
   stage,
   visible,
-  onClose
-}: Pick<StageDrawerProps, 'stage' | 'visible' | 'onClose'>) {
+  onClose,
+  width
+}: Pick<StageDrawerProps, 'stage' | 'visible' | 'onClose'> & { width: string }) {
   useEffect(() => {
     if (!visible) return
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -61,7 +63,7 @@ function StageDrawerLoading({
         aria-busy="true"
         aria-label={`正在打开${stage?.title ?? '阶段'}`}
         className={styles.loadingDrawer}
-        style={{ width: getStageDrawerWidth(stage?.id) }}
+        style={{ '--stage-drawer-width': width } as CSSProperties}
       >
         <header className={styles.loadingHeader}>
           <div>
@@ -94,12 +96,16 @@ function StageDrawerLoading({
 
 export default function StageDrawer({
   projectId,
+  migrationRunId,
+  assessmentReportId,
+  regenerateAssessment,
   visible,
   presentation = 'drawer',
   stage,
   onClose,
   onStageChange,
-  onDirtyChange
+  onDirtyChange,
+  workflowStages
 }: StageDrawerProps) {
   const generation = useSyncExternalStore(
     subscribeAuthSession,
@@ -110,6 +116,7 @@ export default function StageDrawer({
   if (stage && stage !== retainedStage) setRetainedStage(stage)
   const renderedStage = stage ?? retainedStage
   const Stage = renderedStage ? (stageDrawerById[renderedStage.id] ?? Default) : Default
+  const width = getStageDrawerWidth(renderedStage?.id)
 
   return (
     <Suspense
@@ -120,21 +127,32 @@ export default function StageDrawer({
             variant="detail"
           />
         ) : (
-          <StageDrawerLoading stage={renderedStage} visible={visible} onClose={onClose} />
+          <StageDrawerLoading
+            stage={renderedStage}
+            visible={visible}
+            width={width}
+            onClose={onClose}
+          />
         )
       }
     >
       <StagePresentationContext.Provider value={presentation}>
-        <Stage
-          key={`${generation}:${projectId}:${renderedStage?.id}`}
-          projectId={projectId}
-          visible={visible}
-          presentation={presentation}
-          stage={renderedStage}
-          onClose={onClose}
-          onStageChange={onStageChange}
-          onDirtyChange={onDirtyChange}
-        />
+        <StageDrawerWidthContext.Provider value={width}>
+          <Stage
+            key={`${generation}:${projectId}:${renderedStage?.id}:${assessmentReportId ?? ''}:${Boolean(regenerateAssessment)}`}
+            projectId={projectId}
+            migrationRunId={migrationRunId}
+            assessmentReportId={assessmentReportId}
+            regenerateAssessment={regenerateAssessment}
+            visible={visible}
+            presentation={presentation}
+            stage={renderedStage}
+            onClose={onClose}
+            onStageChange={onStageChange}
+            onDirtyChange={onDirtyChange}
+            workflowStages={workflowStages}
+          />
+        </StageDrawerWidthContext.Provider>
       </StagePresentationContext.Provider>
     </Suspense>
   )

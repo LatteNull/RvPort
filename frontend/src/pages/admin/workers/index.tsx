@@ -69,13 +69,15 @@ export default function AdminWorkersPage() {
       width: 320,
       sorter: true,
       render: (value: string) => (
-        <Button
-          className={`${tableButtons.textButton} ${styles.instanceButton}`}
-          type="link"
-          onClick={() => setDetailWorkerId(value)}
-        >
-          {value}
-        </Button>
+        <Tooltip title={value} trigger={['hover', 'focus']}>
+          <Button
+            className={`${tableButtons.textButton} ${styles.instanceButton}`}
+            type="link"
+            onClick={() => setDetailWorkerId(value)}
+          >
+            <span className={styles.instanceId}>{value}</span>
+          </Button>
+        </Tooltip>
       )
     },
     { dataIndex: 'hostname', title: '主机名', width: 180, sorter: true },
@@ -160,6 +162,7 @@ export default function AdminWorkersPage() {
       </header>
       <div className={styles.tableArea}>
         <BaseTable<WorkerInstance, WorkerFilters, WorkerSortField>
+          autoHeight
           ref={tableRef}
           className={styles.table}
           columns={columns}

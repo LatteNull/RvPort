@@ -126,7 +126,6 @@ export default function WorkerDetailDrawer({
           </Button>
         ) : undefined
       }
-      size={880}
       title="Worker 详情"
       visible={Boolean(workerInstanceId)}
       onClose={onClose}

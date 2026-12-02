@@ -1,80 +1,108 @@
 import { getSmoothStepPath, Position } from '@xyflow/react'
 
 import {
-  WORKFLOW_GROUP_PADDING,
+  assessmentInputPort,
+  assessmentJunction,
+  canvasStagePositions,
   WORKFLOW_STAGE_HEIGHT,
   WORKFLOW_STAGE_WIDTH,
-  workflowEdges,
-  workflowGroups,
-  workflowStageById,
-  workflowStages
-} from '../topology'
+  workflowEdges
+} from '../canvasLayout'
 
-export function getWorkflowStepPath(options: Parameters<typeof getSmoothStepPath>[0]) {
+type StepOptions = Parameters<typeof getSmoothStepPath>[0]
+
+const routesById = new Map(workflowEdges.map((edge) => [edge.id, edge.route]))
+const analysisEnhancementY = 449
+const assessmentBusStart =
+  canvasStagePositions['rv-dependency-analysis'].x + WORKFLOW_STAGE_WIDTH / 2
+
+function assessmentTail(reportX: number, reportY: number) {
+  return `H ${assessmentJunction.x} V 333 H ${reportX} V ${reportY}`
+}
+
+export function getAssessmentSweepPath(sourceX: number, sourceY: number) {
+  return `M ${sourceX} ${sourceY} V ${assessmentJunction.y} ${assessmentTail(assessmentInputPort.x, assessmentInputPort.y)}`
+}
+
+export function getWorkflowStepPath(options: StepOptions) {
   const gap = options.targetX - options.sourceX
-  // 窄间距下两端默认的 20px 偏移会交错，导致竖线中部出现多余折返。
+  // 缩小窄间距连线的端点偏移，避免竖线中部折返。
   const offset =
     options.sourcePosition === Position.Right && options.targetPosition === Position.Left && gap > 0
       ? Math.min(20, gap / 2)
       : 20
-  return getSmoothStepPath({ ...options, offset })[0]
+  return getSmoothStepPath({ ...options, offset, borderRadius: 5 })[0]
 }
 
-const feedbackEdges = workflowEdges.filter((edge) => edge.feedback)
-const groupBottom = Math.max(
-  ...workflowGroups.flatMap((group) =>
-    workflowStages
-      .filter((stage) => group.stageIds.includes(stage.id))
-      .map(
-        (stage) =>
-          stage.position.y +
-          WORKFLOW_STAGE_HEIGHT +
-          (group.padding?.bottom ?? WORKFLOW_GROUP_PADDING.bottom)
-      )
-  )
-)
-const feedbackSources = feedbackEdges.map((edge) => ({
-  id: edge.id,
-  x: workflowStageById.get(edge.source)!.position.x + WORKFLOW_STAGE_WIDTH / 2
-}))
+export function getEmphasizedEndpoint(x: number, y: number, position: Position, progress: number) {
+  const dx = WORKFLOW_STAGE_WIDTH * 0.05 * progress
+  const dy = WORKFLOW_STAGE_HEIGHT * 0.05 * progress
+  switch (position) {
+    case Position.Left:
+      return { x: x - dx, y }
+    case Position.Right:
+      return { x: x + dx, y }
+    case Position.Top:
+      return { x, y: y - dy }
+    case Position.Bottom:
+      return { x, y: y + dy }
+  }
+}
+
+export function getWorkflowEdgePath(id: string, options: StepOptions) {
+  const { sourceX: sx, sourceY: sy, targetX: tx, targetY: ty } = options
+  switch (routesById.get(id)) {
+    case 'analysis-fork':
+      return `M ${sx} ${sy} H 579 V 458 H ${tx} V ${ty}`
+    case 'analysis-enhancement':
+      return `M ${sx} ${sy} H 566 V ${analysisEnhancementY} H ${tx} V ${ty}`
+    case 'scan-enhancement':
+      return `M ${sx} ${sy} V 330 H ${tx} V ${ty}`
+    case 'analysis-result':
+      return `M ${sx} ${sy} V ${assessmentJunction.y}`
+    case 'assessment-input':
+      return `M ${assessmentBusStart} ${assessmentJunction.y} ${assessmentTail(tx, ty)}`
+    case 'archive-input':
+      return `M ${sx} ${sy} H ${tx} V ${ty}`
+    case 'verification-result':
+      // 与迁移修复卡片共用同一纵轴，忽略不同缩放下端口测量的亚像素误差。
+      return `M ${sx} ${sy} V ${ty}`
+    default:
+      return getWorkflowStepPath(options)
+  }
+}
+
+export function getWorkflowEdgeLabel(id: string, sx: number, sy: number, tx: number, ty: number) {
+  switch (id) {
+    case 'x86-build-kb':
+      return { x: (sx + tx) / 2, y: 319, anchor: 'middle' as const }
+    case 'x86-build-floating-point-analysis':
+      return {
+        x: (canvasStagePositions['memory-order-analysis'].x + WORKFLOW_STAGE_WIDTH / 2 + tx) / 2,
+        y: analysisEnhancementY - 16,
+        anchor: 'middle' as const
+      }
+    case 'assessment-input-report':
+      return { x: sx - 12, y: 356, anchor: 'end' as const }
+    case 'manual-verification':
+      return { x: sx + 12, y: (sy + ty) / 2 + 6, anchor: 'start' as const }
+    case 'archive-input-archive':
+      return { x: sx - 12, y: sy + 4, anchor: 'end' as const }
+    default:
+      return { x: (sx + tx) / 2, y: (sy + ty) / 2 - 8, anchor: 'middle' as const }
+  }
+}
 
 export function getFeedbackRoute(
-  id: string,
   sourceX: number,
   sourceY: number,
   targetX: number,
   targetY: number
 ) {
-  const laneIndex = Math.max(
-    0,
-    feedbackEdges.findIndex((edge) => edge.id === id)
-  )
-  // 所有回流线以分组底部为统一基线，避免各自端点高度导致通道交错。
-  const laneY = Math.max(groupBottom, sourceY, targetY) + 42 + laneIndex * 40
-  const left = Math.min(sourceX, targetX)
-  const right = Math.max(sourceX, targetX)
-  // 实测端点可能有小数偏差；按边 ID 排除自身，避免把自己的竖线误判为交叉线。
-  // 同列的其它回流线（如并列的两种修复方式）与本线并行而非横穿，起点在亚像素级别
-  // 重合时同样不算交叉，否则偏差会让标签跳到两条线重合的竖线上。
-  const sameColumnTolerance = 1
-  const crossings = feedbackSources
-    .filter(
-      (edge) =>
-        edge.id !== id &&
-        Math.abs(edge.x - sourceX) > sameColumnTolerance &&
-        edge.x > left &&
-        edge.x < right
-    )
-    .map((edge) => edge.x)
-  // 标签放在靠近起点的无交叉区间，而非整条横线的中点。
-  const labelX =
-    sourceX > targetX
-      ? (Math.max(left, ...crossings) + sourceX) / 2
-      : (Math.min(right, ...crossings) + sourceX) / 2
+  const laneY = Math.min(sourceY, targetY) - 62
   return {
     path: `M ${sourceX} ${sourceY} V ${laneY} H ${targetX} V ${targetY}`,
     laneY,
-    labelX,
-    labelY: laneY - 10
+    labelX: (sourceX + targetX) / 2
   }
 }

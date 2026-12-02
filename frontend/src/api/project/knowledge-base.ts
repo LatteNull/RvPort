@@ -1,10 +1,6 @@
 import type { PageResponse } from '@/types'
 import type { ProjectDomainLatest } from '@/types/project'
 import type {
-  KnowledgeBaseAiExtensionCreateResponse,
-  KnowledgeBaseAiExtensionListParams,
-  KnowledgeBaseAiExtensionReadiness,
-  KnowledgeBaseAiExtensionRun,
   ProjectKnowledgeBaseCodeContext,
   ProjectKnowledgeBaseFinding,
   ProjectKnowledgeBaseFindingDetail,
@@ -16,6 +12,14 @@ import type {
 } from '@/types/project/knowledge-base'
 
 import request from '../request'
+import {
+  createKbPreviewScan,
+  getKbPreviewScan,
+  getKbPreviewScanLatest,
+  getKbPreviewScans,
+  isKbPreviewProject,
+  isKbPreviewScanId
+} from './kbPreview'
 function toBackendScanRequest(data: ProjectKnowledgeBaseScanConfig) {
   const scope = data.scope.trim()
   const excludedDirectoryNames = data.excludedDirectoryNames
@@ -28,9 +32,7 @@ function toBackendScanRequest(data: ProjectKnowledgeBaseScanConfig) {
     .filter(Boolean)
 
   return {
-    language: data.language
-      .map((item) => (item === 'C/C++' ? 'c,cpp' : item))
-      .join(','),
+    language: data.language.map((item) => (item === 'C/C++' ? 'c,cpp' : item)).join(','),
     sourceArch: data.sourceArch ?? 'x86',
     scanScope: scope === './' ? { mode: 'ALL', paths: [] } : { mode: 'PATHS', paths: [scope] },
     excludePaths: [...excludedDirectoryNames, ...excludedPaths]
@@ -41,18 +43,23 @@ export function getProjectKnowledgeBaseScans(
   projectId: string,
   params: ProjectKnowledgeBaseScanListParams = { page: 1, pageSize: 20 }
 ) {
+  if (isKbPreviewProject(projectId)) {
+    return Promise.resolve(getKbPreviewScans(projectId, params.page, params.pageSize))
+  }
   return request.get<PageResponse<ProjectKnowledgeBaseScan>>(`/projects/${projectId}/kb-scans`, {
     params
   })
 }
 
 export function getProjectKnowledgeBaseScanLatest(projectId: string) {
+  if (isKbPreviewProject(projectId)) return Promise.resolve(getKbPreviewScanLatest(projectId))
   return request.get<ProjectDomainLatest<ProjectKnowledgeBaseScan>>(
     `/projects/${projectId}/kb-scans/latest`
   )
 }
 
 export function getProjectKnowledgeBaseScan(scanId: string) {
+  if (isKbPreviewScanId(scanId)) return Promise.resolve(getKbPreviewScan(scanId))
   return request.get<ProjectKnowledgeBaseScan>(`/kb-scans/${scanId}`)
 }
 
@@ -60,6 +67,15 @@ export function getProjectKnowledgeBaseScanArtifacts(
   scanId: string,
   params: { page: number; pageSize: number }
 ) {
+  if (isKbPreviewScanId(scanId)) {
+    return Promise.resolve({
+      page: params.page,
+      pageSize: params.pageSize,
+      total: 0,
+      hasMore: false,
+      items: []
+    } as PageResponse<ProjectKnowledgeBaseScanArtifact>)
+  }
   return request.get<PageResponse<ProjectKnowledgeBaseScanArtifact>>(
     `/kb-scans/${scanId}/artifacts`,
     {
@@ -75,6 +91,15 @@ export function getProjectKnowledgeBaseFindings(
   scanId: string,
   params: ProjectKnowledgeBaseFindingListParams
 ) {
+  if (isKbPreviewScanId(scanId)) {
+    return Promise.resolve({
+      page: params.page,
+      pageSize: params.pageSize,
+      total: 0,
+      hasMore: false,
+      items: []
+    } as PageResponse<ProjectKnowledgeBaseFinding>)
+  }
   return request.get<PageResponse<ProjectKnowledgeBaseFinding>>(`/kb-scans/${scanId}/findings`, {
     params
   })
@@ -89,32 +114,6 @@ export function createProjectKnowledgeBaseScan(
   projectId: string,
   data: ProjectKnowledgeBaseScanConfig
 ) {
+  if (isKbPreviewProject(projectId)) return Promise.resolve(createKbPreviewScan(projectId, data))
   return request.post(`/projects/${projectId}/kb-scans`, toBackendScanRequest(data))
-}
-
-export function getProjectKnowledgeBaseAiExtensionReadiness(projectId: string, scanId: string) {
-  return request.get<KnowledgeBaseAiExtensionReadiness>(
-    `/projects/${projectId}/kb-scans/${scanId}/ai-extension-readiness`
-  )
-}
-
-export function getProjectKnowledgeBaseAiExtensions(
-  projectId: string,
-  params: KnowledgeBaseAiExtensionListParams
-) {
-  return request.get<PageResponse<KnowledgeBaseAiExtensionRun>>(
-    `/projects/${projectId}/kb-ai-extensions`,
-    { params }
-  )
-}
-
-export function createProjectKnowledgeBaseAiExtension(
-  projectId: string,
-  scanId: string,
-  note?: string
-) {
-  return request.post<KnowledgeBaseAiExtensionCreateResponse>(
-    `/projects/${projectId}/kb-scans/${scanId}/ai-extensions`,
-    note ? { note } : {}
-  )
 }

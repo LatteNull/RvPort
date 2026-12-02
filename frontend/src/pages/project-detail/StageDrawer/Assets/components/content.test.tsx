@@ -30,9 +30,11 @@ const artifact: ProjectSourceArtifact = {
 
 function OverviewHarness({
   currentArtifact,
+  managed = false,
   onStartUpdate = vi.fn()
 }: {
   currentArtifact?: ProjectSourceArtifact
+  managed?: boolean
   onStartUpdate?: () => void
 }) {
   const [uploadForm] = Form.useForm<UploadValues>()
@@ -44,6 +46,7 @@ function OverviewHarness({
       gitForm={gitForm}
       isEditing={false}
       isSaving={false}
+      managed={managed}
       sourceMode="git"
       sourceModeLocked
       uploadForm={uploadForm}
@@ -125,6 +128,7 @@ describe('AssetsOverview', () => {
     ] as const) {
       props = {
         ...props,
+        managed: true,
         sourceTask: {
           id: 'import-1',
           type: 'SOURCE_IMPORT',
@@ -134,7 +138,7 @@ describe('AssetsOverview', () => {
         }
       }
       view.rerender(<LiveOverview {...props} />)
-      const update = screen.getByRole('button', { name: '更新当前源码' })
+      const update = screen.getByRole('button', { name: '新增源码版本' })
       if (status === 'QUEUED' || status === 'RUNNING') {
         expect(update).toBeDisabled()
         expect(screen.getByText('Git 同步正在执行，请等待任务完成。')).toBeVisible()
@@ -145,12 +149,13 @@ describe('AssetsOverview', () => {
     }
     const replacement = vi.fn()
     view.rerender(<LiveOverview {...props} onStartUpdate={replacement} />)
-    await userEvent.click(screen.getByRole('button', { name: '更新当前源码' }))
+    await userEvent.click(screen.getByRole('button', { name: '新增源码版本' }))
     expect(replacement).toHaveBeenCalledOnce()
     expect(props.onStartUpdate).not.toHaveBeenCalled()
     view.rerender(
       <LiveOverview
         {...props}
+        managed={false}
         artifact={{
           ...current,
           type: 'GIT',
@@ -216,7 +221,7 @@ describe('AssetsOverview', () => {
     render(<OverviewHarness currentArtifact={artifact} />)
 
     expect(screen.getByText('当前有效源码')).toBeInTheDocument()
-    expect(screen.getByText('后续扫描与构建将使用此版本。')).toBeInTheDocument()
+    expect(screen.getByText('通过基线确认更新后续分析使用的源码。')).toBeInTheDocument()
     expect(screen.getByText('当前版本')).toBeInTheDocument()
     expect(screen.getByText(artifact.version)).toBeVisible()
     expect(screen.getByRole('link', { name: artifact.repositoryUrl! })).toHaveAttribute(
@@ -228,13 +233,13 @@ describe('AssetsOverview', () => {
     expect(screen.getByText(artifact.ref!)).toBeVisible()
   })
 
-  it('labels the update action as replacing the current source', async () => {
+  it('offers to add a version in a managed workspace', async () => {
     const onStartUpdate = vi.fn()
     const user = userEvent.setup()
 
-    render(<OverviewHarness currentArtifact={artifact} onStartUpdate={onStartUpdate} />)
+    render(<OverviewHarness currentArtifact={artifact} managed onStartUpdate={onStartUpdate} />)
 
-    await user.click(screen.getByRole('button', { name: '更新当前源码' }))
+    await user.click(screen.getByRole('button', { name: '新增源码版本' }))
     expect(onStartUpdate).toHaveBeenCalledOnce()
   })
 

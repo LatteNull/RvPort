@@ -95,6 +95,10 @@
     color: var(--ant-color-warning);
   }
 
+  &[data-optional='true'] .prerequisiteIcon {
+    color: var(--ant-color-info);
+  }
+
   :global(.ant-btn) {
     padding-inline: 4px;
   }
@@ -129,6 +133,10 @@
 
 .actions {
   margin-top: 2px;
+}
+
+.beforeActions {
+  width: min(520px, 100%);
 }
 
 .notice[data-tone='processing'] .statusMark {
@@ -205,4 +213,39 @@
 .footer {
   width: min(720px, 100%);
   min-width: 0;
+}
+
+.start {
+  max-width: 720px;
+  min-height: 0;
+  align-items: flex-start;
+  padding: 16px 0;
+  text-align: left;
+
+  .statusMark {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  &[data-tone='processing'] .statusMark {
+    border-radius: 50%;
+  }
+
+  .icon {
+    font-size: 21px;
+  }
+
+  .copy {
+    align-items: flex-start;
+  }
+
+  .details {
+    justify-content: flex-start;
+  }
+
+  .prerequisites,
+  .beforeActions {
+    width: 100%;
+  }
 }

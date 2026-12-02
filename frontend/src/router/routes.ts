@@ -72,38 +72,30 @@ const routes: RouteObject[] = [
         }
       },
       {
-        path: 'admin',
-        loader: requireAdmin,
-        lazy: async () => ({ Component: (await import('@/layouts/AdminLayout')).default }),
-        children: [
-          { index: true, Component: RouteFallback, loader: () => redirect('/admin/users') },
-          {
-            path: 'users',
-            lazy: async () => ({ Component: (await import('@/pages/admin/users')).default })
-          },
-          {
-            path: 'mail',
-            lazy: async () => ({ Component: (await import('@/pages/admin/mail')).default })
-          },
-          {
-            path: 'models',
-            lazy: async () => ({ Component: (await import('@/pages/admin/models')).default })
-          },
-          {
-            path: 'workers',
-            lazy: async () => ({ Component: (await import('@/pages/admin/workers')).default })
-          },
-          {
-            path: 'skills',
-            lazy: async () => ({ Component: (await import('@/pages/admin/skills')).default })
-          }
-        ]
-      },
-      {
         path: '/',
         loader: requireFullAccess,
         lazy: async () => ({ Component: (await import('@/layouts/MainLayout')).default }),
         children: [
+          {
+            path: 'admin',
+            loader: requireAdmin,
+            lazy: async () => ({ Component: (await import('@/layouts/AdminLayout')).default }),
+            children: [
+              { index: true, Component: RouteFallback, loader: () => redirect('/admin/users') },
+              {
+                path: 'users',
+                lazy: async () => ({ Component: (await import('@/pages/admin/users')).default })
+              },
+              {
+                path: 'mail',
+                lazy: async () => ({ Component: (await import('@/pages/admin/mail')).default })
+              },
+              {
+                path: 'workers',
+                lazy: async () => ({ Component: (await import('@/pages/admin/workers')).default })
+              }
+            ]
+          },
           {
             index: true,
             Component: RouteFallback,
@@ -117,11 +109,25 @@ const routes: RouteObject[] = [
             }
           },
           {
-            path: 'settings/profile',
-            lazy: async () => {
-              const { default: Component } = await import('@/pages/settings/profile')
-              return { Component }
-            }
+            path: 'settings',
+            lazy: async () => ({ Component: (await import('@/layouts/SettingsLayout')).default }),
+            children: [
+              {
+                index: true,
+                Component: RouteFallback,
+                loader: () => redirect('/settings/profile')
+              },
+              {
+                path: 'profile',
+                lazy: async () => ({
+                  Component: (await import('@/pages/settings/profile')).default
+                })
+              },
+              {
+                path: 'models',
+                lazy: async () => ({ Component: (await import('@/pages/admin/models')).default })
+              }
+            ]
           },
           {
             path: 'projects/:projectId/*',

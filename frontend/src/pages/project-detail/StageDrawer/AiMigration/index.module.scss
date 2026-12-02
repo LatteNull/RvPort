@@ -1,80 +1,272 @@
 @use '../../../../styles/mixins' as type;
 
 .content {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  display: grid;
+  min-width: 0;
+  gap: 26px;
 }
 
-.intro {
+.section {
+  min-width: 0;
+
+  > h3 {
+    @include type.section-title;
+    margin: 0 0 10px;
+  }
+}
+
+.heading {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+
+  h3 {
+    @include type.page-title;
+    margin: 0;
+  }
 
   p {
     @include type.body-text;
-    margin: 0;
+    margin: 4px 0 0;
     color: var(--ant-color-text-secondary);
   }
 }
 
-.runList {
-  display: flex;
-  flex-direction: column;
+.actions {
+  flex: 0 0 auto;
 }
 
-.run {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 16px 0;
+.context {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px 24px;
+  margin-block-start: 18px;
+  padding: 14px 16px;
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-fill-quaternary);
 
-  &:focus-within {
-    background: var(--ant-color-fill-quaternary);
+  > section {
+    min-width: 0;
+  }
+
+  h4 {
+    @include type.body-text;
+    margin: 0 0 8px;
+    font-weight: 600;
+  }
+
+  dl {
+    display: grid;
+    gap: 8px 16px;
+    margin: 0;
   }
 }
 
-.runHead {
-  align-items: center;
-  display: flex;
-  gap: 8px;
+.inputs dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.runTime {
+.execution dl {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.contextField {
+  min-width: 0;
+
+  dt {
+    @include type.helper-text;
+    color: var(--ant-color-text-secondary);
+  }
+
+  dd {
+    @include type.body-text;
+    overflow: hidden;
+    margin: 1px 0 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.contextField code {
+  font-family: var(--ant-font-family-code);
+}
+
+.scope {
   @include type.helper-text;
-  color: var(--ant-color-text-tertiary);
-}
-
-.runSummary {
-  @include type.body-text;
-  color: var(--ant-color-text);
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   margin: 0;
+  color: var(--ant-color-text-secondary);
+
+  strong {
+    color: var(--ant-color-text);
+  }
 }
 
-.runMeta {
-  @include type.helper-text;
-  color: var(--ant-color-text-tertiary);
-}
-
-.runActions {
+.inlineState,
+.requirement,
+.requirementText {
+  @include type.body-text;
   display: flex;
-  gap: 4px;
-}
-
-.patchView {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  min-height: 0;
 }
 
-.patchMeta {
+.inlineState {
+  padding-block: 12px;
+  color: var(--ant-color-text-secondary);
+}
+
+.requirement {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-block-start: 16px;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--ant-color-warning);
+  border-radius: 0 var(--ant-border-radius) var(--ant-border-radius) 0;
+  background: var(--ant-color-warning-bg);
+
+  &[data-error] {
+    border-color: var(--ant-color-error);
+    background: var(--ant-color-error-bg);
+
+    .requirementText > :global(.anticon) {
+      color: var(--ant-color-error-text);
+    }
+  }
+}
+
+.requirementText > :global(.anticon) {
+  color: var(--ant-color-warning-text);
+}
+
+.requirementAction {
+  padding-inline: 0;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: var(--ant-border-radius);
+  }
+
+  li + li {
+    margin-block-start: 2px;
+  }
+
+  li:hover,
+  li:focus-within {
+    background: var(--ant-color-fill-quaternary);
+  }
+
+  li[data-recent] {
+    background: var(--ant-color-primary-bg);
+  }
+}
+
+.historyDetails,
+.historyIdentity {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.historyDetails {
+  gap: 4px 20px;
+}
+
+.historyIdentity {
+  @include type.body-text;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.historyStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 4.5em;
+  color: var(--ant-color-text-secondary);
+
+  &::before {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: currentColor;
+    content: '';
+  }
+
+  &[data-status='success'] {
+    color: var(--ant-color-success-text);
+  }
+
+  &[data-status='error'] {
+    color: var(--ant-color-error-text);
+  }
+
+  &[data-status='warning'] {
+    color: var(--ant-color-warning-text);
+  }
+
+  &[data-status='processing'] {
+    color: var(--ant-color-primary-text);
+  }
+}
+
+.historyMeta,
+.recentLabel {
   @include type.helper-text;
-  color: var(--ant-color-text-tertiary);
 }
 
-// 补丁查看器：高度由 PatchView 的 height 属性交给编辑器（样式表里的高度会被
-// 编辑器组件的内联 height 覆盖）；内容超出时由编辑器自身滚动。
-.patch {
-  min-height: 0;
+.historyMeta {
+  color: var(--ant-color-text-secondary);
+}
+
+.recentLabel {
+  color: var(--ant-color-primary-text);
+}
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+
+  > :global(.anticon) {
+    font-size: var(--ant-font-size-sm);
+  }
+
+  &:focus-visible {
+    border-radius: var(--ant-border-radius);
+    outline: 2px solid var(--ant-color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.pagination {
+  margin-block-start: 10px;
+  justify-content: flex-end;
+}
+
+@container (max-width: 620px) {
+  .context {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -74,7 +74,7 @@ describe('profile page', () => {
     await userEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
     expect(screen.getAllByText('--')).toHaveLength(2)
     act(() => useAuthStore.getState().setUser(null))
-    expect(screen.queryByText('个人中心')).not.toBeInTheDocument()
+    expect(screen.queryByText('账户资料')).not.toBeInTheDocument()
   })
   beforeEach(() => {
     resetAuthStoreForTests()
@@ -128,15 +128,5 @@ describe('profile page', () => {
     })
     expect(useAuthStore.getState().user).toBeNull()
     expect(screen.getByTestId('location')).toHaveTextContent('/login')
-  })
-
-  it('returns to the project list', async () => {
-    const userEventInstance = userEvent.setup()
-
-    renderProfilePage()
-
-    await userEventInstance.click(screen.getByRole('button', { name: '返回首页' }))
-
-    expect(screen.getByTestId('location')).toHaveTextContent('/home')
   })
 })

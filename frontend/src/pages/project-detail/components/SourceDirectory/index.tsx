@@ -1,0 +1,100 @@
+import {
+  DownOutlined,
+  FileOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  RightOutlined
+} from '@ant-design/icons'
+import { Input } from 'antd'
+import type { ReactNode } from 'react'
+
+import styles from './index.module.scss'
+
+export default function SourceDirectory({
+  heading,
+  hint,
+  compact = false,
+  search,
+  actions,
+  children
+}: {
+  heading: string
+  hint?: string
+  compact?: boolean
+  search: { value: string; onChange: (value: string) => void; onSearch: (value: string) => void }
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <nav data-compact={compact || undefined} className={styles.directory} aria-label="源码目录树">
+      <header className={styles.heading}>
+        <strong>{heading}</strong>
+        {hint ? <small>{hint}</small> : null}
+      </header>
+      <div className={styles.search}>
+        <Input.Search
+          allowClear
+          size={compact ? 'small' : undefined}
+          aria-label="搜索源码文件"
+          placeholder="搜索文件名或路径"
+          value={search.value}
+          onChange={(event) => search.onChange(event.target.value)}
+          onSearch={search.onSearch}
+        />
+      </div>
+      {actions ? <div className={styles.actions}>{actions}</div> : null}
+      <div className={styles.scroll} tabIndex={0} aria-label="源码目录内容">
+        {children}
+      </div>
+    </nav>
+  )
+}
+
+export function SourceDirectoryList({ children }: { children: ReactNode }) {
+  return <ul className={styles.nodes}>{children}</ul>
+}
+
+export function SourceDirectoryRow({
+  path,
+  label,
+  expanded,
+  current,
+  trailing,
+  reviewState,
+  onClick,
+  children
+}: {
+  path: string
+  label: string
+  expanded?: boolean
+  current?: boolean
+  trailing?: ReactNode
+  reviewState?: string
+  onClick: () => void
+  children?: ReactNode
+}) {
+  const directory = expanded !== undefined
+  const Icon = directory ? (expanded ? FolderOpenOutlined : FolderOutlined) : FileOutlined
+  const Toggle = expanded ? DownOutlined : RightOutlined
+  return (
+    <li>
+      <button
+        type="button"
+        title={path}
+        className={styles.row}
+        aria-expanded={expanded}
+        aria-current={current ? 'true' : undefined}
+        data-review-state={reviewState}
+        onClick={onClick}
+      >
+        <span className={styles.toggle} aria-hidden>
+          {directory ? <Toggle /> : null}
+        </span>
+        <Icon aria-hidden />
+        <span className={styles.name}>{label}</span>
+        {trailing ? <span className={styles.trailing}>{trailing}</span> : null}
+      </button>
+      {expanded && children ? <div className={styles.children}>{children}</div> : null}
+    </li>
+  )
+}

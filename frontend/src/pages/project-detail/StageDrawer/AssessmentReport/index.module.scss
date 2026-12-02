@@ -7,6 +7,129 @@
   }
 }
 
+.generationChoice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+
+  strong {
+    font-size: 15px;
+  }
+
+  p {
+    margin: 6px 0 0;
+    color: var(--ant-color-text-secondary);
+    line-height: 1.6;
+  }
+
+  :global(.ant-radio-group) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 24px;
+  }
+}
+
+.reviewSection {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 28px;
+
+  :global(.ant-alert) {
+    margin: 0;
+  }
+}
+
+.reviewHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+
+  h3 {
+    @include type.section-title;
+    margin: 0;
+  }
+
+  p {
+    margin: 6px 0 0;
+    color: var(--ant-color-text-secondary);
+  }
+
+  > span {
+    flex: 0 0 auto;
+    color: var(--ant-color-text-secondary);
+    font-size: 12px;
+  }
+}
+
+.reviewList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reviewItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+
+  > div {
+    min-width: 0;
+  }
+
+  p {
+    margin: 7px 0 0;
+    color: var(--ant-color-text-secondary);
+    line-height: 1.5;
+  }
+
+  :global(.ant-btn-link) {
+    padding-inline: 0;
+  }
+}
+
+.reviewItemTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manualItemMarker {
+  width: 16px;
+  color: var(--ant-color-primary);
+  font-weight: 700;
+}
+
+.reviewActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  > span {
+    margin-left: auto;
+    color: var(--ant-color-text-secondary);
+  }
+}
+
+.manualItemForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+
 .resultView {
   display: flex;
   flex-direction: column;

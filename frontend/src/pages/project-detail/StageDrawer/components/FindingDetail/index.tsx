@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react'
-import { RobotOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import { SafetyCertificateOutlined } from '@ant-design/icons'
 import { Select, Tag } from 'antd'
 
 import type {
@@ -202,26 +202,7 @@ function FindingWorkspace({
       <FindingNextSteps
         suggestion={conclusion.suggestion ?? detail.suggestion ?? '当前没有可用的处理建议。'}
         reportActions={reportActions}
-      >
-        {detail.aiExtension ? (
-          <div className={styles.findingAiSupplement}>
-            <RobotOutlined aria-hidden="true" />
-            <div>
-              <strong>AI 补充建议</strong>
-              <p>{detail.aiExtension.aiSummary ?? '没有补充说明。'}</p>
-              <p>{detail.aiExtension.aiSuggestion ?? '没有补充建议。'}</p>
-              <small>
-                AI 补充不替代静态证据
-                {typeof detail.aiExtension.confidence === 'number'
-                  ? ` · 置信度 ${Math.round(detail.aiExtension.confidence * 100)}%`
-                  : ''}
-                {' · '}
-                {formatDateTime(detail.aiExtension.createdAt)}
-              </small>
-            </div>
-          </div>
-        ) : null}
-      </FindingNextSteps>
+      ></FindingNextSteps>
 
       <FindingFacts>
         <dl className={styles.findingFactsContent}>

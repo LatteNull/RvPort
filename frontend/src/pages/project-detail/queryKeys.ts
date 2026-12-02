@@ -1,8 +1,10 @@
 import type { QueryKey } from '@tanstack/react-query'
 
-import type { ProjectEvaluationReportOrganizationListParams } from '@/types/project'
+import type { AiMigrationArtifactKind } from '@/types/project/ai-migration'
 import type { ProjectTaskStatus } from '@/types/project/task'
 import type { ProjectTaskLogContentType } from '@/types/project/task-log'
+
+import { assessmentReviewQueryKeys } from './assessmentReviewQueryKeys'
 
 export const projectQueryKeys = {
   specializedAnalyses: (projectId?: string, stageId?: string) =>
@@ -20,9 +22,9 @@ export const projectQueryKeys = {
   detail: (projectId?: string) => ['project', projectId] as const,
   overview: (projectId?: string) => ['project-overview', projectId] as const,
   workflow: (projectId?: string) => ['project-workflow', projectId] as const,
+  readinessPrefix: (projectId?: string) => ['project-stage-readiness', projectId] as const,
   readiness: (projectId?: string, stageId?: string) =>
-    ['project-stage-readiness', projectId, stageId] as const,
-  migrationInput: (inputId?: string) => ['project-migration-input', inputId] as const,
+    [...projectQueryKeys.readinessPrefix(projectId), stageId] as const,
   environmentScriptExecution: (executionId?: string) =>
     ['project-environment-script-execution', executionId] as const,
   environmentScriptExecutions: (projectId?: string, environmentId?: string) =>
@@ -30,6 +32,33 @@ export const projectQueryKeys = {
   environments: (projectId?: string) => ['project-environments', projectId] as const,
   environmentOptions: (projectId?: string) => ['project-environment-options', projectId] as const,
   knowledgeBaseScans: (projectId?: string) => ['project-knowledge-base-scans', projectId] as const,
+  aiMigrations: (projectId?: string) => ['project-ai-migrations', projectId] as const,
+  aiMigrationPage: (projectId: string, page: number) =>
+    [...projectQueryKeys.aiMigrations(projectId), 'page', page] as const,
+  aiMigrationCurrent: (projectId: string, sourceId?: string) =>
+    [...projectQueryKeys.aiMigrations(projectId), 'current', sourceId] as const,
+  aiMigrationReadiness: (projectId: string, reportId?: string, draftVersion?: number | null) =>
+    ['project-ai-migration-readiness', projectId, reportId, draftVersion] as const,
+  aiMigrationRun: (projectId: string, runId: string) =>
+    [...projectQueryKeys.aiMigrations(projectId), 'run', runId] as const,
+  aiMigrationTask: (projectId: string, taskId?: string | null) =>
+    [...projectQueryKeys.aiMigrations(projectId), 'task', taskId] as const,
+  aiMigrationHistory: (projectId: string, runId: string) =>
+    [...projectQueryKeys.aiMigrationRun(projectId, runId), 'history'] as const,
+  aiMigrationRepoFile: (projectId: string, runId: string, path: string, ref?: string) =>
+    [...projectQueryKeys.aiMigrationRun(projectId, runId), 'file', path, ref] as const,
+  aiMigrationEditor: (projectId: string, runId: string) =>
+    [...projectQueryKeys.aiMigrationRun(projectId, runId), 'editor'] as const,
+  aiMigrationEditorFile: (projectId: string, runId: string, ref: string, path: string) =>
+    [...projectQueryKeys.aiMigrationEditor(projectId, runId), ref, path] as const,
+  aiMigrationArtifacts: (projectId: string, runId: string) =>
+    ['ai-migration-artifact', projectId, runId] as const,
+  aiMigrationArtifact: (
+    projectId: string,
+    runId: string,
+    kind: AiMigrationArtifactKind,
+    artifactId?: string
+  ) => [...projectQueryKeys.aiMigrationArtifacts(projectId, runId), kind, artifactId] as const,
   knowledgeBaseScan: (scanId?: string) => ['knowledge-base-scan', scanId] as const,
   knowledgeBaseScanArtifacts: (scanId?: string) =>
     ['knowledge-base-scan-artifacts', scanId] as const,
@@ -38,64 +67,11 @@ export const projectQueryKeys = {
     ['project-knowledge-base-finding', findingId] as const,
   knowledgeBaseFindingCodeContext: (findingId?: string) =>
     [...projectQueryKeys.knowledgeBaseFinding(findingId), 'code-context'] as const,
-  knowledgeBaseLatestScan: (projectId?: string) =>
-    [...projectQueryKeys.knowledgeBaseScans(projectId), 'latest'] as const,
-  aiMigrations: (projectId?: string) => ['project-ai-migrations', projectId] as const,
-  aiMigrationArtifact: (runId?: string, kind?: string) =>
-    ['project-ai-migration-artifact', runId, kind] as const,
-  knowledgeBaseAiExtensionReadiness: (projectId?: string, scanId?: string) =>
-    scanId
-      ? (['project-knowledge-base-ai-extension-readiness', projectId, scanId] as const)
-      : (['project-knowledge-base-ai-extension-readiness', projectId] as const),
-  knowledgeBaseAiExtensions: (projectId?: string, scanId?: string) =>
-    scanId
-      ? (['project-knowledge-base-ai-extensions', projectId, scanId] as const)
-      : (['project-knowledge-base-ai-extensions', projectId] as const),
   evaluationReport: (reportId?: string) => ['project-evaluation-report', reportId] as const,
   evaluationReports: (projectId?: string, sourceRevisionId?: string) =>
     sourceRevisionId
       ? (['project-evaluation-reports', projectId, sourceRevisionId] as const)
       : (['project-evaluation-reports', projectId] as const),
-  evaluationReportCodeModules: (
-    reportId?: string,
-    params?: ProjectEvaluationReportOrganizationListParams
-  ) => ['project-evaluation-report', reportId, 'code-modules', params] as const,
-  evaluationReportInputs: (reportId?: string) =>
-    ['project-evaluation-report-inputs', reportId] as const,
-  evaluationReportModuleSearchDraft: (reportId?: string) =>
-    ['project-evaluation-report', reportId, 'module-search-draft'] as const,
-  evaluationReportDependencyListState: (reportId?: string) =>
-    ['evaluation-report-dependency-list', reportId] as const,
-  evaluationReportListSectionState: (reportId?: string) =>
-    ['evaluation-report-list-section', reportId] as const,
-  evaluationReportCodeFiles: (
-    reportId?: string,
-    moduleKey?: string,
-    params?: ProjectEvaluationReportOrganizationListParams
-  ) => ['project-evaluation-report', reportId, 'code-files', moduleKey, params] as const,
-  evaluationReportFindingTypes: (reportId?: string, moduleKey?: string, fileKey?: string) =>
-    ['project-evaluation-report', reportId, 'finding-types', moduleKey, fileKey] as const,
-  evaluationReportCodeFindings: (
-    reportId?: string,
-    moduleKey?: string,
-    fileKey?: string,
-    findingType?: string,
-    params?: ProjectEvaluationReportOrganizationListParams
-  ) =>
-    [
-      'project-evaluation-report',
-      reportId,
-      'code-findings',
-      moduleKey,
-      fileKey,
-      findingType,
-      params
-    ] as const,
-  evaluationReportFileContext: (
-    reportId?: string,
-    fileKey?: string,
-    params?: { fromLine?: number; lines?: number }
-  ) => ['project-evaluation-report', reportId, 'file-context', fileKey, params] as const,
   buildValidations: (projectId?: string) => ['project-build-validations', projectId] as const,
   automatedTestBuildInputs: (projectId?: string) =>
     [...projectQueryKeys.buildValidations(projectId), 'automated-test-inputs'] as const,
@@ -108,6 +84,8 @@ export const projectQueryKeys = {
     testBatchId
       ? (['project-test-comparisons', projectId, testBatchId] as const)
       : (['project-test-comparisons', projectId] as const),
+  testComparisonPage: (projectId: string | undefined, page: number, pageSize: number) =>
+    [...projectQueryKeys.testComparisons(projectId), 'page', page, pageSize] as const,
   optimizationCycles: (projectId?: string) => ['project-optimization-cycles', projectId] as const,
   optimizationLatest: (projectId?: string) =>
     [...projectQueryKeys.optimizationCycles(projectId), 'latest'] as const,
@@ -147,6 +125,7 @@ export function projectCurrentContextDependentQueryKeys(
   change: ProjectCurrentContextChange
 ): QueryKey[] {
   const environmentDependentQueryKeys: QueryKey[] = [
+    assessmentReviewQueryKeys.project(projectId),
     projectQueryKeys.specializedAnalyses(projectId),
     projectQueryKeys.readiness(projectId, 'memory-order-analysis'),
     projectQueryKeys.readiness(projectId, 'floating-point-analysis'),
@@ -170,6 +149,7 @@ export function projectCurrentContextDependentQueryKeys(
     ? [
         projectQueryKeys.readiness(projectId, 'optimize'),
         projectQueryKeys.knowledgeBaseScans(projectId),
+        projectQueryKeys.aiMigrations(projectId),
         ...environmentDependentQueryKeys
       ]
     : environmentDependentQueryKeys

@@ -56,6 +56,25 @@ function liveResult(overrides: Record<string, unknown> = {}) {
 }
 
 describe('TaskLogPanel', () => {
+  it('omits empty collapsible output and reveals current logs only when expanded', async () => {
+    const props = {
+      ariaLabel: '执行日志编辑器',
+      title: '执行日志',
+      className: 'panel',
+      editorClassName: 'editor',
+      taskId: 'task-1',
+      status: 'RUNNING',
+      collapsible: true
+    }
+    const view = renderWithQueryClient(<TaskLogPanel {...props} />)
+    expect(screen.queryByText('执行日志')).not.toBeInTheDocument()
+    useTaskLogStream.mockReturnValue(liveResult({ buffers: { merged: '执行器已启动' } }))
+    view.rerender(<TaskLogPanel {...props} />)
+    expect(screen.queryByLabelText('执行日志编辑器')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('执行日志'))
+    expect(await screen.findByLabelText('执行日志编辑器')).toHaveTextContent('执行器已启动')
+  })
+
   it('loads earlier authoritative pages and binds downloads and tab requests to the selected task', async () => {
     getProjectTaskLogContent.mockImplementation(async (_id, params) => ({
       logs: {

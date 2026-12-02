@@ -3,7 +3,6 @@ import { InboxOutlined } from '@ant-design/icons'
 import { Alert, Button, Flex, Form, Input, Segmented, Upload } from 'antd'
 import type { Rule } from 'antd/es/form'
 
-import ContentState from '@/components/ContentState'
 import type {
   ProjectOverviewTask,
   ProjectSourceArtifact,
@@ -14,6 +13,7 @@ import { feedback } from '@/utils/feedback'
 
 import type { AssetsView, UploadValues } from '../types'
 
+import layoutStyles from '../../components/StageSurface.module.scss'
 import styles from '../index.module.scss'
 
 const gitRepositoryUrlRules: Rule[] = [
@@ -39,6 +39,8 @@ const gitRepositoryUrlRules: Rule[] = [
 
 export function AssetsOverview({
   artifact,
+  managed = false,
+  canImport = true,
   gitForm,
   isEditing,
   isSaving,
@@ -53,6 +55,8 @@ export function AssetsOverview({
   uploadForm
 }: {
   artifact?: ProjectSourceArtifact
+  managed?: boolean
+  canImport?: boolean
   gitForm: ReturnType<typeof Form.useForm<UpdateProjectSourceFromGitRequest>>[0]
   isEditing: boolean
   isSaving: boolean
@@ -73,6 +77,7 @@ export function AssetsOverview({
   const importFailed = Boolean(
     sourceTask && ['FAILED', 'CANCELLED', 'TIMEOUT'].includes(sourceTask.status)
   )
+  const importSucceeded = sourceTask?.status === 'SUCCEEDED'
 
   const handleSubmit = async (submit: () => Promise<unknown>) => {
     setSubmitError(undefined)
@@ -102,56 +107,66 @@ export function AssetsOverview({
   )
 
   return (
-    <div className={styles.overview}>
-      <div className={styles.sourceHeader}>
-        <div>
-          <h3>{artifact ? '当前有效源码' : '导入源码'}</h3>
-          <p>
-            {artifact
-              ? '后续扫描与构建将使用此版本。'
-              : '导入后将自动设为当前源码，供后续扫描与构建使用。'}
-          </p>
+    <div className={`${styles.overview} ${layoutStyles.formColumn}`}>
+      {!managed || (canImport && !isEditing) ? (
+        <div className={styles.sourceHeader}>
+          <div>
+            <h3>{managed ? '源码导入' : artifact ? '当前有效源码' : '导入源码'}</h3>
+            {!managed && canImport ? (
+              <p>
+                {artifact
+                  ? '通过基线确认更新后续分析使用的源码。'
+                  : '首次成功导入后将建立分析基线。'}
+              </p>
+            ) : null}
+          </div>
+          {managed && canImport && !isEditing ? (
+            <Button
+              className={styles.sourceActionLink}
+              size="small"
+              disabled={importPending}
+              type="link"
+              onClick={onStartUpdate}
+            >
+              新增源码版本
+            </Button>
+          ) : null}
         </div>
-        {artifact && !isEditing ? (
-          <Button
-            className={styles.sourceActionLink}
-            size="small"
-            disabled={importPending}
-            type="link"
-            onClick={onStartUpdate}
-          >
-            更新当前源码
-          </Button>
-        ) : null}
-      </div>
-      {importPending || importFailed ? (
+      ) : null}
+      {importPending || importFailed || importSucceeded ? (
         <Alert
           showIcon
-          type={importPending ? 'info' : 'error'}
+          type={importPending ? 'info' : importSucceeded ? 'success' : 'error'}
           title={
             importPending
               ? 'Git 同步正在执行，请等待任务完成。'
-              : 'Git 同步未完成，请检查输入后重新提交。'
+              : importSucceeded
+                ? 'Git 同步已完成。'
+                : sourceTask?.status === 'CANCELLED'
+                  ? 'Git 同步已取消，可以重新提交。'
+                  : 'Git 同步未完成，请检查输入后重新提交。'
           }
           description={importFailed ? sourceTask?.message : undefined}
         />
       ) : null}
-      {artifact ? (
+      {!managed && artifact ? (
         <ArtifactInfo artifact={artifact} />
-      ) : (
-        <ContentState
-          description={
-            importPending
-              ? 'Git 更新已提交，完成后将在此显示当前源码。'
-              : '暂未导入源码。请选择下方方式导入。'
-          }
-        />
-      )}
+      ) : !managed && canImport && !artifact ? (
+        <p className={styles.importStatus} role="status">
+          {importPending
+            ? 'Git 同步已提交，完成后将在此显示初始基线。'
+            : '暂未导入源码。请选择下方方式导入。'}
+        </p>
+      ) : null}
       {isEditing ? (
         <section className={styles.sourceActions}>
           <div className={styles.sourceActionsHeading}>
-            <h3>{artifact ? '更新方式' : '选择导入方式'}</h3>
-            <p>{artifact ? '提交后将替换当前源码版本。' : '请选择一种方式并填写源码信息。'}</p>
+            <h3>{managed ? '新增源码版本' : '选择导入方式'}</h3>
+            <p>
+              {managed
+                ? '提交完成后，确认最新提交才会切换分析基线。'
+                : '填写源码信息，导入首个版本。'}
+            </p>
           </div>
           {sourceModeLocked ? (
             <span className={styles.sourceModeLocked}>

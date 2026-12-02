@@ -102,6 +102,9 @@ describe('profile form ownership', () => {
         })
       )
     )
+    expect(nextSubmit).toHaveBeenCalledWith(
+      expect.not.objectContaining({ executablePath: expect.anything() })
+    )
     expect(submit).not.toHaveBeenCalled()
     view.rerender(<ModelProfileModal {...props} profile={profile} loading />)
     expect(screen.getByLabelText('模型名称')).toBeDisabled()
@@ -111,6 +114,7 @@ describe('profile form ownership', () => {
     view.rerender(<ModelProfileModal {...props} profile={null} />)
     expect(screen.getByText('新增模型 Profile')).toBeInTheDocument()
     expect(screen.getByLabelText('Profile 名称')).toHaveValue('')
+    expect(screen.queryByLabelText('Codex CLI 路径')).not.toBeInTheDocument()
     expect(screen.queryByText('已配置密钥，留空则保持不变。')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
     expect(cancel).toHaveBeenCalledOnce()

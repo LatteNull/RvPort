@@ -1,0 +1,128 @@
+@use '@/styles/mixins';
+
+.directory {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--ant-color-fill-quaternary);
+
+  .heading {
+    @include mixins.review-pane-heading;
+    flex-shrink: 0;
+  }
+
+  .search {
+    flex-shrink: 0;
+    padding: 12px 12px 0;
+  }
+
+  .actions {
+    flex-shrink: 0;
+    padding: 4px 8px 0;
+  }
+
+  .scroll {
+    flex: 1 1 0;
+    padding-block: 4px;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+
+    &:focus-visible {
+      outline: 2px solid var(--ant-color-primary);
+      outline-offset: -2px;
+    }
+  }
+
+  .nodes {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .children {
+    margin-left: 12px;
+    border-left: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100% - 16px);
+    margin: 1px 8px;
+    padding: 8px 8px 8px 6px;
+    color: var(--ant-color-text-secondary);
+    background: transparent;
+    border: 0;
+    border-radius: var(--ant-border-radius);
+    text-align: left;
+    cursor: pointer;
+
+    > :global(.anticon) {
+      flex: none;
+    }
+    &:hover {
+      background: var(--ant-color-fill-tertiary);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ant-color-primary);
+    }
+    &[aria-current='true'] {
+      color: var(--ant-color-primary);
+      background: var(--ant-color-primary-bg);
+
+      &[data-review-state='PENDING_REVIEW'] {
+        background: var(--ant-color-warning-bg);
+      }
+      &[data-review-state='TO_FIX'] {
+        background: var(--ant-color-success-bg);
+      }
+      &[data-review-state='EXCLUDED'] {
+        background: var(--ant-color-fill-secondary);
+      }
+    }
+  }
+
+  .toggle {
+    width: 10px;
+    flex-shrink: 0;
+    font-size: 9px;
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .trailing {
+    display: inline-flex;
+    flex: none;
+
+    > * {
+      margin: 0;
+    }
+  }
+
+  &[data-compact] {
+    .heading {
+      height: 44px;
+      padding-inline: 10px;
+    }
+
+    .search {
+      padding: 6px 8px 2px;
+    }
+
+    .row {
+      padding-block: 5px;
+      font-size: var(--ant-font-size-sm);
+    }
+  }
+}

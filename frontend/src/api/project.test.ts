@@ -10,7 +10,7 @@ const { request } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('./request', () => ({ default: request, UPLOAD_REQUEST_TIMEOUT_MS: 300_000 }))
+vi.mock('./request', () => ({ default: request }))
 
 import {
   createProjectArchive,
@@ -21,15 +21,7 @@ import {
   getProjectArchives
 } from './project/archive'
 import {
-  createProjectEvaluationReport,
-  getProjectEvaluationReportCodeFiles,
-  getProjectEvaluationReportCodeFindings,
-  getProjectEvaluationReportCodeModules,
   getProjectEvaluationReportDownloadUrl,
-  getProjectEvaluationReportFileContext,
-  getProjectEvaluationReportFindingTypes,
-  getProjectEvaluationReportInputs,
-  getProjectEvaluationReportLatest,
   getProjectEvaluationReports
 } from './project/assessment-report'
 import { updateProjectSourceFromGit, uploadProjectSourceArtifact } from './project/assets'
@@ -65,13 +57,6 @@ import {
   getProjectKnowledgeBaseScanLatest,
   getProjectKnowledgeBaseScans
 } from './project/knowledge-base'
-import {
-  autoMergeProjectMigrationInputs,
-  getProjectMigrationInput,
-  getProjectMigrationInputs,
-  importProjectMigrationInputs,
-  updateProjectMigrationInput
-} from './project/migration-input'
 import {
   getProjectOptimizationCycle,
   getProjectOptimizationCycleLatest,
@@ -627,8 +612,7 @@ describe('project API contract', () => {
       '/projects/project-1/sources/archive',
       expect.any(FormData),
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 300_000
+        headers: { 'Content-Type': 'multipart/form-data' }
       }
     )
     expect(request.post).toHaveBeenNthCalledWith(2, '/projects/project-1/sources/git-sync', {
@@ -636,8 +620,7 @@ describe('project API contract', () => {
       gitBranch: 'main',
       username: 'git-user',
       token: 'secret-token',
-      credentialKind: 'GIT_TOKEN',
-      activate: true
+      credentialKind: 'GIT_TOKEN'
     })
   })
 
@@ -659,7 +642,6 @@ describe('project API contract', () => {
     getProjectBuildValidationLatest('project-1', 'VALIDATION')
     getProjectDependencyAnalysisLatest('project-1')
     getProjectKnowledgeBaseScanLatest('project-1')
-    getProjectEvaluationReportLatest('project-1')
     getProjectAutomatedTestLatest('project-1')
 
     expect(request.get).toHaveBeenNthCalledWith(1, '/projects/project-1/readiness', {
@@ -673,8 +655,7 @@ describe('project API contract', () => {
     })
     expect(request.get).toHaveBeenNthCalledWith(4, '/projects/project-1/dependency-analyses/latest')
     expect(request.get).toHaveBeenNthCalledWith(5, '/projects/project-1/kb-scans/latest')
-    expect(request.get).toHaveBeenNthCalledWith(6, '/projects/project-1/reports/evaluation/latest')
-    expect(request.get).toHaveBeenNthCalledWith(7, '/projects/project-1/automated-tests/latest')
+    expect(request.get).toHaveBeenNthCalledWith(6, '/projects/project-1/automated-tests/latest')
   })
 
   it('uses source-only build and dependency-analysis endpoints', () => {
@@ -782,142 +763,16 @@ describe('project API contract', () => {
     })
   })
 
-  it('uses source-revision scoped migration input endpoints', () => {
-    getProjectMigrationInputs('project-1', 'source-1', {
-      page: 2,
-      pageSize: 10,
-      keyword: 'intrinsic',
-      detectedLevel: 'HIGH',
-      sourceType: 'KB_FINDING',
-      status: 'CANDIDATE'
-    })
-    autoMergeProjectMigrationInputs('project-1', 'source-1', {
-      sourceTypes: ['KB_FINDING', 'DEPENDENCY_RESULT']
-    })
-    importProjectMigrationInputs('project-1', 'source-1', {
-      sourceType: 'KB_FINDING',
-      sourceRefIds: ['finding-1']
-    })
-    getProjectMigrationInput('item-1')
-    updateProjectMigrationInput('item-1', { status: 'CONFIRMED' })
-
-    expect(request.get).toHaveBeenNthCalledWith(
-      1,
-      '/projects/project-1/source-revisions/source-1/migration-inputs',
-      {
-        params: {
-          page: 2,
-          pageSize: 10,
-          keyword: 'intrinsic',
-          detectedLevel: 'HIGH',
-          sourceType: 'KB_FINDING',
-          status: 'CANDIDATE'
-        }
-      }
-    )
-    expect(request.get).toHaveBeenNthCalledWith(2, '/migration-inputs/item-1')
-    expect(request.post).toHaveBeenNthCalledWith(
-      1,
-      '/projects/project-1/source-revisions/source-1/migration-inputs:auto-merge',
-      { sourceTypes: ['KB_FINDING', 'DEPENDENCY_RESULT'] }
-    )
-    expect(request.post).toHaveBeenNthCalledWith(
-      2,
-      '/projects/project-1/source-revisions/source-1/migration-inputs:import',
-      { sourceType: 'KB_FINDING', sourceRefIds: ['finding-1'] }
-    )
-    expect(request.patch).toHaveBeenNthCalledWith(1, '/migration-inputs/item-1', {
-      status: 'CONFIRMED'
-    })
-  })
-
-  it('uses evaluation report endpoints', () => {
-    createProjectEvaluationReport('project-1', {
-      sourceRevisionId: 'source-1',
-      mode: 'STANDARD',
-      selectionToken: 'selection-token-1'
-    })
-    getProjectEvaluationReports('project-1', {
+  it('uses evaluation report history and download endpoints', () => {
+    const params = {
       page: 1,
       pageSize: 20,
       sourceRevisionId: 'source-1',
-      sortBy: 'createdAt',
-      sortDirection: 'desc'
-    })
-    getProjectEvaluationReportInputs('report-1', {
-      inputType: 'MIGRATION_INPUT_REF',
-      page: 1,
-      pageSize: 200
-    })
-    getProjectEvaluationReportCodeModules('report-1', {
-      page: 1,
-      pageSize: 10,
-      riskLevel: 'HIGH',
-      sortBy: 'highestRisk',
-      sortDirection: 'desc'
-    })
-    getProjectEvaluationReportCodeFiles('report-1', 'module-1', {
-      page: 1,
-      pageSize: 10
-    })
-    getProjectEvaluationReportFindingTypes('report-1', 'module-1', 'file-1', {
-      page: 1,
-      pageSize: 200
-    })
-    getProjectEvaluationReportCodeFindings('report-1', 'module-1', 'file-1', 'INTRINSIC', {
-      page: 2,
-      pageSize: 20
-    })
-    getProjectEvaluationReportFileContext('report-1', 'file/1', { fromLine: 20, lines: 80 })
-
-    expect(request.post).toHaveBeenCalledWith(
-      '/projects/project-1/reports/evaluation',
-      {
-        sourceRevisionId: 'source-1',
-        mode: 'STANDARD',
-        selectionToken: 'selection-token-1'
-      },
-      { headers: { 'Idempotency-Key': expect.any(String) } }
-    )
-    expect(request.get).toHaveBeenCalledWith('/projects/project-1/reports/evaluation', {
-      params: {
-        page: 1,
-        pageSize: 20,
-        sourceRevisionId: 'source-1',
-        sortBy: 'createdAt',
-        sortDirection: 'desc'
-      }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/inputs', {
-      params: { inputType: 'MIGRATION_INPUT_REF', page: 1, pageSize: 200 }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/code-modules', {
-      params: {
-        page: 1,
-        pageSize: 10,
-        riskLevel: 'HIGH',
-        sortBy: 'highestRisk',
-        sortDirection: 'desc'
-      }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/code-files', {
-      params: { moduleKey: 'module-1', page: 1, pageSize: 10 }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/code-finding-types', {
-      params: { fileKey: 'file-1', moduleKey: 'module-1', page: 1, pageSize: 200 }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/code-findings', {
-      params: {
-        fileKey: 'file-1',
-        findingType: 'INTRINSIC',
-        moduleKey: 'module-1',
-        page: 2,
-        pageSize: 20
-      }
-    })
-    expect(request.get).toHaveBeenCalledWith('/reports/report-1/code-files/file%2F1/context', {
-      params: { fromLine: 20, lines: 80 }
-    })
+      sortBy: 'createdAt' as const,
+      sortDirection: 'desc' as const
+    }
+    getProjectEvaluationReports('project-1', params)
+    expect(request.get).toHaveBeenCalledWith('/projects/project-1/reports/evaluation', { params })
     expect(getProjectEvaluationReportDownloadUrl('report-1', 'JSON')).toBe(
       '/api/reports/report-1/download?format=JSON'
     )

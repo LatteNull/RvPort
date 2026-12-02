@@ -14,6 +14,7 @@ import type { ProjectTaskStatus } from '@/types/project/task'
 
 import request from '../request'
 import { type BackendSourceRevision, toProjectSourceArtifact } from './assets'
+import { getKbPreviewOverview, isKbPreviewProject } from './kbPreview'
 import {
   type BackendProjectRuntimeEnvironments,
   toProjectRuntimeEnvironments
@@ -65,6 +66,7 @@ export interface UpdateProjectRequest {
 }
 
 export interface BackendProjectOverview {
+  sourceWorkspace?: ProjectOverview['sourceWorkspace']
   project: BackendProject
   currentContext: {
     activeSourceRevision: BackendSourceRevision | null
@@ -142,7 +144,8 @@ export function toProjectOverview(overview: BackendProjectOverview): ProjectOver
       }))
     },
     recentTasks: overview.recentTasks ?? [],
-    latestTaskEventId: overview.latestTaskEventId
+    latestTaskEventId: overview.latestTaskEventId,
+    ...(overview.sourceWorkspace?.state ? { sourceWorkspace: overview.sourceWorkspace } : {})
   }
 }
 
@@ -175,6 +178,7 @@ export function updateProject(projectId: string, data: UpdateProjectRequest) {
 }
 
 export function getProjectOverview(projectId: string) {
+  if (isKbPreviewProject(projectId)) return Promise.resolve(getKbPreviewOverview(projectId))
   return request
     .get<BackendProjectOverview>(`/projects/${projectId}/overview`)
     .then(toProjectOverview)

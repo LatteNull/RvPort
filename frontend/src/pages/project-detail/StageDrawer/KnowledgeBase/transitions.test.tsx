@@ -44,8 +44,7 @@ vi.mock('./components/ScanResults', () => ({
     readOnly,
     onOpenFinding,
     onShowScanInfo,
-    onRescan,
-    aiSuggestion
+    onRescan
   }: {
     scan: ProjectKnowledgeBaseScan
     projectId: string
@@ -53,7 +52,6 @@ vi.mock('./components/ScanResults', () => ({
     onOpenFinding: (id: string) => void
     onShowScanInfo: () => void
     onRescan?: () => void
-    aiSuggestion?: { onGenerate: () => void; onRetry: () => void; loading: boolean; error: boolean }
   }) => (
     <div>
       扫描 {scan.id} 项目 {projectId}
@@ -61,15 +59,6 @@ vi.mock('./components/ScanResults', () => ({
       <button onClick={() => onOpenFinding('finding-1')}>打开命中</button>
       <button onClick={onShowScanInfo}>扫描产物</button>
       {onRescan && <button onClick={onRescan}>重新扫描入口</button>}
-      {aiSuggestion && (
-        <>
-          <span>
-            AI {String(aiSuggestion.loading)} {String(aiSuggestion.error)}
-          </span>
-          <button onClick={aiSuggestion.onGenerate}>生成建议</button>
-          <button onClick={aiSuggestion.onRetry}>重试建议</button>
-        </>
-      )}
     </div>
   )
 }))
@@ -81,22 +70,17 @@ vi.mock('./components/ScanHistory', () => ({
 vi.mock('./components/ScanConfig', () => ({
   ScanConfig: ({
     sourceReady,
-    x86BuildReady,
     onReady,
-    onManageSource,
-    onManageX86Build
+    onManageSource
   }: {
     sourceReady: boolean
-    x86BuildReady: boolean
     onReady: () => void
     onManageSource: () => void
-    onManageX86Build: () => void
   }) => (
     <div>
-      配置 {String(sourceReady)} {String(x86BuildReady)}
+      配置 {String(sourceReady)}
       <button onClick={onReady}>配置已加载</button>
       <button onClick={onManageSource}>管理源码</button>
-      <button onClick={onManageX86Build}>管理构建</button>
     </div>
   )
 }))
@@ -168,9 +152,6 @@ function fixture() {
     isScanArtifactsLoading: false,
     isScanArtifactsError: false,
     isHistoryFetching: false,
-    isAiSuggestionLoading: false,
-    isAiSuggestionError: false,
-    isCreatingAiSuggestion: false,
     scanArtifacts: [],
     findingDetail: undefined,
     setView: vi.fn(),
@@ -185,9 +166,7 @@ function fixture() {
     refetchScanInfo: vi.fn(),
     refetchStage: vi.fn(),
     refreshHistory: vi.fn(),
-    refetchAiSuggestion: vi.fn(),
-    handleCreateScan: vi.fn(),
-    handleCreateAiSuggestion: vi.fn()
+    handleCreateScan: vi.fn()
   }
 }
 
@@ -208,10 +187,6 @@ describe('knowledge scan view routing', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '扫描产物' }))
     expect(state.showScanInfo).toHaveBeenCalledWith('scan-1')
-    fireEvent.click(screen.getByRole('button', { name: '生成建议' }))
-    fireEvent.click(screen.getByRole('button', { name: '重试建议' }))
-    expect(state.handleCreateAiSuggestion).toHaveBeenCalledOnce()
-    expect(state.refetchAiSuggestion).toHaveBeenCalledOnce()
     const cases: Array<[KnowledgeBaseView, string, 'showResults' | 'showRecord' | 'showHistory']> =
       [
         [{ type: 'record', scanId: 'scan-1' }, '返回扫描记录', 'showHistory'],
@@ -294,7 +269,7 @@ describe('knowledge scan view routing', () => {
       isReadinessLoading: true
     }
     view.rerender(<Kb {...props} />)
-    expect(await screen.findByText('配置 true true')).toBeInTheDocument()
+    expect(await screen.findByText('配置 true')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '配置已加载' }))
     expect(screen.getByRole('button', { name: '开始扫描' })).toBeDisabled()
     state = { ...state, sourceReady: true, x86BuildReady: true, isReadinessLoading: false }
@@ -302,13 +277,11 @@ describe('knowledge scan view routing', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始扫描' }))
     expect(state.handleCreateScan).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: '管理源码' }))
-    fireEvent.click(screen.getByRole('button', { name: '管理构建' }))
     expect(props.onStageChange).toHaveBeenCalledWith('assets')
-    expect(props.onStageChange).toHaveBeenCalledWith('x86-build')
     fireEvent.click(screen.getByRole('button', { name: '结束关闭' }))
     expect(state.clearScanCache).toHaveBeenCalledOnce()
     expect(state.setView).toHaveBeenLastCalledWith({ type: 'results' })
-    state = { ...state, view: { type: 'results' }, isAiSuggestionLoading: true }
+    state = { ...state, view: { type: 'results' } }
     for (const patch of [
       { projectId: 'project-2' },
       { onDirtyChange: vi.fn() },
@@ -332,7 +305,6 @@ describe('knowledge scan view routing', () => {
       )
     }
     expect(screen.getByText('扫描 scan-1 项目 project-2')).toBeInTheDocument()
-    expect(screen.getByText('AI true false')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '刷新知识库扫描' }))
     expect(state.refetchStage).toHaveBeenCalledOnce()
   })

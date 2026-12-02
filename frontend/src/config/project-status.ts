@@ -68,6 +68,7 @@ const projectTaskTypeText: Record<string, string> = {
   DEPENDENCY_ANALYSIS: '依赖分析',
   DEPENDENCY_AUTO_FIX: '依赖自动修复',
   KB_SCAN: '知识库扫描',
+  AI_MIGRATION: 'AI 迁移',
   FLOATING_POINT_ANALYSIS: '浮点精度扫描',
   MEMORY_ORDER_ANALYSIS: '强弱内存序分析',
   REPORT_GENERATE: '评估报告生成',

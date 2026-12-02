@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest'
 
+import githubLight from './themes/github-light.json'
+
 const boundary = vi.hoisted(() => ({
   configure: vi.fn(),
   defineTheme: vi.fn(),
@@ -53,6 +55,8 @@ it('routes JSON documents to their language worker and other documents to the ed
       'rvport-light',
       expect.objectContaining({ base: 'vs', inherit: true })
     )
+    expect(boundary.defineTheme).toHaveBeenCalledWith('github-light', githubLight)
+    expect(githubLight.colors['editor.lineHighlightBackground']).toBe('#fafbfc')
   } finally {
     host.MonacoEnvironment = previous
   }

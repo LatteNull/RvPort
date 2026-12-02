@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义当前有效源码的查看、压缩包导入、Git 更新及来源锁定。当前源码事实遵循 project-overview-current-context。
+定义当前有效源码的查看、压缩包导入、Git 更新、来源锁定及分析基线确认。当前源码事实遵循 project-overview-current-context。
 
 ## Requirements
 
@@ -34,10 +34,17 @@
 
 页面 SHALL 接收 `.zip` 文件，通过 multipart/form-data 上传源码。
 
-#### Scenario: 上传成功
+#### Scenario: 首次上传建立基线
 
-- **WHEN** 服务端返回上传后的源码制品
-- **THEN** 页面 SHALL 将其合并至 overview 当前源码、清空表单并反馈成功
+- **WHEN** 无当前源码的项目首次上传成功，服务端建立初始分析基线
+- **THEN** 页面 SHALL 刷新 overview 和源码历史，读取服务端返回的当前源码与初始基线，并清空表单、反馈成功
+
+#### Scenario: 已托管项目上传成功
+
+- **WHEN** 已托管项目上传成功
+- **THEN** 页面 SHALL 刷新 overview 和源码历史，清空表单并反馈结果
+- **AND** 有新提交时 SHALL 提示待确认分析基线，保持原基线作为当前源码直至显式确认
+- **AND** 源码内容无变化时 SHALL 提示未新增提交
 
 #### Scenario: 上传失败
 
@@ -51,8 +58,13 @@
 #### Scenario: 提交 Git 更新
 
 - **WHEN** 用户提交合法 Git 配置且创建请求成功
-- **THEN** 页面 SHALL 提示任务已提交、清空表单，并由项目事件刷新当前源码
+- **THEN** 页面 SHALL 提示任务已提交，清除 Access Token，并由项目事件刷新任务状态和源码工作区
 - **AND** 请求成功 SHALL 不被当作源码拉取已经完成
+
+#### Scenario: Git 同步发布源码
+
+- **WHEN** Git 同步完成且服务端发布源码
+- **THEN** 首次导入 SHALL 展示服务端建立的初始基线；已托管项目的新提交 SHALL 显示为待确认并保留原基线
 
 #### Scenario: Git 更新失败
 
@@ -62,10 +74,17 @@
 
 ### Requirement: 更新源码后显式执行分析
 
-上传或 Git 更新 SHALL 不自动启动扫描、依赖分析或构建；用户从对应阶段显式执行。
+上传或 Git 同步 SHALL 不自动启动扫描、依赖分析或构建。已托管项目 SHALL 依据服务端状态提供「确认最新提交为基线」，确认目标 SHALL 为最新提交。
 
-#### Scenario: 更新成功后继续工作
+#### Scenario: 确认或保留当前基线
 
-- **WHEN** 当前源码发生变化
-- **THEN** 下游事实 SHALL 由服务端 Context 与 freshness 表达是否仍有效
+- **WHEN** 已托管项目存在待确认提交
+- **THEN** 页面 SHALL 保留当前分析基线，并依据服务端门禁展示下游阶段是否可以执行
+- **AND** 服务端允许确认时，页面 SHALL 默认提供「仅确认基线」，也允许用户显式选择执行知识库扫描并生成普通或 AI 增强报告
+
+#### Scenario: 确认成功后继续工作
+
+- **WHEN** 服务端确认新分析基线
+- **THEN** 页面 SHALL 刷新当前源码、提交历史和下游门禁，并依据服务端 Context 与 freshness 表达现有结果是否仍有效
+- **AND** 仅确认时 SHALL 保持后续分析由用户主动发起；选择扫描并生成报告时 SHALL 展示服务端返回的分析链进度及结果
 - **AND** 页面 SHALL 不伪造后续分析完成状态

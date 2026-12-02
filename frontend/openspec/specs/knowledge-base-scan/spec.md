@@ -2,19 +2,40 @@
 
 ## Purpose
 
-定义 kb 节点对当前源码的扫描、结果筛选、历史和扫描内 AI 补充建议。单条 Finding 详情由 knowledge-base-finding-detail 定义。
+定义 kb 节点对当前源码的扫描、结果筛选和历史。单条 Finding 详情由 knowledge-base-finding-detail 定义。
 
 ## Requirements
 
 ### Requirement: 当前知识库扫描
 
-扫描 SHALL 使用 `kb` readiness 的 `ACTIVE_SOURCE`、`X86_BUILD` 条件及扫描 latest；页面状态遵循 project-stage-runtime。
+前端 SHALL 以当前有效源码作为扫描提交的必需条件。服务端 SHALL 自动匹配当前源码和架构对应的编译数据库作为可选增强输入。任务创建和实际扫描输入以服务端响应和扫描记录为准。页面状态遵循 project-stage-runtime。
 
 #### Scenario: 开始扫描
 
-- **WHEN** 当前源码和 x86 构建条件满足且用户确认扫描配置
-- **THEN** 页面 SHALL 创建扫描任务，返回当前结果视图并提示已启动
-- **AND** 页面 SHALL 不因源码导入或进入节点而自动创建扫描
+- **WHEN** 当前源码满足扫描前置条件、没有当前 Context 的可用 x86 构建结果，且用户确认扫描配置
+- **THEN** 页面 SHALL 允许提交基础扫描请求；仅在服务端接受后返回当前结果视图并提示已启动
+- **AND** 页面 SHALL 不因 x86 构建缺失或失败禁止提交，也不因源码导入或进入节点而自动创建扫描
+- **AND** 若服务端拒绝请求，页面 SHALL 保留配置并显示实际错误
+
+#### Scenario: 有可用 x86 结果时开始扫描
+
+- **WHEN** 当前源码满足扫描前置条件、启动时存在当前 Context 的成功 x86 构建，且用户确认扫描配置
+- **THEN** 页面 SHALL 说明服务端会检查编译数据库是否匹配，并在匹配时使用它增强扫描
+- **AND** 真实扫描的构建增强输入 SHALL 由服务端确定，创建请求 SHALL 遵循知识库扫描接口字段
+- **AND** 当前及历史结果 SHALL 根据服务端记录显示本次是否使用构建；记录未提供该事实时显示未知
+
+#### Scenario: 在 Drawer 查看增强输入说明
+
+- **WHEN** 用户打开知识库扫描 Drawer，无论当前能否提交扫描
+- **THEN** 页面 SHALL 说明当前有效源码是必需输入，匹配的编译数据库由服务端自动用于增强扫描
+- **AND** 页面 SHALL 将 x86 构建标为可选增强，并为无可用构建的项目保留开始扫描的入口
+
+#### Scenario: 没有 x86 构建结果时查看 Drawer
+
+- **WHEN** 当前源码可用，而 x86 构建尚未完成
+- **THEN** Drawer SHALL 将 x86 构建状态显示为“可选增强”，不因 x86 缺失显示前置锁或将 x86 列为必需扫描条件
+- **AND** 用户 SHALL 能进入扫描配置并发起提交，即使当前服务端 readiness 仍包含未满足的 `X86_BUILD`
+- **AND** 若旧服务端拒绝请求，页面 SHALL 保留配置并呈现真实错误，不显示任务已启动，也不自动切换为模拟结果
 
 #### Scenario: 浏览结果与历史
 
@@ -43,41 +64,84 @@
 - **WHEN** 用户查看知识库扫描结果行
 - **THEN** 系统 SHALL 在右侧固定操作列提供该结果的纳入报告或排除操作
 
-### Requirement: 知识库扫描结果支持生成 AI 补充建议
+### Requirement: 知识库扫描结果追溯增强输入
 
-知识库扫描 Drawer SHALL 在当前扫描成功且满足服务端 readiness 时允许用户启动 AI 扩展任务，并 SHALL 以服务端运行记录为任务状态事实来源。
+当前与历史扫描结果 SHALL 根据服务端提供的记录标明本次实际使用的源码及 x86 构建输入；旧服务端未提供输入身份时显示未知，不得根据当前是否存在构建结果反推旧扫描曾使用该结果。
 
-#### Scenario: 可以生成 AI 建议
+#### Scenario: 查看基础扫描或增强扫描
 
-- **WHEN** 当前知识库扫描成功、存在 Finding 且 AI 模型配置可用
-- **THEN** 扫描结果概览 SHALL 提供“生成 AI 建议”操作
-- **AND** 用户确认后 SHALL 为当前扫描创建 AI 扩展任务
+- **WHEN** 用户查看一条扫描结果
+- **THEN** 页面 SHALL 分别说明本次是否使用 x86 构建结果
+- **AND** 当前项目后来新增或替换的构建结果 SHALL NOT 改写这条扫描的输入说明
 
-#### Scenario: AI 建议暂不可生成
+#### Scenario: 历史输入事实不可辨认
 
-- **WHEN** 服务端 readiness 返回扫描未成功、没有 Finding 或模型未配置
-- **THEN** 页面 SHALL 禁用生成操作并展示对应的可理解原因
-- **AND** 页面 SHALL NOT 根据客户端推测绕过服务端 readiness
+- **WHEN** 旧扫描记录没有足以判断所用 x86 输入的服务端事实
+- **THEN** 页面 SHALL 显示输入信息未知，不推断为“未使用”或“已使用”
 
-#### Scenario: AI 扩展正在执行
+### Requirement: 新增可用构建结果后提示重新扫描
 
-- **WHEN** 当前扫描已有 `PENDING`、`QUEUED` 或 `RUNNING` 的 AI 扩展记录
-- **THEN** 页面 SHALL 展示排队或运行状态并禁止重复启动
-- **AND** 页面 SHALL 继续允许用户浏览扫描结果和 Finding 详情
+当前扫描完成后，若有未被该次扫描使用的当前 Context 可用 x86 构建结果，页面 SHALL 提示用户可利用新结果重新扫描；扫描 SHALL 只由用户明确发起。
 
-#### Scenario: AI 扩展任务进入终态
+#### Scenario: 先扫描后完成 x86 构建
 
-- **WHEN** 当前扫描的 AI 扩展任务成功、部分成功或失败
-- **THEN** 页面 SHALL 刷新该扫描的 AI 运行记录和 Finding 结果
-- **AND** 成功或部分成功时 SHALL 允许用户重新生成建议
-- **AND** 失败时 SHALL 展示失败状态和重新生成入口
+- **WHEN** 当前扫描未使用 x86 构建结果，随后出现当前 Context 的可用 x86 构建结果
+- **THEN** 页面 SHALL 提示“可使用新的构建结果重新扫描”并提供进入扫描配置的操作
+- **AND** 页面 SHALL NOT 自动提交扫描任务，旧结果 SHALL 保留原有输入事实
 
-### Requirement: AI 建议保持为扫描内附加能力
+#### Scenario: 重新扫描完成
 
-系统 SHALL 将知识库 AI 扩展集成在知识库扫描 Drawer 内，并 SHALL 保持当前精简工作流拓扑。
+- **WHEN** 用户明确发起并完成使用当前 x86 结果的新扫描
+- **THEN** 当前结果 SHALL 展示新扫描实际使用的输入
+- **AND** 旧扫描 SHALL 保留在历史中，不被新结果覆盖
 
-#### Scenario: 渲染项目流程
+### Requirement: 知识库扫描开发态模拟预览
 
-- **WHEN** 项目工作台渲染流程节点和连线
-- **THEN** 系统 SHALL NOT 增加独立的知识库 AI 扩展节点
-- **AND** 用户 SHALL 从当前知识库扫描结果进入 AI 建议能力
+后端新契约尚未可用时，前端 SHALL 允许显式启用仅限开发环境的模拟数据，预览基础扫描、增强扫描和手动重扫交互；模拟数据 SHALL 与真实结果明确区分，生产环境 SHALL 不启用该模拟路径。
+
+#### Scenario: 开发态预览基础与增强扫描
+
+- **WHEN** 开发者显式启用模拟预览并切换无可用 x86 结果或有当前可用 x86 结果的场景
+- **THEN** 页面 SHALL 分别展示可开始的基础扫描或默认使用 x86 结果的增强扫描；有构建时还 SHALL 支持关闭构建使用，并展示基础扫描结果
+- **AND** 页面 SHALL 清楚标识这些状态与结果为模拟数据，不向真实扫描接口提交任务
+
+#### Scenario: 开发态预览构建晚到
+
+- **WHEN** 模拟预览中的基础扫描完成后出现可用 x86 构建结果
+- **THEN** 页面 SHALL 展示手动重新扫描提示，用户未明确操作时 SHALL NOT 自动产生新的模拟扫描记录
+
+#### Scenario: 真实接口与生产环境
+
+- **WHEN** 未启用开发态模拟预览或应用运行于生产环境
+- **THEN** 页面 SHALL 使用真实接口及服务端 readiness，不因接口缺失或请求失败自动回退为模拟成功
+
+### Requirement: 扫描配置 SHALL 支持多语言与源架构选择
+
+扫描配置表单 SHALL 以多选方式呈现语言选项（C/C++、Rust、Go、Java、Python/Cython、汇编，可组合），并以单选呈现源架构（x86、ARM64，缺省 x86）。提交时前端 SHALL 将语言标签数组映射为后端合同字符串（`'C/C++'` 映射为 `'c,cpp'`，其余原值，逗号连接）并透传 `sourceArch`；至少选择一个语言为必填。缺省选择（仅 C/C++ + x86）的提交载荷 MUST 与改动前单选表单的载荷一致。
+
+#### Scenario: 混合语言提交
+
+- **WHEN** 用户选择 C/C++ 与 Rust 并确认扫描
+- **THEN** 请求体 SHALL 携带 `language: "c,cpp,rust"` 与所选 `sourceArch`
+
+#### Scenario: 缺省提交保持不变
+
+- **WHEN** 用户保持缺省（仅 C/C++、x86）提交
+- **THEN** 请求载荷 SHALL 与旧版单选表单完全一致（`language: "c,cpp"`、`sourceArch: "x86"`）
+
+#### Scenario: 空选择阻止提交
+
+- **WHEN** 语言多选为空
+- **THEN** 表单校验 SHALL 阻止提交并提示选择扫描语言
+
+#### Scenario: 草稿持久化
+
+- **WHEN** 用户修改语言或源架构后离开配置视图再返回
+- **THEN** 阶段草稿 SHALL 以 `language: string[]` 与 `sourceArch` 恢复用户上次选择
+
+#### Scenario: 源架构的未保存状态
+
+- **WHEN** 用户首次打开缺省扫描配置且未作修改
+- **THEN** 页面 SHALL 不报告未保存修改
+- **WHEN** 用户仅将源架构改为 ARM64
+- **THEN** 页面 SHALL 报告未保存修改；改回缺省 x86 后 SHALL 恢复未修改状态

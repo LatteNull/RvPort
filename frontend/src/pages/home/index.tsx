@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Segmented, Select } from 'antd'
 
 import ContentState from '@/components/ContentState'
+import { projectViewPath } from '@/pages/project-detail/projectView'
 import type { ProjectListItem, ProjectStage } from '@/types/project'
 
 import type { CreateProjectAction } from './components/CreateProjectModal'
@@ -82,8 +83,8 @@ export default function HomePage() {
 
     void navigate(
       action === 'configure-environment'
-        ? `/projects/${project.id}/steps/env`
-        : `/projects/${project.id}/workflow`
+        ? projectViewPath(project.id, 'steps', 'env')
+        : projectViewPath(project.id, 'workflow')
     )
   }
 

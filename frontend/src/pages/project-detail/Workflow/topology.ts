@@ -1,307 +1,169 @@
-import {
-  PROJECT_PANEL_IDS,
-  type ProjectPanelId,
-  type ProjectStageDetailStatus
-} from '@/types/project'
+import { PROJECT_PANEL_IDS, type ProjectStageDetailStatus } from '@/types/project'
 
 export type WorkflowStageStatus = ProjectStageDetailStatus
 
-export const WORKFLOW_STAGE_IDS = PROJECT_PANEL_IDS
+export const WORKFLOW_STAGE_IDS = [
+  ...PROJECT_PANEL_IDS,
+  'test-comparison',
+  'performance-optimization'
+] as const
 
-export type WorkflowStageId = ProjectPanelId
-
-export type WorkflowGroupTone = 'setup' | 'analysis' | 'assessment' | 'delivery'
+export type WorkflowStageId = (typeof WORKFLOW_STAGE_IDS)[number]
 
 export interface WorkflowStageDefinition {
-  id: string
+  id: WorkflowStageId
   order: number
   title: string
+  optionalLabel?: string
   status: WorkflowStageStatus
   prerequisiteIds: string[]
-  position: {
-    x: number
-    y: number
-  }
 }
 
-export interface WorkflowGroupDefinition {
-  id: string
-  title: string
-  tone: WorkflowGroupTone
-  stageIds: string[]
-  padding?: Partial<WorkflowGroupPadding>
-}
-
-export interface WorkflowEdgeDefinition {
-  id: string
-  source: string
-  target: string
-  feedback?: boolean
-  label?: string
-  sourceHandle?: string
-  targetHandle?: string
-}
-
-export interface WorkflowGatewayDefinition {
-  id: string
-  prerequisiteIds: string[]
-  targetId: string
-  position: {
-    x: number
-    y: number
-  }
-}
-
-export interface WorkflowGroupPadding {
-  left: number
-  top: number
-  right: number
-  bottom: number
-}
-
-export const WORKFLOW_STAGE_WIDTH = 176
-export const WORKFLOW_STAGE_HEIGHT = 72
-
-export const WORKFLOW_GROUP_PADDING: WorkflowGroupPadding = {
-  left: 32,
-  top: 50,
-  right: 40,
-  bottom: 50
-}
-
-// Specialized analysis shares the x86 build input and remains optional for report generation.
+// 独立扫描分析只要求当前源码；依赖分析仍要求 x86 构建。
 export const workflowStages: WorkflowStageDefinition[] = [
   {
     id: 'project',
     order: 1,
     title: '项目基础配置',
     status: 'done',
-    prerequisiteIds: [],
-    position: { x: 50, y: 350 }
+    prerequisiteIds: []
   },
   {
     id: 'env',
     order: 2,
     title: '环境管理',
+    optionalLabel: '可选配置',
     status: 'done',
-    prerequisiteIds: ['project'],
-    position: { x: 270, y: 220 }
+    prerequisiteIds: ['project']
   },
   {
     id: 'assets',
     order: 3,
     title: '源码管理',
     status: 'done',
-    prerequisiteIds: ['project'],
-    position: { x: 270, y: 480 }
+    prerequisiteIds: ['project']
   },
   {
     id: 'x86-build',
     order: 5,
     title: 'x86 构建',
+    optionalLabel: '可选构建',
     status: 'done',
-    prerequisiteIds: ['env', 'assets'],
-    position: { x: 520, y: 350 }
+    prerequisiteIds: ['env', 'assets']
   },
   {
     id: 'rv-dependency-analysis',
     order: 6,
     title: '依赖分析',
+    optionalLabel: '按需分析',
     status: 'done',
-    prerequisiteIds: ['x86-build'],
-    position: { x: 760, y: 155 }
+    prerequisiteIds: ['x86-build']
   },
   {
     id: 'kb',
     order: 7,
     title: '知识库扫描',
     status: 'done',
-    prerequisiteIds: ['x86-build'],
-    position: { x: 760, y: 285 }
+    prerequisiteIds: ['assets']
   },
   {
     id: 'memory-order-analysis',
     order: 8,
     title: '强弱内存序分析',
+    optionalLabel: '按需分析',
     status: 'pending',
-    prerequisiteIds: ['x86-build'],
-    position: { x: 760, y: 415 }
+    prerequisiteIds: ['assets']
   },
   {
     id: 'floating-point-analysis',
     order: 9,
     title: '浮点精度扫描',
+    optionalLabel: '按需分析',
     status: 'pending',
-    prerequisiteIds: ['x86-build'],
-    position: { x: 760, y: 545 }
+    prerequisiteIds: ['assets']
   },
   {
     id: 'report',
     order: 10,
-    title: '评估报告',
+    title: '结果评估',
     status: 'running',
-    prerequisiteIds: ['kb', 'rv-dependency-analysis'],
-    position: { x: 1080, y: 350 }
-  },
-  // AI 迁移与人工修复并列：都是看完评估报告后处理代码的方式，前者由迁移代理改写并产出补丁。
-  {
-    id: 'ai-migration',
-    order: 11,
-    title: 'AI 迁移',
-    status: 'pending',
-    prerequisiteIds: ['report'],
-    position: { x: 1080, y: 520 }
+    // 分析结果可以汇入报告，某一条分析路径未执行不阻塞报告入口。
+    prerequisiteIds: []
   },
   {
     id: 'manual',
-    order: 12,
-    title: '人工修复',
+    order: 11,
+    title: '迁移修复',
+    optionalLabel: '按需修复',
     status: 'pending',
-    prerequisiteIds: ['report'],
-    position: { x: 1080, y: 650 }
+    prerequisiteIds: ['report']
   },
   {
     id: 'build',
-    order: 13,
+    order: 12,
     title: '构建验证',
     status: 'pending',
-    prerequisiteIds: ['report'],
-    position: { x: 1340, y: 350 }
+    prerequisiteIds: ['env']
   },
   {
     id: 'test',
-    order: 14,
+    order: 13,
     title: '自动化测试',
     status: 'pending',
-    prerequisiteIds: ['build'],
-    position: { x: 1580, y: 350 }
+    prerequisiteIds: ['build']
+  },
+  {
+    id: 'test-comparison',
+    order: 14,
+    title: '结果比对',
+    status: 'pending',
+    prerequisiteIds: []
+  },
+  {
+    id: 'performance-optimization',
+    order: 15,
+    title: '性能优化',
+    status: 'pending',
+    prerequisiteIds: []
   },
   {
     id: 'optimize',
-    order: 15,
+    order: 16,
     title: '优化闭环',
     status: 'pending',
-    prerequisiteIds: ['test'],
-    position: { x: 1820, y: 350 }
+    prerequisiteIds: []
   },
   {
     id: 'archive',
-    order: 16,
+    order: 17,
     title: '归档',
     status: 'pending',
-    prerequisiteIds: ['optimize'],
-    position: { x: 2060, y: 350 }
+    prerequisiteIds: []
   }
 ]
 
-export const workflowGateways: WorkflowGatewayDefinition[] = [
-  {
-    id: 'report-inputs',
-    prerequisiteIds: ['kb', 'rv-dependency-analysis'],
-    targetId: 'report',
-    position: { x: 980, y: 364 }
-  }
-]
+export const workflowStageById = new Map<string, WorkflowStageDefinition>(
+  workflowStages.map((stage) => [stage.id, stage])
+)
 
-export const workflowGroups: WorkflowGroupDefinition[] = [
-  {
-    id: 'source-data',
-    title: '基础准备',
-    tone: 'setup',
-    stageIds: ['env', 'assets']
-  },
+// Step 仍可访问旧的优化闭环历史，画布按本次迁移的业务关系单独布局。
+export const navigationGroups = [
+  { id: 'source-data', title: '基础准备', stageIds: ['project', 'env', 'assets'] },
   {
     id: 'source-scan',
     title: '扫描与分析',
-    tone: 'analysis',
     stageIds: [
       'x86-build',
       'rv-dependency-analysis',
-      'kb',
       'memory-order-analysis',
+      'kb',
       'floating-point-analysis'
     ]
   },
-  {
-    id: 'assessment',
-    title: '评估与处理',
-    tone: 'assessment',
-    stageIds: ['report', 'ai-migration', 'manual'],
-    padding: { right: 48 }
-  },
+  { id: 'assessment', title: '评估与处理', stageIds: ['report', 'manual'] },
   {
     id: 'optimization-test',
-    title: '验证与交付',
-    tone: 'delivery',
-    stageIds: ['build', 'test', 'optimize', 'archive'],
-    padding: { right: 48 }
+    title: '验证与优化',
+    stageIds: ['build', 'test', 'test-comparison', 'optimize', 'archive']
   }
 ]
-
-export const workflowEdges: WorkflowEdgeDefinition[] = [
-  { id: 'project-env', source: 'project', target: 'env' },
-  { id: 'project-assets', source: 'project', target: 'assets' },
-  { id: 'env-x86-build', source: 'env', target: 'x86-build' },
-  { id: 'assets-x86-build', source: 'assets', target: 'x86-build' },
-  { id: 'x86-build-kb', source: 'x86-build', target: 'kb' },
-  { id: 'kb-report', source: 'kb', target: 'report-inputs' },
-  { id: 'x86-build-rv-dependency-analysis', source: 'x86-build', target: 'rv-dependency-analysis' },
-  {
-    id: 'rv-dependency-analysis-report',
-    source: 'rv-dependency-analysis',
-    target: 'report-inputs'
-  },
-  { id: 'x86-build-memory-order-analysis', source: 'x86-build', target: 'memory-order-analysis' },
-  {
-    id: 'x86-build-floating-point-analysis',
-    source: 'x86-build',
-    target: 'floating-point-analysis'
-  },
-  // Example results are not required inputs of the real assessment report.
-  { id: 'report-inputs-report', source: 'report-inputs', target: 'report' },
-  {
-    id: 'report-ai-migration',
-    source: 'report',
-    target: 'ai-migration',
-    sourceHandle: 'branch-source',
-    targetHandle: 'branch-target'
-  },
-  {
-    id: 'report-manual',
-    source: 'report',
-    target: 'manual',
-    sourceHandle: 'branch-source',
-    targetHandle: 'branch-target'
-  },
-  { id: 'report-build', source: 'report', target: 'build' },
-  {
-    id: 'ai-migration-assets',
-    source: 'ai-migration',
-    target: 'assets',
-    feedback: true,
-    label: '应用补丁后更新源码'
-  },
-  {
-    id: 'manual-assets',
-    source: 'manual',
-    target: 'assets',
-    feedback: true,
-    label: '修复后更新源码'
-  },
-  { id: 'build-test', source: 'build', target: 'test' },
-  { id: 'optimize-archive', source: 'optimize', target: 'archive' },
-  {
-    id: 'test-optimize',
-    source: 'test',
-    target: 'optimize'
-  },
-  {
-    id: 'optimize-assets',
-    source: 'optimize',
-    target: 'assets',
-    feedback: true,
-    label: '优化后重新验证'
-  }
-]
-
-export const workflowStageById = new Map(workflowStages.map((stage) => [stage.id, stage]))
