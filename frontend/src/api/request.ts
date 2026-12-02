@@ -26,9 +26,7 @@ interface RequestConfig extends AxiosRequestConfig {
 
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete'])
 
-export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
-export const UPLOAD_REQUEST_TIMEOUT_MS = 300_000
-export const LONG_RUNNING_REQUEST_TIMEOUT_MS = 3_600_000
+export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
 
 export const requestClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',

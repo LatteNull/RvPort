@@ -13,7 +13,8 @@ import styles from './index.module.scss'
 const ModelProfileModal = lazy(() => import('./components/ModelProfileModal'))
 const TestProfileModal = lazy(() => import('./components/TestProfileModal'))
 
-export default function AdminModelsPage() {
+export default function MyModelsPage() {
+  const previewProjectId = new URLSearchParams(window.location.search).get('projectId')
   const tableRef = useRef<BaseTableHandle>(null)
   const model = useModelProfiles(tableRef)
   const {
@@ -32,13 +33,11 @@ export default function AdminModelsPage() {
       <div className={styles.pageHeader}>
         <div>
           <h1 className={styles.title}>模型配置</h1>
-          <p className={styles.description}>
-            配置各业务阶段使用的模型服务，并验证其 Agent 兼容性。
-          </p>
+          <p className={styles.description}>管理自己的模型服务与阶段配置。</p>
         </div>
       </div>
 
-      <ModelStageBindings model={model} />
+      <ModelStageBindings model={model} projectId={previewProjectId} />
 
       <section aria-labelledby="profiles-title" className={styles.profilesSection}>
         <div className={styles.profilesHeader}>
@@ -81,11 +80,7 @@ export default function AdminModelsPage() {
         <Suspense fallback={null}>
           <TestProfileModal
             agentRuntimes={agentRuntimesQuery.data ?? []}
-            defaultAgentRuntimeId={
-              assignments.get('TEST_LOG_COMPARE')?.agentRuntimeId ??
-              assignments.get('KB_AI_EXTENSION')?.agentRuntimeId ??
-              undefined
-            }
+            defaultAgentRuntimeId={assignments.get('TEST_LOG_COMPARE')?.agentRuntimeId ?? undefined}
             loading={agentProbeMutation.isPending}
             profile={testModalProfile}
             onCancel={() => setTestModalProfile(null)}

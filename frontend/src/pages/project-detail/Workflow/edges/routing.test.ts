@@ -1,35 +1,106 @@
 import { Position } from '@xyflow/react'
 import { describe, expect, it } from 'vitest'
 
-import { WORKFLOW_STAGE_HEIGHT, WORKFLOW_STAGE_WIDTH, workflowStageById } from '../topology'
-import { getFeedbackRoute, getWorkflowStepPath } from './routing'
-
-// 回流线端点取节点底部中心；坐标从拓扑定义读取，节点位置调整时测试无需改动。
-function bottomCenter(stageId: string) {
-  const stage = workflowStageById.get(stageId)
-  if (!stage) throw new Error(`unknown stage: ${stageId}`)
-  return {
-    x: stage.position.x + WORKFLOW_STAGE_WIDTH / 2,
-    y: stage.position.y + WORKFLOW_STAGE_HEIGHT
-  }
-}
-
-function feedbackRoute(edgeId: string, sourceId: string, targetId: string, deltaX = 0) {
-  const source = bottomCenter(sourceId)
-  const target = bottomCenter(targetId)
-  return getFeedbackRoute(edgeId, source.x + deltaX, source.y, target.x + deltaX, target.y)
-}
+import {
+  getAssessmentSweepPath,
+  getEmphasizedEndpoint,
+  getFeedbackRoute,
+  getWorkflowEdgeLabel,
+  getWorkflowEdgePath,
+  getWorkflowStepPath
+} from './routing'
 
 describe('workflow edge routing', () => {
-  it.each([0.000001, 0.5, 1])(
-    'keeps the manual label on its horizontal segment with a %spx measured handle offset',
-    (delta) => {
-      const sourceX = bottomCenter('manual').x + delta
-      const targetX = bottomCenter('assets').x + delta
-      const manual = feedbackRoute('manual-assets', 'manual', 'assets', delta)
+  it('routes the repair result straight down even with a subpixel port offset', () => {
+    expect(
+      getWorkflowEdgePath('manual-verification', {
+        sourceX: 1844.25,
+        sourceY: 266,
+        targetX: 1843.75,
+        targetY: 394
+      })
+    ).toBe('M 1844.25 266 V 394')
+  })
 
+  it('routes the enhancement around the main track to the underside of the scan card', () => {
+    expect(
+      getWorkflowEdgePath('x86-build-kb', {
+        sourceX: 438,
+        sourceY: 479,
+        targetX: 724,
+        targetY: 266
+      })
+    ).toBe('M 438 479 V 330 H 724 V 266')
+    expect(getWorkflowEdgeLabel('x86-build-kb', 438, 479, 724, 266)).toEqual({
+      x: 581,
+      y: 319,
+      anchor: 'middle'
+    })
+  })
+
+  it('separates the required analysis line from optional enhancement and keeps the report input', () => {
+    expect(
+      getWorkflowEdgePath('x86-build-rv-dependency-analysis', {
+        sourceX: 546,
+        sourceY: 526,
+        targetX: 724,
+        targetY: 479
+      })
+    ).toBe('M 546 526 H 579 V 458 H 724 V 479')
+    expect(
+      getWorkflowEdgePath('x86-build-floating-point-analysis', {
+        sourceX: 546,
+        sourceY: 509,
+        targetX: 1184,
+        targetY: 479
+      })
+    ).toBe('M 546 509 H 566 V 449 H 1184 V 479')
+    expect(getWorkflowEdgeLabel('x86-build-floating-point-analysis', 546, 509, 1184, 479)).toEqual({
+      x: 1069,
+      y: 433,
+      anchor: 'middle'
+    })
+    expect(
+      getWorkflowEdgePath('assessment-input-report', {
+        sourceX: 1308,
+        sourceY: 601,
+        targetX: 1184,
+        targetY: 266
+      })
+    ).toBe('M 724 601 H 1308 V 333 H 1184 V 266')
+  })
+
+  it('matches endpoint movement to the hover scale and keeps the original point at rest', () => {
+    expect(getEmphasizedEndpoint(100, 50, Position.Left, 1)).toEqual({ x: 89.2, y: 50 })
+    expect(getEmphasizedEndpoint(100, 50, Position.Right, 1)).toEqual({ x: 110.8, y: 50 })
+    expect(getEmphasizedEndpoint(100, 50, Position.Top, 1)).toEqual({ x: 100, y: 45.3 })
+    expect(getEmphasizedEndpoint(100, 50, Position.Bottom, 1)).toEqual({ x: 100, y: 54.7 })
+    expect(getEmphasizedEndpoint(100, 50, Position.Left, 0)).toEqual({ x: 100, y: 50 })
+  })
+
+  it('draws the shared evidence line once, with the other paths joining vertically', () => {
+    const points = { sourceX: 724, sourceY: 573, targetX: 1308, targetY: 601 }
+    expect(getWorkflowEdgePath('rv-dependency-analysis-assessment-input', points)).toBe(
+      'M 724 573 V 601'
+    )
+    expect(
+      getWorkflowEdgePath('memory-order-analysis-assessment-input', { ...points, sourceX: 954 })
+    ).toBe('M 954 573 V 601')
+  })
+
+  it.each([724, 954, 1184])('stitches the branch at x=%i to the report in a single path', (x) => {
+    expect(getAssessmentSweepPath(x, 573)).toBe(`M ${x} 573 V 601 H 1308 V 333 H 1184 V 266`)
+  })
+
+  it.each([0.000001, 0.5, 1])(
+    'centers the repair label above both cards with a %spx measured endpoint offset',
+    (delta) => {
+      const sourceX = 1844 + delta
+      const targetX = 724 + delta
+      const manual = getFeedbackRoute(sourceX, 172, targetX, 173)
       expect(manual.labelX).toBeCloseTo((sourceX + targetX) / 2)
-      expect(sourceX - manual.labelX).toBeGreaterThan(70)
+      expect(manual.laneY).toBe(110)
+      expect(manual.path).toContain(`V 110 H ${targetX} V 173`)
     }
   )
 
@@ -42,42 +113,7 @@ describe('workflow edge routing', () => {
       targetY: 130,
       targetPosition: Position.Left
     })
-
-    // 两个圆角分别属于出发和到达转弯，中间不再产生额外的折返圆角。
     expect(path.match(/Q/g)).toHaveLength(2)
     expect(path).toContain(`L${gap / 2} 65`)
-  })
-
-  it('separates feedback lanes below the groups and keeps labels clear of vertical edges', () => {
-    const manual = feedbackRoute('manual-assets', 'manual', 'assets')
-    const optimize = feedbackRoute('optimize-assets', 'optimize', 'assets')
-
-    // 人工修复是评估分组里最靠下的节点，车道必须在它下方，不得穿过分组内容。
-    expect(manual.laneY).toBeGreaterThan(bottomCenter('manual').y)
-    expect(optimize.laneY - manual.laneY).toBeGreaterThanOrEqual(40)
-    const verticals = [
-      bottomCenter('assets').x,
-      bottomCenter('manual').x,
-      bottomCenter('optimize').x
-    ]
-    for (const route of [manual, optimize]) {
-      for (const verticalX of verticals) {
-        expect(Math.abs(route.labelX - verticalX)).toBeGreaterThan(70)
-      }
-    }
-    expect(optimize.labelX).toBeGreaterThan(bottomCenter('manual').x)
-  })
-
-  it('gives AI migration a feedback lane separate from the manual repair lane', () => {
-    // AI 迁移与人工修复同列，两条回流线共用起点的竖线位置，只能靠车道高度区分。
-    const migration = feedbackRoute('ai-migration-assets', 'ai-migration', 'assets')
-    const manual = feedbackRoute('manual-assets', 'manual', 'assets')
-
-    expect(Math.abs(migration.laneY - manual.laneY)).toBeGreaterThanOrEqual(40)
-    expect(migration.laneY).toBeGreaterThan(bottomCenter('ai-migration').y)
-    expect(manual.laneY).toBeGreaterThan(bottomCenter('manual').y)
-    for (const route of [migration, manual]) {
-      expect(Math.abs(route.labelX - bottomCenter('assets').x)).toBeGreaterThan(70)
-    }
   })
 })

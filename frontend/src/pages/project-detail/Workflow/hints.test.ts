@@ -48,7 +48,7 @@ describe('workflow node explanation contracts', () => {
     expect(getWorkflowNodeHint('x86-build', blocked.get('x86-build')!, 'NEW_BACKEND_CODE')).toBe(
       '阶段执行失败'
     )
-    expect(getWorkflowNodeHint('report', blocked.get('report')!)).toMatch(/^受 .* 阻塞$/)
+    expect(getWorkflowNodeHint('report', blocked.get('report')!)).toBe('待处理')
   })
   it('keeps unknown dependencies out of user-facing titles while retaining a useful fallback', () => {
     expect(getWorkflowAssistText('READY', [])).toBe('前置阶段已完成，可以开始')

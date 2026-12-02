@@ -1,25 +1,35 @@
-export const STAGE_DRAWER_WIDTH = {
-  standard: 800,
-  wide: 1200
-} as const
+import { createContext } from 'react'
 
-const wideDrawerCanvasGutter = 96
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
-const wideStageIds = new Set([
-  'archive',
-  'build',
-  'kb',
-  'memory-order-analysis',
-  'floating-point-analysis',
-  'optimize',
-  'report',
-  'rv-dependency-analysis',
-  'test',
-  'x86-build'
-])
+import type { WorkflowStageId } from '../Workflow/topology'
+
+type DrawerTier = keyof typeof WORKFLOW_DRAWER_WIDTHS
+
+const drawerTiers: ReadonlyMap<string, DrawerTier> = new Map(
+  Object.entries({
+    project: 'compact',
+    env: 'wide',
+    assets: 'wide',
+    'x86-build': 'standard',
+    'rv-dependency-analysis': 'wide',
+    kb: 'wide',
+    'memory-order-analysis': 'wide',
+    'floating-point-analysis': 'wide',
+    report: 'wide',
+    manual: 'wide',
+    build: 'standard',
+    test: 'standard',
+    'test-comparison': 'compact',
+    'performance-optimization': 'compact',
+    optimize: 'standard',
+    archive: 'standard'
+  } satisfies Record<WorkflowStageId, DrawerTier>)
+)
 
 export function getStageDrawerWidth(stageId?: string) {
-  return stageId && wideStageIds.has(stageId)
-    ? `min(${STAGE_DRAWER_WIDTH.wide}px, calc(100vw - ${wideDrawerCanvasGutter}px))`
-    : `min(${STAGE_DRAWER_WIDTH.standard}px, 100vw)`
+  const tier = stageId ? drawerTiers.get(stageId) : undefined
+  return WORKFLOW_DRAWER_WIDTHS[tier ?? 'standard']
 }
+
+export const StageDrawerWidthContext = createContext(getStageDrawerWidth())

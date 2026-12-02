@@ -10,8 +10,10 @@ const conditions: Record<string, [string, string?, string?]> = {
   BUILD_VALIDATION: ['构建验证', 'build', '构建验证'],
   KB_SCAN: ['知识库扫描', 'kb', '知识库扫描'],
   DEPENDENCY_ANALYSIS: ['依赖分析', 'rv-dependency-analysis', '依赖分析'],
+  MEMORY_ORDER_ANALYSIS: ['强弱内存序分析', 'memory-order-analysis', '强弱内存序分析'],
+  FLOATING_POINT_ANALYSIS: ['浮点精度扫描', 'floating-point-analysis', '浮点精度扫描'],
   INCLUDED_FINDINGS: ['报告输入', 'kb', '问题纳入'],
-  ARCHIVE_CANDIDATES: ['可归档内容', 'optimize', '优化闭环'],
+  ARCHIVE_CANDIDATES: ['可归档内容'],
   SPECIALIZED_ANALYZER: ['分析工具']
 }
 const statuses = {
@@ -37,19 +39,27 @@ export function presentPrerequisites(
 ): StageStatePrerequisite[] {
   return prerequisites.flatMap((item) => {
     if (!item) return []
-    const [label, target, action] = conditions[item.key] ?? [item.key]
     const ready = item.status === 'SATISFIED'
+    const archiveCandidates = item.key === 'ARCHIVE_CANDIDATES'
+    const needsArchiveSource =
+      archiveCandidates && !ready && item.reasonCode === 'ACTIVE_SOURCE_MISSING'
+    const [label, target, action] = conditions[needsArchiveSource ? 'ACTIVE_SOURCE' : item.key] ?? [
+      item.key
+    ]
+    let value = item.key === 'X86_BUILD' ? buildStatuses[item.status] : statuses[item.status]
+    if (archiveCandidates) {
+      if (needsArchiveSource) value = '请先配置源码'
+      else if (ready) {
+        const count = item.details.count
+        value = typeof count === 'number' && count > 0 ? `有 ${count} 项可归档` : '有可归档产物'
+      } else if (item.status === 'MISSING') value = '当前版本暂无可归档产物'
+    }
     return [
       {
         key: item.key,
         label,
         ready,
-        value:
-          ready && item.key === 'ARCHIVE_CANDIDATES'
-            ? `已满足（${String(item.details.count ?? 0)} 项）`
-            : item.key === 'X86_BUILD'
-              ? buildStatuses[item.status]
-              : statuses[item.status],
+        value,
         action:
           !ready && target && onStageChange
             ? {

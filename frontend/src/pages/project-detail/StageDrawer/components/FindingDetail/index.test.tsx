@@ -15,7 +15,7 @@ vi.mock('@/components/CodeMirrorEditor', () => ({
 }))
 
 describe('finding evidence workspace', () => {
-  it('updates independent conclusion fields and optional AI evidence while preserving read-only status', () => {
+  it('updates independent conclusion fields while preserving read-only status', () => {
     let detail = createKnowledgeFinding()
     const view = render(<FindingDetail detail={detail} loading={false} />)
     const changes: Array<[Partial<typeof detail>, string]> = [
@@ -23,7 +23,7 @@ describe('finding evidence workspace', () => {
       [{ description: '刷新判断原因' }, '刷新判断原因'],
       [{ severity: 'critical' }, '严重'],
       [{ suggestion: '新的处理建议' }, '新的处理建议'],
-      [{ migrationInputStatus: 'CONFIRMED' }, '已纳入报告'],
+      [{ migrationInputStatus: 'CONFIRMED' }, '历史纳入状态'],
       [{ conclusion: { confidence: 0.75, blocking: true } }, '75%']
     ]
     for (const [patch, expected] of changes) {
@@ -31,32 +31,6 @@ describe('finding evidence workspace', () => {
       view.rerender(<FindingDetail detail={detail} loading={false} />)
       expect(screen.getByText(expected)).toBeInTheDocument()
       expect(screen.getByText('历史记录 · 只读')).toBeInTheDocument()
-    }
-    detail = {
-      ...detail,
-      aiExtension: {
-        id: 'ai',
-        runId: 'run',
-        findingId: detail.id,
-        aiSummary: null,
-        aiSuggestion: null,
-        confidence: null,
-        actionType: null,
-        rawPayload: {},
-        createdAt: '2026-10-28T00:00:00Z'
-      }
-    }
-    view.rerender(<FindingDetail detail={detail} loading={false} />)
-    expect(screen.getByText('没有补充说明。')).toBeInTheDocument()
-    expect(screen.getByText('没有补充建议。')).toBeInTheDocument()
-    detail = {
-      ...detail,
-      aiExtension: {
-        ...detail.aiExtension!,
-        aiSummary: 'AI 诊断',
-        aiSuggestion: 'AI 建议',
-        confidence: 0.8
-      }
     }
     view.rerender(
       <FindingDetail
@@ -66,10 +40,16 @@ describe('finding evidence workspace', () => {
         reportActions={<button>报告操作</button>}
       />
     )
-    expect(screen.getByText('AI 诊断')).toBeInTheDocument()
-    expect(screen.getByText(/置信度 80%/)).toBeInTheDocument()
     expect(screen.queryByText('历史记录 · 只读')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报告操作' })).toBeInTheDocument()
+
+    const legacyDetail = {
+      ...detail,
+      aiExtension: { aiSummary: '历史 AI 补充内容', aiSuggestion: '历史 AI 建议' }
+    }
+    view.rerender(<FindingDetail detail={legacyDetail} loading={false} />)
+    expect(screen.queryByText('历史 AI 补充内容')).not.toBeInTheDocument()
+    expect(screen.queryByText('历史 AI 建议')).not.toBeInTheDocument()
   })
 
   it('resets occurrence and evidence selection when another finding replaces the current detail', async () => {

@@ -4,7 +4,6 @@ import { Button } from 'antd'
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageOverview from '../components/StageOverview'
 import StageSurface from '../components/StageSurface'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import AnalysisHistory from './components/AnalysisHistory'
 import AnalysisResults from './components/AnalysisResults'
@@ -67,7 +66,6 @@ export default function RvDependencyAnalysis({
       visible={visible}
       onClose={onClose}
       title={title}
-      size={getStageDrawerWidth('rv-dependency-analysis')}
       panelTitleVisible={view.type !== 'latest'}
       panelScrollKey={`${view.type}:${'analysis' in view ? view.analysis.id : ''}:${'resultId' in view ? view.resultId : ''}`}
       afterOpenChange={(open) => {

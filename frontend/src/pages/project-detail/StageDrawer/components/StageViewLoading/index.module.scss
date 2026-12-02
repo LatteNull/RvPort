@@ -50,7 +50,7 @@
 
 .skeletonContent {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(260px, 0.8fr);
+  grid-template-columns: minmax(0, 7fr) minmax(min(36%, 260px), 3fr);
   gap: 16px;
 
   > section,

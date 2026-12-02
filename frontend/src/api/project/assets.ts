@@ -4,7 +4,7 @@ import type {
   UploadProjectSourceArtifactRequest
 } from '@/types/project'
 
-import request, { UPLOAD_REQUEST_TIMEOUT_MS } from '../request'
+import request from '../request'
 import { type BackendTask } from './shared'
 
 export interface BackendSourceRevision {
@@ -52,11 +52,9 @@ export function uploadProjectSourceArtifact(
   const data = new FormData()
   data.append('file', file)
   if (versionNote) data.append('versionNote', versionNote)
-  data.append('activate', 'true')
   return request
     .post<BackendSourceArchiveResponse>(`/projects/${projectId}/sources/archive`, data, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: UPLOAD_REQUEST_TIMEOUT_MS
+      headers: { 'Content-Type': 'multipart/form-data' }
     })
     .then((response) => toProjectSourceArtifact(response.sourceRevision))
 }
@@ -70,7 +68,6 @@ export function updateProjectSourceFromGit(
     gitBranch: data.ref,
     username: data.username,
     token: data.accessToken,
-    credentialKind: data.accessToken ? 'GIT_TOKEN' : undefined,
-    activate: true
+    credentialKind: data.accessToken ? 'GIT_TOKEN' : undefined
   })
 }

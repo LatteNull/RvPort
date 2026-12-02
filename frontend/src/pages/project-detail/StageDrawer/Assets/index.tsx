@@ -1,13 +1,13 @@
 import { ReloadOutlined } from '@ant-design/icons'
-import { Button, Tooltip } from 'antd'
+import { Alert, Button, Tooltip } from 'antd'
 
 import ContentState from '@/components/ContentState'
 
 import StageSurface from '../components/StageSurface'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import { AssetsOverview } from './components/content'
 import { AssetsTitle } from './components/drawer-chrome'
+import { SourceWorkspacePanel } from './components/SourceWorkspacePanel'
 import { useAssetsDrawer } from './useAssetsDrawer'
 
 import styles from './index.module.scss'
@@ -20,6 +20,25 @@ export default function Assets({
   onDirtyChange
 }: StageDrawerProps) {
   const drawer = useAssetsDrawer(projectId, visible, onDirtyChange)
+  const content = (
+    <AssetsOverview
+      artifact={drawer.artifact}
+      canImport={drawer.canImport}
+      gitForm={drawer.gitForm}
+      isEditing={drawer.isEditing}
+      isSaving={drawer.isUploading || drawer.isUpdatingGit}
+      managed={Boolean(drawer.workspace && drawer.workspace.state !== 'UNINITIALIZED')}
+      sourceModeLocked={Boolean(drawer.lockedSourceMode)}
+      sourceTask={drawer.sourceTask}
+      onCancel={drawer.resetSourceInput}
+      onGitSubmit={drawer.handleGitUpdate}
+      onSourceModeChange={drawer.setSourceMode}
+      onStartUpdate={drawer.startSourceUpdate}
+      onUploadSubmit={drawer.handleUpload}
+      sourceMode={drawer.view}
+      uploadForm={drawer.uploadForm}
+    />
+  )
 
   return (
     <StageSurface
@@ -38,7 +57,6 @@ export default function Assets({
         </Tooltip>
       }
       loading={drawer.isLoading}
-      size={getStageDrawerWidth('assets')}
       title={<AssetsTitle stage={stage} />}
       visible={visible}
       onClose={onClose}
@@ -53,21 +71,26 @@ export default function Assets({
         </div>
       ) : null}
       {!drawer.isLoading && !drawer.isError ? (
-        <AssetsOverview
-          artifact={drawer.artifact}
-          gitForm={drawer.gitForm}
-          isEditing={drawer.isEditing}
-          isSaving={drawer.isUploading || drawer.isUpdatingGit}
-          sourceModeLocked={Boolean(drawer.lockedSourceMode)}
-          sourceTask={drawer.sourceTask}
-          onCancel={drawer.resetSourceInput}
-          onGitSubmit={drawer.handleGitUpdate}
-          onSourceModeChange={drawer.setSourceMode}
-          onStartUpdate={drawer.startSourceUpdate}
-          onUploadSubmit={drawer.handleUpload}
-          sourceMode={drawer.view}
-          uploadForm={drawer.uploadForm}
-        />
+        drawer.workspace && projectId ? (
+          <SourceWorkspacePanel
+            key={projectId}
+            projectId={projectId}
+            revisionId={drawer.artifact?.id}
+            workspace={drawer.workspace}
+            visible={visible}
+          >
+            {content}
+          </SourceWorkspacePanel>
+        ) : (
+          <div className={styles.overview}>
+            <Alert
+              type="info"
+              title="源码工作区暂不可用"
+              description="当前服务未返回工作区状态，暂无法管理提交或确认基线。"
+            />
+            {drawer.artifact ? content : null}
+          </div>
+        )
       ) : null}
     </StageSurface>
   )

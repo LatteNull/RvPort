@@ -18,6 +18,7 @@ import {
   backendPendingText,
   formatFileSize,
   getKnowledgeBaseOverview,
+  getKnowledgeBaseScanInput,
   scanArtifactLabels
 } from '../presentation'
 
@@ -63,6 +64,7 @@ export function ScanInfo({
     ? scan.summary.diagnostics.map(asRecord)
     : []
   const overview = getKnowledgeBaseOverview(scan.summary)
+  const input = getKnowledgeBaseScanInput(scan)
 
   return (
     <div className={styles.scanInfo}>
@@ -86,6 +88,16 @@ export function ScanInfo({
             <div>
               <span>源码版本</span>
               <strong>{formatDisplayValue(scan.sourceRevisionId)}</strong>
+            </div>
+            <div>
+              <span>x86 构建输入</span>
+              <strong>
+                {input.mode === 'unknown'
+                  ? '未知'
+                  : input.mode === 'source'
+                    ? '未使用（基础扫描）'
+                    : (input.buildId ?? '已使用')}
+              </strong>
             </div>
             <div>
               <span>知识库版本</span>

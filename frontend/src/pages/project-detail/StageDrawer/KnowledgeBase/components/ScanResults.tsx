@@ -12,41 +12,45 @@ import type {
 } from '@/types/project/knowledge-base'
 import { formatDateTime } from '@/utils/display'
 
+import { projectViewPath } from '../../../projectView'
 import { projectQueryKeys } from '../../../queryKeys'
 import {
   knowledgeBaseSeverityOptions,
   renderFindingStatusTag,
   renderSeverityTag
 } from '../../components/FindingDetail/tags'
-import { MigrationInputActions } from '../../components/MigrationInputActions'
 import { getExecutionStatusText } from '../../utils'
-import { backendPendingText, getKnowledgeBaseOverview } from '../presentation'
+import {
+  backendPendingText,
+  getKnowledgeBaseOverview,
+  getKnowledgeBaseScanInput
+} from '../presentation'
 import type { FindingFilters } from '../types'
-import { AiSuggestionStatus, type AiSuggestionStatusProps } from './AiSuggestionStatus'
 
 import styles from '../index.module.scss'
 import tableButtons from '@/styles/tableButtons.module.scss'
 
 export function ScanResults({
-  aiSuggestion,
   projectId,
   scan,
   onOpenFinding,
   onRescan,
+  newerBuildAvailable = false,
   onShowHistory,
   onShowScanInfo,
   readOnly = false
 }: {
-  aiSuggestion?: AiSuggestionStatusProps
   projectId: string
   scan: ProjectKnowledgeBaseScan
   onOpenFinding: (findingId: string) => void
   onRescan?: () => void
+  newerBuildAvailable?: boolean
   onShowHistory?: () => void
   onShowScanInfo: () => void
   readOnly?: boolean
 }) {
   const overview = getKnowledgeBaseOverview(scan.summary)
+  const input = getKnowledgeBaseScanInput(scan)
   const columns: ColumnsType<ProjectKnowledgeBaseFinding> = [
     {
       title: '文件',
@@ -83,12 +87,7 @@ export function ScanResults({
       title: '建议',
       dataIndex: 'suggestion',
       width: 260,
-      render: (value: string, record) => (
-        <div className={styles.findingSuggestionCell}>
-          {record.aiExtension ? <span className={styles.aiSuggestionBadge}>AI 补充</span> : null}
-          <EllipsisText>{value}</EllipsisText>
-        </div>
-      )
+      render: (value: string) => <EllipsisText>{value}</EllipsisText>
     },
     {
       title: '状态',
@@ -97,31 +96,18 @@ export function ScanResults({
       render: renderFindingStatusTag
     }
   ]
-  if (!readOnly) {
-    columns.push({
-      title: '操作',
-      fixed: 'right',
-      width: 120,
-      render: (_, record) => (
-        <MigrationInputActions
-          initialStatus={record.migrationInputStatus ?? undefined}
-          invalidateQueryKeys={[
-            projectQueryKeys.knowledgeBaseFinding(record.id),
-            projectQueryKeys.knowledgeBaseFindings(scan.id)
-          ]}
-          migrationInputRefId={record.migrationInputRefId}
-          projectId={projectId}
-          sourceRefId={record.id}
-          sourceRevisionId={scan.sourceRevisionId}
-          sourceType="KB_FINDING"
-        />
-      )
-    })
-  }
 
   return (
     <div className={styles.content}>
       <section>
+        {newerBuildAvailable && onRescan ? (
+          <div className={styles.helpPanel} role="status">
+            当前有可用的 x86 构建结果，本次基础扫描未使用。可手动重新扫描以增强分析。
+            <Button type="link" onClick={onRescan}>
+              使用构建结果重新扫描
+            </Button>
+          </div>
+        ) : null}
         <Flex align="center" justify="space-between">
           <h3>概览</h3>
           <Flex gap={8}>
@@ -146,6 +132,18 @@ export function ScanResults({
         </Flex>
         <div className={styles.scanOverview}>
           <div className={styles.scanRunSummary}>
+            <div className={styles.scanRunMetaItem}>
+              <span>扫描输入</span>
+              <strong>
+                {input.mode === 'unknown'
+                  ? '输入未知'
+                  : input.mode === 'source'
+                    ? '仅当前源码'
+                    : input.buildId
+                      ? `当前源码 + x86 构建 ${input.buildId}`
+                      : '当前源码 + x86 构建增强'}
+              </strong>
+            </div>
             <div className={styles.scanRunStatus}>
               <span className={styles.scanStatusDot} aria-hidden="true" />
               <div>
@@ -234,11 +232,17 @@ export function ScanResults({
               部分输入未完成，当前数据仅反映已分析范围。
             </p>
           ) : null}
-          {aiSuggestion ? <AiSuggestionStatus {...aiSuggestion} /> : null}
         </div>
       </section>
       <section className={styles.resultsSection}>
-        <h3>扫描结果</h3>
+        <Flex align="center" justify="space-between">
+          <h3>扫描结果</h3>
+          {!readOnly ? (
+            <Button type="link" href={projectViewPath(projectId, 'steps', 'report')}>
+              前往结果评估
+            </Button>
+          ) : null}
+        </Flex>
         <BaseTable<ProjectKnowledgeBaseFinding, FindingFilters>
           autoHeight
           columns={columns}

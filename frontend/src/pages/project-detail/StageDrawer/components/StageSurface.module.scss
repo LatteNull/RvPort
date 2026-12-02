@@ -1,0 +1,15 @@
+.formColumn {
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.formFooter {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.formColumn:not(.formFooter) {
+  container: stage-form / inline-size;
+}

@@ -1,7 +1,6 @@
 import { Fragment, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { HomeOutlined } from '@ant-design/icons'
-import { Button, Card, Descriptions, Flex, Form, Input, Tag, Tooltip } from 'antd'
+import { Button, Card, Descriptions, Flex, Form, Input, Tag } from 'antd'
 
 import { updateProfile } from '@/api/auth'
 import { usePasswordChange } from '@/hooks/usePasswordChange'
@@ -70,25 +69,6 @@ export default function ProfilePage() {
 
   return (
     <Flex vertical className={styles.page} gap={16}>
-      <header>
-        <Flex align="center" className={styles.pageHeader} gap={8}>
-          <Tooltip title="返回首页">
-            <Button
-              aria-label="返回首页"
-              className={styles.backButton}
-              icon={<HomeOutlined />}
-              shape="circle"
-              type="text"
-              onClick={() => void navigate('/home')}
-            />
-          </Tooltip>
-          <Flex align="baseline" gap={12}>
-            <h1>个人中心</h1>
-            <p>管理账户资料与安全设置</p>
-          </Flex>
-        </Flex>
-      </header>
-
       <Card className={styles.section} title="基本资料">
         <Descriptions column={2} size="small">
           <Descriptions.Item label="账号">{user.username}</Descriptions.Item>

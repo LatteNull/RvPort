@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -20,12 +20,9 @@ const {
   getProjectKnowledgeBaseFindings,
   getProjectKnowledgeBaseFinding,
   getProjectKnowledgeBaseFindingCodeContext,
-  getProjectKnowledgeBaseAiExtensionReadiness,
-  getProjectKnowledgeBaseAiExtensions,
   getProjectStageReadiness,
   getProjectMigrationInputs,
   createProjectKnowledgeBaseScan,
-  createProjectKnowledgeBaseAiExtension,
   importProjectMigrationInputs,
   updateProjectMigrationInput
 } = vi.hoisted(() => ({
@@ -36,23 +33,17 @@ const {
   getProjectKnowledgeBaseFindings: vi.fn(),
   getProjectKnowledgeBaseFinding: vi.fn(),
   getProjectKnowledgeBaseFindingCodeContext: vi.fn(),
-  getProjectKnowledgeBaseAiExtensionReadiness: vi.fn(),
-  getProjectKnowledgeBaseAiExtensions: vi.fn(),
   getProjectStageReadiness: vi.fn(),
   getProjectMigrationInputs: vi.fn(),
   createProjectKnowledgeBaseScan: vi.fn(),
-  createProjectKnowledgeBaseAiExtension: vi.fn(),
   importProjectMigrationInputs: vi.fn(),
   updateProjectMigrationInput: vi.fn()
 }))
 
 vi.mock('@/api/project/knowledge-base', () => ({
-  createProjectKnowledgeBaseAiExtension,
   createProjectKnowledgeBaseScan,
   getProjectKnowledgeBaseFinding,
   getProjectKnowledgeBaseFindingCodeContext,
-  getProjectKnowledgeBaseAiExtensionReadiness,
-  getProjectKnowledgeBaseAiExtensions,
   getProjectKnowledgeBaseFindings,
   getProjectKnowledgeBaseScan,
   getProjectKnowledgeBaseScanArtifactDownloadUrl: vi.fn(),
@@ -241,21 +232,6 @@ function renderKnowledgeBase(
 describe('Knowledge base stage drawer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getProjectKnowledgeBaseAiExtensionReadiness.mockResolvedValue({
-      findingCount: 6,
-      kbScanRunId: 'scan-1',
-      model: { model: 'gpt-test' },
-      modelConfigured: true,
-      ready: true,
-      reason: null
-    })
-    getProjectKnowledgeBaseAiExtensions.mockResolvedValue({
-      hasMore: false,
-      items: [],
-      page: 1,
-      pageSize: 1,
-      total: 0
-    })
     getProjectStageReadiness.mockResolvedValue({
       context: { runtimeEnvironmentVersion: null, sourceRevisionId: 'source-1' },
       prerequisites: [
@@ -304,58 +280,7 @@ describe('Knowledge base stage drawer', () => {
     expect(getProjectKnowledgeBaseScans).not.toHaveBeenCalled()
     expect(getProjectKnowledgeBaseScan).not.toHaveBeenCalled()
     expect(getProjectStageReadiness).toHaveBeenCalledWith('project-1', 'kb')
-    expect(screen.getByRole('button', { name: '生成 AI 建议' })).toBeEnabled()
-  })
-
-  it('starts AI suggestions for the current successful scan', async () => {
-    const user = userEvent.setup()
-    createProjectKnowledgeBaseAiExtension.mockResolvedValue({
-      run: {
-        agentOutputArtifactId: null,
-        agentRuntimeId: 'agent-1',
-        createdAt: '2026-09-11T06:00:00Z',
-        finishedAt: null,
-        id: 'ai-run-1',
-        inputArtifactId: null,
-        kbScanRunId: 'scan-1',
-        modelProfileId: 'model-1',
-        outputArtifactId: null,
-        projectId: 'project-1',
-        sourceRevisionId: 'source-1',
-        startedAt: null,
-        status: 'QUEUED',
-        summary: {},
-        taskId: 'ai-task-1',
-        updatedAt: '2026-09-11T06:00:00Z'
-      },
-      task: { id: 'ai-task-1', status: 'QUEUED' }
-    })
-
-    renderKnowledgeBase()
-    await user.click(await screen.findByRole('button', { name: '生成 AI 建议' }))
-    await user.click(screen.getByRole('button', { name: '开始生成' }))
-
-    await waitFor(() =>
-      expect(createProjectKnowledgeBaseAiExtension).toHaveBeenCalledWith('project-1', 'scan-1')
-    )
-    expect(await screen.findByText('排队中')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /生成中/ })).toBeDisabled()
-  })
-
-  it('explains why AI suggestions are unavailable', async () => {
-    getProjectKnowledgeBaseAiExtensionReadiness.mockResolvedValue({
-      findingCount: 6,
-      kbScanRunId: 'scan-1',
-      model: { errorCode: 'KB_AI_EXTENSION_MODEL_NOT_CONFIGURED' },
-      modelConfigured: false,
-      ready: false,
-      reason: 'MODEL_NOT_CONFIGURED'
-    })
-
-    renderKnowledgeBase()
-
-    expect(await screen.findByText('尚未配置可用的知识库 AI 扩展模型')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '生成 AI 建议' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '生成 AI 建议' })).not.toBeInTheDocument()
   })
 
   it('distinguishes unavailable V2 metrics from a zero count', async () => {
@@ -375,39 +300,14 @@ describe('Knowledge base stage drawer', () => {
     expect(screen.getByText('部分输入未完成，当前数据仅反映已分析范围。')).toBeInTheDocument()
   })
 
-  it('looks up the source before confirming a finding when import omits its reference', async () => {
-    importProjectMigrationInputs.mockResolvedValue({
-      created: 1,
-      items: [{ id: 'migration-input-1', status: 'CANDIDATE' }],
-      requested: 1,
-      skipped: 0,
-      sourceType: 'KB_FINDING'
-    })
-    updateProjectMigrationInput.mockResolvedValue({ id: 'migration-input-1', status: 'CONFIRMED' })
+  it('opens report review without writing a source finding', async () => {
     renderKnowledgeBase()
-    getProjectMigrationInputs.mockResolvedValue({
-      hasMore: false,
-      items: [{ id: 'migration-input-1', sourceRefId: 'finding-1', status: 'CANDIDATE' }],
-      page: 1,
-      pageSize: 200,
-      total: 1
-    })
-    fireEvent.click(await screen.findByRole('button', { name: '纳入报告' }))
-
-    await waitFor(() => {
-      expect(importProjectMigrationInputs).toHaveBeenCalledWith('project-1', 'source-1', {
-        sourceRefIds: ['finding-1'],
-        sourceType: 'KB_FINDING'
-      })
-      expect(updateProjectMigrationInput).toHaveBeenCalledWith('migration-input-1', {
-        status: 'CONFIRMED'
-      })
-      expect(getProjectMigrationInputs).toHaveBeenCalledWith('project-1', 'source-1', {
-        page: 1,
-        pageSize: 200,
-        sourceType: 'KB_FINDING'
-      })
-    })
+    expect(await screen.findByRole('link', { name: '前往结果评估' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/workflow/report'
+    )
+    expect(importProjectMigrationInputs).not.toHaveBeenCalled()
+    expect(updateProjectMigrationInput).not.toHaveBeenCalled()
   }, 20_000)
 
   it('opens current scan information from the scan ID', async () => {
@@ -670,10 +570,32 @@ describe('Knowledge base stage drawer', () => {
     renderKnowledgeBase(null)
 
     expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
+    expect(screen.getByText('x86 构建用于增强扫描')).toBeInTheDocument()
+    expect(screen.getByText(/有匹配的编译数据库时，服务端会自动使用它/)).toBeInTheDocument()
+    expect(screen.queryByText(/当前服务仍要求完成 x86 构建/)).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveAttribute('data-variant', 'ready')
     expect(screen.getByText('当前源码')).toBeInTheDocument()
     expect(screen.getByText('已满足')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新建扫描' })).toBeInTheDocument()
+  })
+
+  it('uses the current build status from readiness without offering an unsupported scan option', async () => {
+    const user = userEvent.setup()
+    renderKnowledgeBase(null)
+    await user.click(await screen.findByRole('button', { name: '新建扫描' }))
+    expect(await screen.findByText(/服务端会自动检查编译数据库/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /使用当前 x86 构建/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始扫描' })).toBeEnabled()
+  })
+
+  it('offers a manual rescan when the server reports matching build evidence', async () => {
+    const user = userEvent.setup()
+    renderKnowledgeBase({ ...scan, inputOrigin: 'SOURCE_DISCOVERY', enhancementAvailable: true })
+
+    expect(await screen.findByText('仅当前源码')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '使用构建结果重新扫描' }))
+    expect(await screen.findByRole('button', { name: '开始扫描' })).toBeEnabled()
+    expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
   })
 
   it('blocks creating a scan without an active source revision', async () => {
@@ -700,7 +622,55 @@ describe('Knowledge base stage drawer', () => {
     expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
   })
 
-  it('requires a successful x86 build before starting a scan', async () => {
+  it.each(['MISSING', 'FAILED'] as const)(
+    'allows submitting with current source when the optional x86 build is %s',
+    async (status) => {
+      createProjectKnowledgeBaseScan.mockResolvedValue({ id: 'task-2' })
+      getProjectStageReadiness.mockResolvedValue({
+        context: { runtimeEnvironmentVersion: 1, sourceRevisionId: 'source-1' },
+        prerequisites: [
+          {
+            details: {},
+            key: 'ACTIVE_SOURCE',
+            reasonCode: 'ACTIVE_SOURCE_READY',
+            referenceId: 'source-1',
+            status: 'SATISFIED'
+          },
+          {
+            details: {},
+            key: 'X86_BUILD',
+            reasonCode: `X86_BUILD_${status}`,
+            referenceId: null,
+            required: false,
+            status
+          }
+        ],
+        stageId: 'kb'
+      })
+      renderKnowledgeBase(null)
+
+      expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
+      expect(screen.getByText('x86 构建用于增强扫描')).toBeInTheDocument()
+      expect(screen.queryByText(/当前服务仍要求完成 x86 构建/)).not.toBeInTheDocument()
+      expect(screen.queryByText('暂不能执行知识库扫描')).not.toBeInTheDocument()
+      expect(screen.getByText('x86 构建（可选增强）')).toBeInTheDocument()
+      expect(
+        screen.getByText(status === 'MISSING' ? '尚无成功构建' : 'x86 构建失败')
+      ).toBeInTheDocument()
+      expect(screen.getByText('x86 构建（可选增强）').closest('[data-optional]')).toHaveAttribute(
+        'data-optional',
+        'true'
+      )
+      expect(screen.getByRole('button', { name: '前往 x86 构建' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '新建扫描' }))
+      expect(await screen.findByRole('button', { name: '开始扫描' })).toBeEnabled()
+      expect(screen.queryByText(/当前服务仍要求先完成当前源码的 x86 构建/)).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '开始扫描' }))
+      await waitFor(() => expect(createProjectKnowledgeBaseScan).toHaveBeenCalledOnce())
+    }
+  )
+
+  it('allows a real scan when the service no longer lists x86 as a prerequisite', async () => {
     getProjectStageReadiness.mockResolvedValue({
       context: { runtimeEnvironmentVersion: 1, sourceRevisionId: 'source-1' },
       prerequisites: [
@@ -710,24 +680,16 @@ describe('Knowledge base stage drawer', () => {
           reasonCode: 'ACTIVE_SOURCE_READY',
           referenceId: 'source-1',
           status: 'SATISFIED'
-        },
-        {
-          details: {},
-          key: 'X86_BUILD',
-          reasonCode: 'X86_BUILD_MISSING',
-          referenceId: null,
-          status: 'MISSING'
         }
       ],
       stageId: 'kb'
     })
     renderKnowledgeBase(null)
 
-    expect(await screen.findByText('暂不能执行知识库扫描')).toBeInTheDocument()
-    expect(screen.getByText('请完成下方未满足的前置条件。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '前往 x86 构建' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新建扫描' })).not.toBeInTheDocument()
-    expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
+    expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '新建扫描' }))
+    expect(await screen.findByRole('button', { name: '开始扫描' })).toBeEnabled()
+    expect(screen.queryByText(/当前服务仍要求先完成当前源码的 x86 构建/)).not.toBeInTheDocument()
   })
 
   it('shows a request error instead of inferring a missing source when readiness fails', async () => {
@@ -844,9 +806,11 @@ describe('Knowledge base stage drawer', () => {
     expect(screen.getByText('严重').closest('section')).toHaveAttribute('data-severity', 'critical')
     expect(screen.queryByRole('heading', { name: '代码证据' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('判断摘要')).toHaveTextContent('严重阻塞迁移判断置信度100%')
-    expect(screen.getByText('报告状态')).toBeInTheDocument()
-    expect(screen.getAllByText('未纳入报告')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '纳入报告' })).toHaveClass('ant-btn-primary')
+    expect(screen.getByText('报告复核')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '前往结果评估复核' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/workflow/report'
+    )
     expect(screen.queryByRole('button', { name: /排\s*除/ })).not.toBeInTheDocument()
     expect(screen.getByText('已展示接口返回的 3 行上下文')).toBeInTheDocument()
     expect(screen.getByLabelText('位置摘要')).toHaveTextContent(
@@ -895,19 +859,15 @@ describe('Knowledge base stage drawer', () => {
     expect(screen.getByRole('region', { name: '原始扫描数据代码视口' })).toContainElement(
       screen.getByLabelText('原始扫描数据')
     )
-    updateProjectMigrationInput.mockResolvedValue({
-      id: 'migration-input-1',
-      status: 'CONFIRMED'
-    })
-    await user.click(screen.getByRole('button', { name: '纳入报告' }))
+    expect(screen.getByRole('link', { name: '前往结果评估复核' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/workflow/report'
+    )
     await waitFor(() => {
       expect(getProjectKnowledgeBaseFinding).toHaveBeenCalledWith('finding-1')
       expect(getProjectKnowledgeBaseFindingCodeContext).toHaveBeenCalledWith('finding-1')
-      expect(updateProjectMigrationInput).toHaveBeenCalledWith('migration-input-1', {
-        status: 'CONFIRMED'
-      })
     })
-    expect(await screen.findAllByText('已纳入报告')).toHaveLength(1)
+    expect(updateProjectMigrationInput).not.toHaveBeenCalled()
   })
 
   it('keeps a V2 finding usable when the backend has no source location', async () => {
@@ -979,47 +939,6 @@ describe('Knowledge base stage drawer', () => {
       await screen.findByText('代码上下文读取失败，其余判断依据仍可继续查看。')
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '建议下一步' })).toBeInTheDocument()
-  })
-
-  it('marks and displays the latest AI supplement returned with a finding', async () => {
-    const user = userEvent.setup()
-    const findingWithAi = {
-      ...findingSummary,
-      aiExtension: {
-        actionType: 'CHANGE_CODE',
-        aiSuggestion: '改用 RVV intrinsic，并补充标量回退。',
-        aiSummary: '当前实现依赖 AVX 指令集。',
-        confidence: 0.82,
-        createdAt: '2026-09-11T06:00:00Z',
-        findingId: 'finding-1',
-        id: 'ai-result-1',
-        rawPayload: {},
-        runId: 'ai-run-1'
-      }
-    }
-    getProjectKnowledgeBaseFindings.mockResolvedValueOnce({
-      hasMore: false,
-      items: [findingWithAi],
-      page: 1,
-      pageSize: 20,
-      total: 1
-    })
-    getProjectKnowledgeBaseFinding.mockResolvedValue({ ...findingWithAi, evidence: {} })
-    getProjectKnowledgeBaseFindingCodeContext.mockResolvedValue({
-      endLine: 42,
-      highlightEndLine: 42,
-      highlightStartLine: 42,
-      lines: [{ highlighted: true, lineNumber: 42, text: 'return _mm256_add_ps(a, b);' }],
-      startLine: 42
-    })
-
-    renderKnowledgeBase()
-    expect(await screen.findByText('AI 补充')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'src/simd.cpp' }))
-
-    expect(await screen.findByText('当前实现依赖 AVX 指令集。')).toBeInTheDocument()
-    expect(screen.getByText('改用 RVV intrinsic，并补充标量回退。')).toBeInTheDocument()
-    expect(screen.getByText(/置信度 82%/)).toBeInTheDocument()
   })
 
   it('offers retry and return paths when the finding request fails', async () => {

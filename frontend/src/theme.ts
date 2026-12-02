@@ -1,9 +1,17 @@
 import type { ThemeConfig } from 'antd'
 
+export const DRAWER_WIDTH = 'min(100vw, clamp(1000px, 85vw, 1800px))'
+
+export const WORKFLOW_DRAWER_WIDTHS = {
+  compact: 'min(100vw, 800px)',
+  standard: 'min(100vw, 1040px)',
+  wide: 'min(100vw, 1440px)'
+} as const
+
 const themeToken = {
   colorPrimary: '#1F70EA',
   colorBorder: 'rgba(224, 224, 224, 0.9333)',
-  borderRadius: 4
+  borderRadius: 2
 } as const
 
 export const antdTheme: ThemeConfig = {

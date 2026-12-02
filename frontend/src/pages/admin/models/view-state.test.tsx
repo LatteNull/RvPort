@@ -105,10 +105,9 @@ describe('model page modal coordination', () => {
     expect(model.setModalProfile).toHaveBeenLastCalledWith(undefined)
   })
 
-  it('uses the comparison runtime before the knowledge runtime and binds each submission to the selected profile', async () => {
+  it('uses the comparison runtime and binds each submission to the selected profile', async () => {
     let model = fixture()
     model.testModalProfile = createModelProfile()
-    model.assignments.set('KB_AI_EXTENSION', assignment('KB_AI_EXTENSION', 'kb-runtime'))
     model.assignments.set('TEST_LOG_COMPARE', assignment('TEST_LOG_COMPARE', 'compare-runtime'))
     hook.useModelProfiles.mockImplementation(() => model)
     const view = renderWithQueryClient(<AdminModelsPage />)
@@ -119,9 +118,7 @@ describe('model page modal coordination', () => {
     updatedAssignments.delete('TEST_LOG_COMPARE')
     model = { ...model, assignments: updatedAssignments }
     view.rerender(<AdminModelsPage />)
-    expect(
-      screen.getByText('测试模型 profile-1 默认 kb-runtime 数量 1 忙碌 false')
-    ).toBeInTheDocument()
+    expect(screen.getByText('测试模型 profile-1 默认 none 数量 1 忙碌 false')).toBeInTheDocument()
     model = { ...model, assignments: new Map() }
     view.rerender(<AdminModelsPage />)
     expect(screen.getByText('测试模型 profile-1 默认 none 数量 1 忙碌 false')).toBeInTheDocument()

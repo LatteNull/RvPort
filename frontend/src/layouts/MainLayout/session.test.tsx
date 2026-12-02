@@ -38,6 +38,7 @@ function showLayout() {
         <Route element={<MainLayout />}>
           <Route path="/home" element={<h2>项目列表</h2>} />
           <Route path="/settings/profile" element={<h2>个人资料页</h2>} />
+          <Route path="/settings/models" element={<h2>模型配置页</h2>} />
           <Route path="/admin/users" element={<h2>管理页</h2>} />
           <Route path="/login" element={<h2>登录页</h2>} />
         </Route>
@@ -55,8 +56,11 @@ describe('main layout account menu', () => {
     showLayout()
     await actor.click(screen.getByRole('button', { name: '账户菜单' }))
     expect(screen.queryByText('管理中心')).not.toBeInTheDocument()
-    await actor.click(screen.getByText('个人中心'))
+    await actor.click(screen.getByText('个人设置'))
     expect(await screen.findByText('个人资料页')).toBeInTheDocument()
+    await actor.click(screen.getByRole('button', { name: '账户菜单' }))
+    await actor.click(screen.getByText('模型配置'))
+    expect(await screen.findByText('模型配置页')).toBeInTheDocument()
   })
 
   it('shows the admin destination only to a super administrator', async () => {

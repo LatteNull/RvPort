@@ -8,7 +8,6 @@ import ContentState from '@/components/ContentState'
 import { DrawerInfoItem } from '../components'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import { type ProjectFormValues, useProjectDrawer } from './useProjectDrawer'
 
@@ -150,7 +149,6 @@ export default function Project({
       visible={visible}
       loading={drawer.isLoading}
       title={drawerTitle}
-      size={getStageDrawerWidth('project')}
       onClose={onClose}
     >
       {drawer.isError || !drawer.detail ? (

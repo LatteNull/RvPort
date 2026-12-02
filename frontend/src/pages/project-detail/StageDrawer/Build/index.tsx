@@ -12,7 +12,6 @@ import { projectQueryKeys } from '../../queryKeys'
 import PrerequisitePanel from '../components/PrerequisitePanel'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import BuildConfiguration from './components/BuildConfiguration'
 import BuildRecordDetail from './components/BuildRecordDetail'
@@ -116,7 +115,6 @@ export default function Build({
           </Tooltip>
         ) : undefined
       }
-      size={getStageDrawerWidth('build')}
       title={title}
       panelTitleVisible={Boolean(selectedBuild)}
       panelScrollKey={selectedBuild?.id ?? 'records'}

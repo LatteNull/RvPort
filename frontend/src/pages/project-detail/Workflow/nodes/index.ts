@@ -1,242 +1,177 @@
-import type { NodeTypes } from '@xyflow/react'
+import type { Node, NodeTypes } from '@xyflow/react'
 
 import type { ProjectWorkflowStatus } from '@/types/project'
 
-import { normalizeProjectPipelineStageStatus } from '../../stageStatus'
 import {
-  deriveWorkflowGatewayPresentation,
-  deriveWorkflowPresentation,
-  getWorkflowNodeHint
-} from '../presentation'
-import {
-  WORKFLOW_GROUP_PADDING,
+  canvasGroups,
+  canvasJunctions,
+  canvasStagePositions,
   WORKFLOW_STAGE_HEIGHT,
-  WORKFLOW_STAGE_WIDTH,
-  workflowGateways,
-  workflowGroups,
-  workflowStageById,
-  type WorkflowStageDefinition,
-  workflowStages
-} from '../topology'
-import type { PipelineStageNodeType } from './PipelineStageNode'
-import { PipelineStageNode } from './PipelineStageNode'
-import type { WorkflowGatewayNodeType } from './WorkflowGatewayNode'
-import { WorkflowGatewayNode } from './WorkflowGatewayNode'
-import type { WorkflowGroupNodeType } from './WorkflowGroupNode'
-import { WorkflowGroupNode } from './WorkflowGroupNode'
+  WORKFLOW_STAGE_WIDTH
+} from '../canvasLayout'
+import { deriveWorkflowPresentation, getWorkflowNodeHint } from '../presentation'
+import { workflowStages } from '../topology'
+import { PipelineStageNode, type PipelineStageNodeType } from './PipelineStageNode'
+import { WorkflowAnchorNode } from './WorkflowAnchorNode'
+import { WorkflowGroupNode, type WorkflowGroupNodeType } from './WorkflowGroupNode'
+
+type WorkflowAnchorNodeType = Node<Record<string, never>, 'workflow-anchor'>
 
 export type WorkflowNodeType =
-  PipelineStageNodeType | WorkflowGatewayNodeType | WorkflowGroupNodeType
+  PipelineStageNodeType | WorkflowGroupNodeType | WorkflowAnchorNodeType
 
-const baseStageNodes: PipelineStageNodeType[] = workflowStages.map((stage) => ({
-  id: stage.id,
-  type: 'pipeline-stage',
-  position: stage.position,
-  zIndex: 3,
-  data: {
-    flowBlocked: false,
-    focused: false,
-    hint: '',
-    order: stage.order,
-    title: stage.title,
-    status: stage.status
-  }
-}))
-
-const groupNodes: WorkflowGroupNodeType[] = workflowGroups.flatMap((group) => {
-  const members = group.stageIds
-    .map((stageId) => workflowStageById.get(stageId))
-    .filter((stage): stage is WorkflowStageDefinition => Boolean(stage))
-
-  if (members.length === 0) {
-    return []
-  }
-
-  const padding = { ...WORKFLOW_GROUP_PADDING, ...group.padding }
-
-  const minX = Math.min(...members.map((stage) => stage.position.x))
-  const minY = Math.min(...members.map((stage) => stage.position.y))
-  const maxX = Math.max(...members.map((stage) => stage.position.x + WORKFLOW_STAGE_WIDTH))
-  const maxY = Math.max(...members.map((stage) => stage.position.y + WORKFLOW_STAGE_HEIGHT))
-
+const baseStageNodes: PipelineStageNodeType[] = workflowStages.flatMap((stage) => {
+  if (stage.id === 'optimize') return []
   return [
     {
-      id: `group-${group.id}`,
-      type: 'workflow-group',
-      position: {
-        x: minX - padding.left,
-        y: minY - padding.top
-      },
+      id: stage.id,
+      type: 'pipeline-stage',
+      position: canvasStagePositions[stage.id],
+      initialWidth: WORKFLOW_STAGE_WIDTH,
+      initialHeight: WORKFLOW_STAGE_HEIGHT,
+      style: { width: WORKFLOW_STAGE_WIDTH, height: WORKFLOW_STAGE_HEIGHT },
+      zIndex: 3,
       data: {
-        title: group.title,
-        tone: group.tone
-      },
-      draggable: false,
-      selectable: false,
-      focusable: false,
-      // The border stays above connector lines, while stages remain one layer higher.
-      zIndex: 2,
-      style: {
-        width: maxX - minX + padding.left + padding.right,
-        height: maxY - minY + padding.top + padding.bottom
+        flowBlocked: false,
+        focused: false,
+        hint: '待处理',
+        title: stage.id === 'memory-order-analysis' ? '强弱内存分析' : stage.title,
+        status: 'pending',
+        titleOnly: stage.id === 'memory-order-analysis' || stage.id === 'floating-point-analysis'
       }
     }
   ]
 })
 
-const baseGatewayNodes: WorkflowGatewayNodeType[] = workflowGateways.map((gateway) => ({
-  id: gateway.id,
-  type: 'workflow-gateway',
-  position: gateway.position,
-  zIndex: 3,
-  data: {
-    completed: 0,
-    state: 'WAITING',
-    title: '评估输入',
-    total: gateway.prerequisiteIds.length
-  }
+const groupNodes: WorkflowGroupNodeType[] = canvasGroups.map((group) => ({
+  id: `group-${group.id}`,
+  type: 'workflow-group',
+  position: { x: group.x, y: group.y },
+  data: { title: group.title, tone: group.id },
+  draggable: false,
+  selectable: false,
+  focusable: false,
+  initialWidth: group.width,
+  initialHeight: group.height,
+  zIndex: group.id === 'recommended' ? -2 : -1,
+  style: { width: group.width, height: group.height, pointerEvents: 'none' }
 }))
 
-const defaultWorkflowNodes: WorkflowNodeType[] = [
-  ...groupNodes,
-  ...baseStageNodes,
-  ...baseGatewayNodes
-]
+const junctionNodes: WorkflowAnchorNodeType[] = canvasJunctions.map(({ id, x, y }) => ({
+  id,
+  type: 'workflow-anchor',
+  position: { x: x - 2, y: y - 2 },
+  data: {},
+  draggable: false,
+  selectable: false,
+  focusable: false,
+  initialWidth: 4,
+  initialHeight: 4,
+  zIndex: 2,
+  style: { width: 4, height: 4, pointerEvents: 'none' }
+}))
 
 export function getWorkflowStageCenter(stageId?: string) {
-  const stage = workflowStageById.get(stageId ?? '')
-
-  if (!stage) {
-    return null
-  }
-
-  return {
-    x: stage.position.x + WORKFLOW_STAGE_WIDTH / 2,
-    y: stage.position.y + WORKFLOW_STAGE_HEIGHT / 2
-  }
+  const position = baseStageNodes.find((stage) => stage.id === stageId)?.position
+  return position
+    ? { x: position.x + WORKFLOW_STAGE_WIDTH / 2, y: position.y + WORKFLOW_STAGE_HEIGHT / 2 }
+    : null
 }
 
 export function getWorkflowGroupCenter(groupId?: string) {
-  const group = workflowGroups.find((item) => item.id === groupId)
-
-  if (!group) {
-    return null
-  }
-
-  const members = group.stageIds
-    .map((stageId) => workflowStageById.get(stageId))
-    .filter((stage): stage is WorkflowStageDefinition => Boolean(stage))
-
-  if (members.length === 0) {
-    return null
-  }
-
-  const minX = Math.min(...members.map((stage) => stage.position.x))
-  const minY = Math.min(...members.map((stage) => stage.position.y))
-  const maxX = Math.max(...members.map((stage) => stage.position.x + WORKFLOW_STAGE_WIDTH))
-  const maxY = Math.max(...members.map((stage) => stage.position.y + WORKFLOW_STAGE_HEIGHT))
-
-  return {
-    x: (minX + maxX) / 2,
-    y: (minY + maxY) / 2
-  }
+  const group = canvasGroups.find(
+    ({ id }) => id === (groupId === 'assessment' ? 'source-scan' : groupId)
+  )
+  return group ? { x: group.x + group.width / 2, y: group.y + group.height / 2 } : null
 }
 
 export function createWorkflowNodes(
   workflowStatus?: ProjectWorkflowStatus,
   previousNodes?: WorkflowNodeType[]
 ): WorkflowNodeType[] {
-  if (!workflowStatus) {
-    return previousNodes === defaultWorkflowNodes ? previousNodes : defaultWorkflowNodes
-  }
-
   const presentationByStageId = deriveWorkflowPresentation(workflowStatus)
-  const presentationByGatewayId = deriveWorkflowGatewayPresentation(workflowStatus)
-  const reasonCodeByStageId = new Map(
-    workflowStatus.stages.map((stage) => [stage.id, stage.reasonCode])
-  )
-  const previousStageNodes = new Map(
-    previousNodes
-      ?.filter((node): node is PipelineStageNodeType => node.type === 'pipeline-stage')
-      .map((node) => [node.id, node])
-  )
-  let changed = previousNodes === undefined
-
+  const factsById = new Map(workflowStatus?.stages.map((stage) => [stage.id, stage]))
+  const previousById = new Map(previousNodes?.map((node) => [node.id, node]))
   const nextStageNodes = baseStageNodes.map((node) => {
     const presentation = presentationByStageId.get(node.id)
-    const nextStatus = normalizeProjectPipelineStageStatus(presentation?.status)
-    const nextFlowBlocked = presentation?.flowBlocked ?? false
-    const nextFocused = workflowStatus.currentStageId === node.id && nextStatus !== 'done'
-    const analysis = workflowStatus.stages.find((stage) => stage.id === node.id)
-    const partial = analysis?.analysisStatus === 'PARTIAL' || analysis?.analysisComplete === false
-    const nextHint = partial
-      ? `部分分析完成 · ${analysis?.message || analysis?.messageEn || '零正式风险不代表迁移安全'}`
-      : presentation
-        ? getWorkflowNodeHint(node.id, presentation, reasonCodeByStageId.get(node.id))
-        : ''
-    const previousNode = previousStageNodes.get(node.id)
+    const fact = factsById.get(node.id)
+    const status = fact ? (presentation?.status ?? 'pending') : 'pending'
+    const focused = workflowStatus?.currentStageId === node.id && status !== 'done'
+    const flowBlocked =
+      status === 'blocked' ||
+      (node.id !== 'test' &&
+        !!fact &&
+        fact.canStart !== true &&
+        (presentation?.flowBlocked ?? false))
+    const ready =
+      fact?.canStart === true ||
+      (node.id !== 'test' &&
+        fact?.canStart == null &&
+        presentation?.assistStatus === 'READY' &&
+        !!fact)
+    // 配置入口没有任务 readiness 字段，仍可承接后端给出的待操作推荐。
+    const configurable = node.id === 'project' || node.id === 'env' || node.id === 'assets'
+    const recommended =
+      focused &&
+      status === 'pending' &&
+      !flowBlocked &&
+      (ready || (configurable && !!fact && fact.canStart == null))
+    let hint = '待处理'
+    let actionLabel: string | undefined
 
+    if (node.id === 'archive') hint = '本次迁移结论'
+    else if (node.id === 'performance-optimization') hint = '暂未接入'
+    else if (node.id === 'manual') {
+      hint = '按需修复'
+      actionLabel = '进入修复'
+    } else if (node.id === 'test-comparison') {
+      hint = '比对记录'
+      actionLabel = '查看'
+    } else if (fact && presentation) {
+      hint = getWorkflowNodeHint(node.id, presentation, fact.reasonCode, fact.canStart)
+    }
+
+    if (node.id === 'test') {
+      actionLabel = '查看'
+      if (status === 'pending') {
+        actionLabel = fact?.canStart === true ? '配置测试' : '查看条件'
+        if (fact?.canStart === false) hint = '暂不可发起'
+        if (fact?.canStart == null) hint = '执行条件待确认'
+      }
+    }
+    // 评估就绪与全局当前阶段分别取值，其他任务执行时仍可进入已就绪的评估。
+    if (node.id === 'report' && status === 'pending' && ready) {
+      hint = '可以开始'
+      actionLabel = '进入评估'
+    }
+
+    const previousNode = previousById.get(node.id)
     if (
-      previousNode?.data.status === nextStatus &&
-      previousNode.data.flowBlocked === nextFlowBlocked &&
-      previousNode.data.focused === nextFocused &&
-      previousNode.data.hint === nextHint
-    ) {
+      previousNode?.type === 'pipeline-stage' &&
+      previousNode.data.status === status &&
+      previousNode.data.flowBlocked === flowBlocked &&
+      previousNode.data.focused === focused &&
+      previousNode.data.recommended === recommended &&
+      previousNode.data.hint === hint &&
+      previousNode.data.actionLabel === actionLabel
+    )
       return previousNode
-    }
-
-    changed = true
-
-    if (
-      node.data.status === nextStatus &&
-      node.data.flowBlocked === nextFlowBlocked &&
-      node.data.focused === nextFocused &&
-      node.data.hint === nextHint
-    ) {
-      return node
-    }
 
     return {
       ...node,
-      data: {
-        ...node.data,
-        flowBlocked: nextFlowBlocked,
-        focused: nextFocused,
-        hint: nextHint,
-        status: nextStatus
-      }
+      data: { ...node.data, flowBlocked, focused, recommended, hint, status, actionLabel }
     }
   })
 
-  const previousGatewayNodes = new Map(
-    previousNodes
-      ?.filter((node): node is WorkflowGatewayNodeType => node.type === 'workflow-gateway')
-      .map((node) => [node.id, node])
-  )
-  const nextGatewayNodes = baseGatewayNodes.map((node) => {
-    const presentation = presentationByGatewayId.get(node.id)
-    const previousNode = previousGatewayNodes.get(node.id)
+  if (previousNodes && nextStageNodes.every((node) => previousById.get(node.id) === node)) {
+    return previousNodes
+  }
 
-    if (
-      previousNode &&
-      presentation &&
-      previousNode.data.completed === presentation.completed &&
-      previousNode.data.state === presentation.state &&
-      previousNode.data.total === presentation.total
-    ) {
-      return previousNode
-    }
-
-    changed = true
-    return presentation ? { ...node, data: { ...node.data, ...presentation } } : node
-  })
-
-  if (!changed && previousNodes) return previousNodes
-  return [...groupNodes, ...nextStageNodes, ...nextGatewayNodes]
+  return [...groupNodes, ...junctionNodes, ...nextStageNodes]
 }
 
 export const nodeTypes = {
   'pipeline-stage': PipelineStageNode,
-  'workflow-gateway': WorkflowGatewayNode,
-  'workflow-group': WorkflowGroupNode
+  'workflow-group': WorkflowGroupNode,
+  'workflow-anchor': WorkflowAnchorNode
 } satisfies NodeTypes

@@ -11,7 +11,6 @@ import RecordViewTitle from '../components/RecordViewTitle'
 import StageStateNotice, { type StageStatePrerequisite } from '../components/StageStateNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
-import { getStageDrawerWidth } from '../drawerWidth'
 import type { StageDrawerProps } from '../types'
 import { CycleSummary } from './components/CycleSummary'
 import { getOptimizationNextAction } from './presentation'
@@ -108,7 +107,6 @@ export default function Optimize({
       loading={view.type === 'latest' && drawer.isLoading}
       panelTitleVisible={view.type !== 'latest'}
       panelScrollKey={`${view.type}:${view.type === 'record' ? view.cycle.id : ''}`}
-      size={getStageDrawerWidth('optimize')}
       title={title}
       visible={visible}
       onClose={() => {

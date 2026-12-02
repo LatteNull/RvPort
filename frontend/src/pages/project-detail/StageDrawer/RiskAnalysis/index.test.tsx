@@ -278,6 +278,15 @@ it('浮点历史 v2 单条 Finding 多位置不拆成多条记录，按 primaryO
 
 describe('real specialized analysis', () => {
   it.each(['memory-order-analysis', 'floating-point-analysis'])(
+    'explains the optional evidence role of a build in the analysis drawer: %s',
+    async (id) => {
+      renderWithQueryClient(surface(id))
+      expect(await screen.findByText('构建结果可作为增强证据')).toBeInTheDocument()
+      expect(screen.getByText(/构建结果可提供额外证据/)).toBeInTheDocument()
+      expect(screen.getByText(/当前能否启动以下方前置检查为准/)).toBeInTheDocument()
+    }
+  )
+  it.each(['memory-order-analysis', 'floating-point-analysis'])(
     'renders embedded historical source from the detail response: %s',
     async (id) => {
       vi.mocked(api.getSpecializedFinding).mockResolvedValue({

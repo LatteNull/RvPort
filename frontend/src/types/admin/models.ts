@@ -1,6 +1,6 @@
 export type ModelProviderType = 'OPENAI_COMPATIBLE'
 export type ModelWireApi = 'CHAT' | 'RESPONSES'
-export type ModelProfileStage = 'AI_MIGRATION' | 'KB_AI_EXTENSION' | 'TEST_LOG_COMPARE'
+export type ModelProfileStage = 'TEST_LOG_COMPARE' | 'REPORT_AI_REVIEW' | 'AI_MIGRATION'
 export type ModelProfileConnectivityStatus = 'SUCCESS' | 'FAILED' | 'TIMEOUT'
 export type ModelProfileAgentProbeStatus = 'SUCCESS' | 'FAILED' | 'TIMEOUT'
 export type ModelProfileAgentProbeRunStatus =

@@ -21,10 +21,9 @@ describe('stage loading interactions', () => {
     const view = render(
       <StageDrawer projectId="project-1" stage={stage} visible onClose={onClose} />
     )
-    expect(await screen.findByRole('complementary', { name: '正在打开环境管理' })).toHaveAttribute(
-      'aria-busy',
-      'true'
-    )
+    const placeholder = await screen.findByRole('complementary', { name: '正在打开环境管理' })
+    expect(placeholder).toHaveAttribute('aria-busy', 'true')
+    expect(placeholder.style.getPropertyValue('--stage-drawer-width')).toBe('min(100vw, 1440px)')
     expect(screen.getByText('配置迁移环境')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '点击遮罩关闭阶段抽屉' }))
     fireEvent.click(screen.getByRole('button', { name: '关闭阶段抽屉' }))

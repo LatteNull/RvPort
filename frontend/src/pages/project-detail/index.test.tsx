@@ -1,15 +1,23 @@
 import { useEffect } from 'react'
 import { createMemoryRouter, RouterProvider, useLocation, useNavigate } from 'react-router'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { renderWithQueryClient } from '@/test/test-utils'
+
+import { projectQueryKeys } from './queryKeys'
 
 const { useProjectPipelineData, subscribe, unsubscribe } = vi.hoisted(() => ({
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
   useProjectPipelineData: vi.fn()
 }))
+const projectViewFeatures = vi.hoisted(() => ({ step: false }))
 
+vi.mock('@/config/project-views', () => ({ projectViewFeatures }))
 vi.mock('@/components/ProjectArchitectureFlow', () => ({ default: () => null }))
+const getProjectAiMigrations = vi.hoisted(() => vi.fn())
+vi.mock('@/api/project/ai-migration', () => ({ getProjectAiMigrations }))
 vi.mock('./useProjectPipelineData', () => ({ useProjectPipelineData }))
 vi.mock('./useProjectTaskEvents', () => ({
   useProjectTaskEvents: () =>
@@ -23,11 +31,13 @@ vi.mock('./Workflow', () => ({
     onStageClick,
     focusedStageId,
     focusRequest,
+    onResubmitSource,
     selectedStageId
   }: {
     onStageClick: (stageId: string) => void
     focusedStageId?: string
     focusRequest?: number
+    onResubmitSource?: () => void
     selectedStageId?: string
   }) => (
     <div
@@ -39,12 +49,15 @@ vi.mock('./Workflow', () => ({
       <button onClick={() => onStageClick('env')}>打开环境</button>
       <button onClick={() => onStageClick('assets')}>打开源码</button>
       <button onClick={() => onStageClick('report')}>打开报告</button>
+      <button onClick={() => onStageClick('manual')}>打开迁移修复</button>
+      {onResubmitSource && <button onClick={onResubmitSource}>重新提交源码</button>}
     </div>
   )
 }))
 vi.mock('./StageDrawer', () => ({
   default: ({
     onClose,
+    migrationRunId,
     onDirtyChange,
     onStageChange,
     presentation,
@@ -52,6 +65,7 @@ vi.mock('./StageDrawer', () => ({
     visible
   }: {
     onClose: () => void
+    migrationRunId?: string
     onDirtyChange?: (dirty: boolean) => void
     onStageChange: (stageId: string) => void
     presentation?: 'drawer' | 'panel'
@@ -78,6 +92,7 @@ vi.mock('./StageDrawer', () => ({
     ) : visible && stage ? (
       <aside aria-label="阶段抽屉">
         <span>{`${stage.id}:${stage.status}`}</span>
+        {migrationRunId ? <span>迁移运行 {migrationRunId}</span> : null}
         <button onClick={() => onStageChange('report')}>切换报告</button>
         <button onClick={onClose}>关闭抽屉</button>
       </aside>
@@ -147,7 +162,7 @@ function LocationProbe() {
 
   return (
     <div>
-      <output aria-label="当前地址">{`${location.pathname}${location.search}`}</output>
+      <output aria-label="当前地址">{`${location.pathname}${location.search}${location.hash}`}</output>
       <button onClick={() => void navigate(-1)}>后退</button>
       <button onClick={() => void navigate(1)}>前进</button>
       <button onClick={() => void navigate('/projects/project-2/workflow/env')}>切换项目</button>
@@ -155,7 +170,8 @@ function LocationProbe() {
   )
 }
 
-function renderPage(initialEntry: string) {
+function renderPage(initialEntry: string, { step = false } = {}) {
+  projectViewFeatures.step = step
   const router = createMemoryRouter(
     [
       { path: '/home', element: <div>项目列表页</div> },
@@ -171,11 +187,14 @@ function renderPage(initialEntry: string) {
     ],
     { initialEntries: [initialEntry] }
   )
-  return render(<RouterProvider router={router} />)
+  return { ...renderWithQueryClient(<RouterProvider router={router} />), router }
 }
 
 describe('ProjectPipelineWorkbenchPage view navigation', () => {
   beforeEach(() => {
+    getProjectAiMigrations
+      .mockReset()
+      .mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 20 })
     subscribe.mockClear()
     unsubscribe.mockClear()
     useProjectPipelineData.mockReturnValue({
@@ -197,8 +216,58 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
     })
   })
 
-  it('switches between the workflow drawer and environment step view', async () => {
+  it('opens the repair entry without querying migration runs from Workflow or assessment', async () => {
+    const page = renderPage('/projects/project-1/workflow')
+    await screen.findByLabelText('模拟 Workflow 画布')
+    await act(() =>
+      page.queryClient.invalidateQueries({ queryKey: projectQueryKeys.aiMigrations('project-1') })
+    )
+    fireEvent.click(screen.getByRole('button', { name: '打开报告' }))
+    expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('report:running')
+    expect(getProjectAiMigrations).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '打开迁移修复' }))
+    expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('manual:')
+    expect(screen.getByLabelText('当前地址')).toHaveTextContent(
+      '/projects/project-1/workflow/manual'
+    )
+  })
+
+  it('restores a migration run URL without loading the project run list', async () => {
+    renderPage('/projects/project-1/workflow/manual/runs/completed?view=review')
+    expect(await screen.findByText('迁移运行 completed')).toBeInTheDocument()
+    expect(await screen.findByLabelText('模拟 Workflow 画布')).toBeInTheDocument()
+    expect(screen.getByLabelText('当前地址')).toHaveTextContent(
+      '/projects/project-1/workflow/manual/runs/completed?view=review'
+    )
+    expect(getProjectAiMigrations).not.toHaveBeenCalled()
+  })
+
+  it('keeps the view switcher hidden and opens stages as Workflow drawers by default', async () => {
     renderPage('/projects/project-1/workflow')
+    expect(screen.queryByRole('group', { name: '视图切换' })).not.toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: '打开环境' }))
+
+    expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('env:pending')
+    expect(screen.queryByRole('region', { name: '阶段工作区' })).not.toBeInTheDocument()
+  })
+
+  it('replaces an old Step link with the same Workflow stage, including its search and hash', async () => {
+    const { router } = renderPage('/projects/project-1/steps/report?filter=review#finding')
+
+    expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('report:running')
+    await waitFor(() =>
+      expect(screen.getByLabelText('当前地址')).toHaveTextContent(
+        '/projects/project-1/workflow/report?filter=review#finding'
+      )
+    )
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(screen.queryByRole('region', { name: '阶段工作区' })).not.toBeInTheDocument()
+  })
+
+  it('switches between the workflow drawer and environment step view when enabled', async () => {
+    renderPage('/projects/project-1/workflow', { step: true })
     const overviewRegion = screen.getByRole('region', { name: '项目总览' })
     const fullSummary = screen.getByRole('region', { name: '项目流水线摘要' })
     expect(fullSummary).toBeVisible()
@@ -271,7 +340,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('keeps all stage navigation in Step view and restores it with browser history', async () => {
-    renderPage('/projects/project-1/steps/env')
+    renderPage('/projects/project-1/steps/env', { step: true })
     expect(screen.getByLabelText('环境内容')).toBeVisible()
     expect(screen.getByLabelText('项目页头')).toBeVisible()
     expect(screen.getByRole('heading', { name: '迁移项目' })).toBeInTheDocument()
@@ -300,7 +369,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('opens the same stage when switching from a Workflow drawer to Step', async () => {
-    renderPage('/projects/project-1/workflow/report')
+    renderPage('/projects/project-1/workflow/report', { step: true })
     expect(screen.getByLabelText('阶段抽屉')).toHaveTextContent('report:running')
 
     fireEvent.click(screen.getByText('Step'))
@@ -311,7 +380,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('opens the current stage when switching from the Workflow overview', async () => {
-    renderPage('/projects/project-1/workflow')
+    renderPage('/projects/project-1/workflow', { step: true })
 
     fireEvent.click(screen.getByText('Step'))
 
@@ -320,7 +389,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('keeps in-content stage links in Step view', () => {
-    renderPage('/projects/project-1/steps/assets')
+    renderPage('/projects/project-1/steps/assets', { step: true })
 
     fireEvent.click(screen.getByRole('button', { name: '切换报告' }))
 
@@ -329,19 +398,19 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('issues a new focus request every time the same Step stage returns to Workflow', async () => {
-    renderPage('/projects/project-1/steps/report')
+    renderPage('/projects/project-1/steps/report', { step: true })
     fireEvent.click(screen.getByText('Workflow'))
     const canvas = await screen.findByLabelText('模拟 Workflow 画布')
     expect(canvas).toHaveAttribute('data-focus-request', '1')
     fireEvent.click(screen.getByText('Step'))
-    fireEvent.click(screen.getByRole('button', { name: /^评估报告/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^结果评估/ }))
     fireEvent.click(screen.getByText('Workflow'))
     expect(canvas).toHaveAttribute('data-focused-stage', 'report')
     expect(canvas).toHaveAttribute('data-focus-request', '2')
   })
 
   it('blocks a view switch while environment changes are unsaved', async () => {
-    renderPage('/projects/project-1/steps/env')
+    renderPage('/projects/project-1/steps/env', { step: true })
     fireEvent.change(screen.getByRole('textbox', { name: '环境试填内容' }), {
       target: { value: '尚未保存' }
     })
@@ -359,7 +428,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   })
 
   it('uses the navigation heading switcher as the only overview return entry', () => {
-    renderPage('/projects/project-1/steps/env')
+    renderPage('/projects/project-1/steps/env', { step: true })
     const summary = screen.getByRole('region', { name: '项目紧凑摘要' })
     const navigation = screen.getByRole('navigation', { name: '阶段导航' })
     expect(within(navigation).getByRole('group', { name: '视图切换' })).toBeVisible()
@@ -367,6 +436,15 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
     expect(within(summary).getByText('迁移项目')).toBeVisible()
     expect(within(summary).queryByRole('button', { name: '返回项目总览' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /项目菜单/ })).not.toBeInTheDocument()
+  })
+
+  it('opens the source management drawer from the repair feedback action', async () => {
+    renderPage('/projects/project-1/workflow')
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新提交源码' }))
+
+    expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('assets:done')
+    expect(screen.getByLabelText('当前地址')).toHaveTextContent('/workflow/assets')
   })
 
   it('restores a drawer from a copied or refreshed backend stage panel URL', () => {

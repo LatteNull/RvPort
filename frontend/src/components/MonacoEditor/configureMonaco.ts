@@ -3,6 +3,8 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js'
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 
+import githubLight from './themes/github-light.json'
+
 import 'monaco-editor/esm/vs/basic-languages/cpp/cpp.contribution.js'
 import 'monaco-editor/esm/vs/basic-languages/shell/shell.contribution.js'
 import 'monaco-editor/esm/vs/language/json/monaco.contribution.js'
@@ -31,5 +33,7 @@ monaco.editor.defineTheme('rvport-light', {
     'scrollbarSlider.hoverBackground': '#1c1f3547'
   }
 })
+
+monaco.editor.defineTheme('github-light', githubLight as monaco.editor.IStandaloneThemeData)
 
 loader.config({ monaco })

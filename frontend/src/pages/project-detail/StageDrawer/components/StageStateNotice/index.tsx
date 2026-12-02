@@ -4,6 +4,7 @@ import {
   DisconnectOutlined,
   ExclamationCircleFilled,
   FileAddOutlined,
+  InfoCircleFilled,
   Loading3QuartersOutlined,
   LockOutlined
 } from '@ant-design/icons'
@@ -79,11 +80,14 @@ export interface StageStatePrerequisite {
   action?: StageStateAction
   key: string
   label: string
+  optional?: boolean
   ready: boolean
   value: ReactNode
 }
 
 interface StageStateNoticeProps {
+  align?: 'center' | 'start'
+  beforeActions?: ReactNode
   className?: string
   description: string
   details?: ReactNode
@@ -107,6 +111,8 @@ const variantPresentation = {
 } as const
 
 export default function StageStateNotice({
+  align = 'center',
+  beforeActions,
   className,
   description,
   details,
@@ -124,7 +130,12 @@ export default function StageStateNotice({
   return (
     <section
       aria-live={variant === 'processing' ? 'polite' : undefined}
-      className={clsx(styles.notice, embedded && styles.embedded, className)}
+      className={clsx(
+        styles.notice,
+        embedded && styles.embedded,
+        align === 'start' && styles.start,
+        className
+      )}
       data-tone={tone}
       data-variant={variant}
       role="status"
@@ -142,11 +153,14 @@ export default function StageStateNotice({
           {prerequisites.map((prerequisite) => (
             <div
               className={styles.prerequisite}
+              data-optional={prerequisite.optional === true}
               data-ready={prerequisite.ready}
               key={prerequisite.key}
             >
               {prerequisite.ready ? (
                 <CheckCircleFilled aria-hidden className={styles.prerequisiteIcon} />
+              ) : prerequisite.optional ? (
+                <InfoCircleFilled aria-hidden className={styles.prerequisiteIcon} />
               ) : (
                 <ExclamationCircleFilled aria-hidden className={styles.prerequisiteIcon} />
               )}
@@ -161,8 +175,9 @@ export default function StageStateNotice({
           ))}
         </div>
       ) : null}
+      {beforeActions ? <div className={styles.beforeActions}>{beforeActions}</div> : null}
       {hasActions ? (
-        <Flex className={styles.actions} gap={8} justify="center" wrap>
+        <Flex className={styles.actions} gap={8} justify={align} wrap>
           {primaryAction ? <StateActionButton action={primaryAction} primary /> : null}
           {secondaryActions.map((action) => (
             <StateActionButton action={action} key={action.label} />

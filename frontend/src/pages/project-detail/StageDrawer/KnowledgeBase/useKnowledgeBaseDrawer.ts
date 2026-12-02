@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Form } from 'antd'
 
+import { getProjectBuildValidationLatest } from '@/api/project/build-validation'
+import { isKbPreviewProject } from '@/api/project/kbPreview'
 import {
-  createProjectKnowledgeBaseAiExtension,
   createProjectKnowledgeBaseScan,
-  getProjectKnowledgeBaseAiExtensionReadiness,
-  getProjectKnowledgeBaseAiExtensions,
   getProjectKnowledgeBaseFinding,
   getProjectKnowledgeBaseFindingCodeContext,
   getProjectKnowledgeBaseScan,
@@ -15,13 +14,8 @@ import {
 } from '@/api/project/knowledge-base'
 import { getProjectStageReadiness } from '@/api/project/workflow'
 import { readAllPages } from '@/api/readAllPages'
-import { useSessionMutation } from '@/hooks/useSessionMutation'
 import { useSubmissionSession } from '@/hooks/useSubmissionSession'
-import type { PageResponse } from '@/types'
-import type {
-  KnowledgeBaseAiExtensionRun,
-  ProjectKnowledgeBaseScanConfig
-} from '@/types/project/knowledge-base'
+import type { ProjectKnowledgeBaseScanConfig } from '@/types/project/knowledge-base'
 import { feedback } from '@/utils/feedback'
 
 import { projectQueryKeys } from '../../queryKeys'
@@ -36,16 +30,19 @@ export function useKnowledgeBaseDrawer(
   onDirtyChange?: (dirty: boolean) => void
 ) {
   const [view, setView] = useState<KnowledgeBaseView>({ type: 'results' })
+  const preview = isKbPreviewProject(projectId ?? '')
   const [form] = Form.useForm<ProjectKnowledgeBaseScanConfig>()
   const draft = Form.useWatch([], { form, preserve: true }) as
     Partial<ProjectKnowledgeBaseScanConfig> | undefined
   const { markSubmitted, resetSubmitted } = useStageDraft(
     {
       language: draft?.language ?? initialScanConfig.language,
+      sourceArch: draft?.sourceArch ?? initialScanConfig.sourceArch,
       scope: draft?.scope ?? initialScanConfig.scope,
       excludedDirectoryNames:
         draft?.excludedDirectoryNames ?? initialScanConfig.excludedDirectoryNames,
-      excludedPaths: draft?.excludedPaths ?? initialScanConfig.excludedPaths
+      excludedPaths: draft?.excludedPaths ?? initialScanConfig.excludedPaths,
+      useX86Build: draft?.useX86Build ?? initialScanConfig.useX86Build
     },
     initialScanConfig,
     visible && view.type === 'config',
@@ -60,9 +57,27 @@ export function useKnowledgeBaseDrawer(
   const sourceReady =
     readinessQuery.data?.prerequisites.find((item) => item.key === 'ACTIVE_SOURCE')?.status ===
     'SATISFIED'
-  const x86BuildReady =
-    readinessQuery.data?.prerequisites.find((item) => item.key === 'X86_BUILD')?.status ===
-    'SATISFIED'
+  const buildPrerequisite = readinessQuery.data?.prerequisites.find(
+    (item) => item.key === 'X86_BUILD'
+  )
+  const x86BuildReady = buildPrerequisite?.status === 'SATISFIED'
+  const previewBuildQuery = useQuery({
+    queryKey: [...projectQueryKeys.overview(projectId), 'kb-current-build'],
+    queryFn: () => getProjectBuildValidationLatest(projectId ?? '', 'SOURCE_ONLY'),
+    enabled:
+      preview &&
+      visible &&
+      Boolean(projectId) &&
+      (view.type === 'results' || view.type === 'config')
+  })
+  const build = preview ? previewBuildQuery.data?.result : undefined
+  const availableBuildId = preview
+    ? build?.status === 'SUCCEEDED' && previewBuildQuery.data?.freshness === 'CURRENT'
+      ? build.id
+      : undefined
+    : x86BuildReady
+      ? (buildPrerequisite.referenceId ?? undefined)
+      : undefined
   const queryKey = projectQueryKeys.knowledgeBaseScans(projectId)
   const {
     data: latestScan,
@@ -107,26 +122,6 @@ export function useKnowledgeBaseDrawer(
     readinessQuery.isError || isLatestScanError || (view.type === 'results' && isScanError)
   const isStageLoading =
     isLatestScanLoading || (view.type === 'results' && Boolean(selectedScanId) && isScanLoading)
-  const currentAiScanId = currentScan?.status === 'SUCCEEDED' ? currentScan.id : undefined
-  const aiReadinessQuery = useQuery({
-    queryKey: projectQueryKeys.knowledgeBaseAiExtensionReadiness(projectId, currentAiScanId),
-    queryFn: () =>
-      getProjectKnowledgeBaseAiExtensionReadiness(projectId ?? '', currentAiScanId ?? ''),
-    enabled: visible && view.type === 'results' && Boolean(projectId && currentAiScanId)
-  })
-  const aiRunsQueryKey = projectQueryKeys.knowledgeBaseAiExtensions(projectId, currentAiScanId)
-  const aiRunsQuery = useQuery({
-    queryKey: aiRunsQueryKey,
-    queryFn: () =>
-      getProjectKnowledgeBaseAiExtensions(projectId ?? '', {
-        kbScanRunId: currentAiScanId,
-        page: 1,
-        pageSize: 1,
-        sortBy: 'createdAt',
-        sortDirection: 'desc'
-      }),
-    enabled: visible && view.type === 'results' && Boolean(projectId && currentAiScanId)
-  })
   const refetchStage = async () => {
     await Promise.all([readinessQuery.refetch(), refetchLatestScan()])
   }
@@ -171,24 +166,6 @@ export function useKnowledgeBaseDrawer(
     `kb-scan:${submissionContext}`,
     visible && view.type === 'config'
   )
-  const { isPending: isCreatingAiSuggestion, mutateAsync: createAiSuggestion } = useSessionMutation(
-    {
-      sessionKey: `ai-suggestion:${projectId}:${currentAiScanId}`,
-      active: visible,
-      mutationFn: () =>
-        createProjectKnowledgeBaseAiExtension(projectId ?? '', currentAiScanId ?? ''),
-      onSuccess: (response) => {
-        feedback.success('AI 建议生成任务已启动')
-        queryClient.setQueryData<PageResponse<KnowledgeBaseAiExtensionRun>>(aiRunsQueryKey, {
-          hasMore: false,
-          items: [response.run],
-          page: 1,
-          pageSize: 1,
-          total: 1
-        })
-      }
-    }
-  )
   const showResults = () => setView({ type: 'results' })
   const showConfig = () => {
     resetSubmitted()
@@ -214,15 +191,18 @@ export function useKnowledgeBaseDrawer(
         feedback.error('请先完成源码导入并设置当前有效源码')
         return
       }
-      if (!x86BuildReady) {
-        feedback.error('请先完成当前源码的 x86 构建')
-        return
-      }
       try {
         const values = await form.validateFields()
         if (!isCurrent()) return
         await createProjectKnowledgeBaseScan(projectId ?? '', values)
         if (!isCurrent()) return
+        if (preview) {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: [...queryKey, 'latest'] }),
+            queryClient.invalidateQueries({ queryKey: projectQueryKeys.overview(projectId) }),
+            queryClient.invalidateQueries({ queryKey: [...queryKey, 'history'] })
+          ])
+        }
         submission.markSubmitted()
         markSubmitted()
         showResults()
@@ -231,12 +211,9 @@ export function useKnowledgeBaseDrawer(
         // Form validation and the API interceptor display errors; keep the draft for retry.
       }
     })
-  const handleCreateAiSuggestion = async () => {
-    if (!aiReadinessQuery.data?.ready || !currentAiScanId) return
-    await createAiSuggestion()
-  }
   return {
     latestScan,
+    preview,
     readinessQuery,
     submitted: submission.pending,
     isRecordLoading: isScanLoading,
@@ -244,12 +221,6 @@ export function useKnowledgeBaseDrawer(
     refetchRecord: refetchScan,
     clearScanCache: () => {
       queryClient.removeQueries({ queryKey })
-      queryClient.removeQueries({
-        queryKey: projectQueryKeys.knowledgeBaseAiExtensions(projectId)
-      })
-      queryClient.removeQueries({
-        queryKey: projectQueryKeys.knowledgeBaseAiExtensionReadiness(projectId)
-      })
       for (const cachedScanId of new Set([currentScan?.id, scanId].filter(Boolean))) {
         queryClient.removeQueries({ queryKey: projectQueryKeys.knowledgeBaseScan(cachedScanId) })
         queryClient.removeQueries({
@@ -262,13 +233,7 @@ export function useKnowledgeBaseDrawer(
     },
     findingDetail,
     form,
-    aiSuggestionReadiness: aiReadinessQuery.data,
-    aiSuggestionRun: aiRunsQuery.data?.items[0],
-    handleCreateAiSuggestion,
     handleCreateScan,
-    isAiSuggestionError: aiReadinessQuery.isError || aiRunsQuery.isError,
-    isAiSuggestionLoading: aiReadinessQuery.isLoading || aiRunsQuery.isLoading,
-    isCreatingAiSuggestion,
     isCreating: scanSubmission.busy,
     isFindingError,
     isFindingLoading,
@@ -279,7 +244,6 @@ export function useKnowledgeBaseDrawer(
     isStageError,
     isStageLoading,
     refetchFinding,
-    refetchAiSuggestion: () => Promise.all([aiReadinessQuery.refetch(), aiRunsQuery.refetch()]),
     refetchScanArtifacts,
     refetchScanInfo: () => Promise.all([refetchScan(), refetchScanArtifacts()]),
     refetchStage,
@@ -300,6 +264,7 @@ export function useKnowledgeBaseDrawer(
     latestScanFreshness: latestScan?.freshness,
     sourceReady,
     x86BuildReady,
+    availableBuildId,
     isReadinessLoading: readinessQuery.isLoading,
     view
   }

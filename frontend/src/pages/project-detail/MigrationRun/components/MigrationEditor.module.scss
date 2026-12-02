@@ -1,0 +1,64 @@
+.editor {
+  display: flex;
+  min-block-size: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.toolbar,
+.title,
+.actions,
+.fileHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar,
+.fileHeader {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.toolbar code,
+.fileHeader code {
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbench {
+  display: grid;
+  min-block-size: 360px;
+  flex: 1;
+  grid-template-columns: clamp(180px, 24%, 300px) minmax(0, 1fr);
+}
+
+.sidebar {
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.unsaved {
+  color: var(--ant-color-warning-text);
+}
+
+.code {
+  display: flex;
+  min-block-size: 0;
+  min-inline-size: 0;
+  flex-direction: column;
+}
+
+.fileHeader {
+  padding: 8px 12px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.codeBody {
+  min-block-size: 0;
+  flex: 1;
+  overflow: hidden;
+}

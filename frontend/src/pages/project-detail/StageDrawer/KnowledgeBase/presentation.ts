@@ -23,6 +23,17 @@ export const backendPendingText = '后端待提供'
 
 export { formatFileSize }
 
+export function getKnowledgeBaseScanInput(scan: ProjectKnowledgeBaseScan) {
+  if (scan.inputOrigin === 'SOURCE_DISCOVERY') return { mode: 'source' } as const
+  if (scan.inputOrigin === 'BUILD_ARTIFACTS') {
+    const buildId = asRecord(asRecord(scan.summary.inputPlan).build).id
+    return { mode: 'enhanced', buildId: typeof buildId === 'string' ? buildId : undefined } as const
+  }
+  if (scan.inputX86BuildId === null) return { mode: 'source' } as const
+  if (scan.inputX86BuildId) return { mode: 'enhanced', buildId: scan.inputX86BuildId } as const
+  return { mode: 'unknown' } as const
+}
+
 export function getKnowledgeBaseOverview(summary: ProjectKnowledgeBaseScan['summary']) {
   const resultSummary = asRecord(summary.summary)
   const findingCount = getNumber(summary.findingCount) || getNumber(resultSummary.findings)

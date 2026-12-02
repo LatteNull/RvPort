@@ -33,8 +33,21 @@ export default function ReportHistory({
         })
       }
       columns={[
-        { title: '报告 ID', dataIndex: 'id', ellipsis: true },
-        { title: '源码版本', dataIndex: 'sourceRevisionId', ellipsis: true },
+        {
+          title: '评估报告',
+          render: (_, row) => (
+            <>
+              <div>{formatDateTime(row.generatedAt ?? row.createdAt)}</div>
+              <small title={row.id}>#{row.id.slice(0, 8)}</small>
+              {row.review?.publishState === 'CURRENT' ? <Tag>当前报告</Tag> : null}
+            </>
+          )
+        },
+        {
+          title: '源码版本',
+          dataIndex: 'sourceRevisionId',
+          render: (revision: string) => <span title={revision}>{revision.slice(0, 8)}</span>
+        },
         {
           title: '状态',
           dataIndex: 'status',
@@ -43,7 +56,31 @@ export default function ReportHistory({
             return <Tag color={color}>{label}</Tag>
           }
         },
-        { title: '创建时间', dataIndex: 'createdAt', render: formatDateTime },
+        {
+          title: '复核与清单',
+          render: (_, row) => {
+            const review = row.review
+            const counts = review?.draftSummary
+            if (!review || !counts) return '—'
+            const state = review.confirmationState
+            const summary =
+              state === 'CONFIRMED_EMPTY'
+                ? '已确认无需修复'
+                : state === 'CONFIRMED_WITH_ITEMS'
+                  ? `已确认 · ${counts.toFixCount} 项待修复`
+                  : state === 'NEEDS_CONFIRMATION'
+                    ? '待重新确认'
+                    : '待确认'
+            return (
+              <>
+                <div>{summary}</div>
+                <small>
+                  已复核 {counts.total - counts.pendingReviewCount} / {counts.total}
+                </small>
+              </>
+            )
+          }
+        },
         {
           title: '操作',
           render: (_, row) => (

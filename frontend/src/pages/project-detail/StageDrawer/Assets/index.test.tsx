@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import Assets from '.'
+import { uninitializedWorkspace } from './workspace.fixtures'
 
 const { drawer, useAssetsDrawer } = vi.hoisted(() => {
   const state = {
     artifact: undefined,
+    workspace: undefined,
     gitForm: {},
     uploadForm: {},
     isEditing: false,
@@ -29,6 +31,9 @@ const { drawer, useAssetsDrawer } = vi.hoisted(() => {
 })
 
 vi.mock('./useAssetsDrawer', () => ({ useAssetsDrawer }))
+vi.mock('./components/SourceWorkspacePanel', () => ({
+  SourceWorkspacePanel: ({ children }: { children: React.ReactNode }) => children
+}))
 vi.mock('../components/StageSurface', () => ({
   default: ({
     afterOpenChange,
@@ -81,6 +86,7 @@ const stage = {
 beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(drawer, {
+    workspace: undefined,
     isEditing: false,
     isFetching: false,
     isLoading: false,
@@ -120,7 +126,12 @@ describe('source stage composition', () => {
   it('passes source editing and saving state to the overview and refreshes it', async () => {
     const user = userEvent.setup()
     const onDirtyChange = vi.fn()
-    Object.assign(drawer, { isFetching: true, isUploading: true, lockedSourceMode: 'git' })
+    Object.assign(drawer, {
+      isFetching: true,
+      isUploading: true,
+      lockedSourceMode: 'git',
+      workspace: uninitializedWorkspace
+    })
     const view = render(
       <Assets
         projectId="project-1"
