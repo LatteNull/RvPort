@@ -207,6 +207,24 @@ class ReviewWorkspaceRepositoryTests {
         enqueue(db,Map.of("id",item,"original_snapshot",JSONB.valueOf("{}")));
         db.enqueueRows(1).enqueueRows(1);
     }
+
+    @Test void migrationReadinessCountsIsALightweightQueryReplicatingProjectionEligibility() throws Exception {
+        try(var db=new JooqMockDatabase()) {
+            var repo=new ReviewWorkspaceRepository(db.dsl(),mapper);
+            enqueue(db,Map.of("selected",13L,"projectable",7L));
+            var counts=repo.migrationReadinessCounts(report);
+            assertThat(counts.selectedCount()).isEqualTo(13L);
+            assertThat(counts.projectableCount()).isEqualTo(7L);
+            assertThat(counts.blockedCount()).isEqualTo(6L);
+            var sql=db.lastExecution().sql();
+            // 轻量查询：只读 items 表，不触 manifest/display_evidence
+            assertThat(sql).doesNotContain("manifest","display_evidence","report_review_runs");
+            // 复刻投影资格规则：SCANNER 需 findingId；MANUAL 需路径；test_asset/非 uncertain actionable=false/inactive/info 非 actionable 跳过
+            assertThat(sql).contains("origin='SCANNER'","origin='MANUAL'","scannerFindingId","test_asset","actionable","conclusionStatus","relative_path");
+            assertThat(db.lastExecution().bindings()).containsExactly(report);
+            db.verifyComplete();
+        }
+    }
     @SuppressWarnings({"rawtypes","unchecked"})
     static void enqueue(JooqMockDatabase db,Map<String,Object> values) {
         Field<?>[] fields=values.entrySet().stream().map(e->DSL.field(DSL.name(e.getKey()),(Class)(e.getValue()==null?UUID.class:e.getValue().getClass()))).toArray(Field<?>[]::new);

@@ -123,6 +123,24 @@ class AiMigrationReportInputTests {
         assertThat(items.reportId()).isEqualTo(reportId);
     }
 
+    @Test
+    void 就绪计数聚合报告身份与三数() {
+        org.mockito.Mockito.when(reviews.migrationReadinessCounts(reportId))
+                .thenReturn(new ReviewWorkspaceRepository.MigrationReadinessCounts(13L, 7L, 6L));
+        var readiness = source.readiness(project).orElseThrow();
+        assertThat(readiness.reportId()).isEqualTo(reportId);
+        assertThat(readiness.contextHash()).isEqualTo("ctx-hash-1");
+        assertThat(readiness.selectedCount()).isEqualTo(13L);
+        assertThat(readiness.projectableCount()).isEqualTo(7L);
+        assertThat(readiness.blockedCount()).isEqualTo(6L);
+    }
+
+    @Test
+    void 无报告时就绪计数为空() {
+        org.mockito.Mockito.when(reviews.currentReport(project)).thenReturn(Optional.empty());
+        assertThat(source.readiness(project)).isEmpty();
+    }
+
     // ---- 夹具 ----
 
     @org.junit.jupiter.params.ParameterizedTest
