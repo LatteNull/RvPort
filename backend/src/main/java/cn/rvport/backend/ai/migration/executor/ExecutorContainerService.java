@@ -82,14 +82,41 @@ public class ExecutorContainerService {
     public ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
             CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId)
             throws IOException,InterruptedException {
+        return executeAttempt(taskId,workspace,hostWorkspace,environment,cancellation,registerCancellation,attemptId,null);
+    }
+
+    /**
+     * 同上，并把执行器全量输出逐行落盘到 {@code executorLogPath}（方案②：日志持久化到运行仓库）。
+     * 日志写入失败不中断执行主流程（仅放弃落盘）；{@code executorLogPath} 为 null 时保持原语义。
+     */
+    public ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
+            CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId,
+            java.nio.file.Path executorLogPath)
+            throws IOException,InterruptedException {
         java.util.Objects.requireNonNull(attemptId,"AI_MIGRATION_ATTEMPT_REQUIRED");
         String containerName = ExecutorContainerCommandFactory.containerName(taskId)+(attemptId.equals(taskId)?"":"-"+attemptId);
         // 重试场景的孤儿容器：--rm 容器异常残留（如 daemon 重启窗口）时先移除。
         if(cli.ownsContainer(containerName))cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(containerName));
 
+        java.io.BufferedWriter executorLog = openExecutorLog(executorLogPath);
+        try {
+            return executeAttempt(taskId,workspace,hostWorkspace,environment,cancellation,registerCancellation,
+                    attemptId,containerName,executorLog);
+        } finally {
+            if(executorLog!=null)try{executorLog.close();}catch(IOException closeFailure){log.debug("executor log close failed",closeFailure);}
+        }
+    }
+
+    private ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
+            CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId,
+            String containerName,java.io.BufferedWriter executorLog)
+            throws IOException,InterruptedException {
+        if(cli.ownsContainer(containerName))cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(containerName));
+
         List<String> command = ExecutorContainerCommandFactory.runCommand(
                 properties.image(), containerName, workspace, hostWorkspace, environment, Map.of(), properties.isolation());
         log.info("executor container starting name={} image={}", containerName, properties.image());
+        if(executorLog!=null)writeExecutorLog(executorLog,"[executor] container="+containerName+" image="+properties.image());
 
         DockerCli.ProcessHandle process = cli.start(command);
         AtomicBoolean killed = new AtomicBoolean(false);
@@ -132,6 +159,11 @@ public class ExecutorContainerService {
                 log.warn("executor container timed out name={} timeout={}s", containerName,
                         properties.dockerTimeout().toSeconds());
             }
+            // 全量流落盘（方案②）：StringBuilder 内为未截断的完整输出；逐行带流前缀写入 executor.log
+            if (executorLog != null) {
+                stdout.toString().lines().forEach(line -> writeExecutorLog(executorLog, "[STDOUT] " + line));
+                stderr.toString().lines().forEach(line -> writeExecutorLog(executorLog, "[STDERR] " + line));
+            }
         } catch(IOException|InterruptedException|RuntimeException failure) {
             killOnce.run();throw failure;
         } finally {
@@ -143,7 +175,33 @@ public class ExecutorContainerService {
         String err = clip(stderr.toString());
         int exitCode = timedOut ? -1 : process.exitValue();
         log.info("executor container finished name={} exit={} timedOut={}", containerName, exitCode, timedOut);
+        if(executorLog!=null)writeExecutorLog(executorLog,"[executor] finished exit="+exitCode+" timedOut="+timedOut
+                +" stdoutChars="+stdout.length()+" stderrChars="+stderr.length());
         return new ExecutorContainerResult(exitCode, timedOut, out, err, merge(out, err));
+    }
+
+    /** 打开执行器日志文件（父目录自动创建）；打开失败返回 null（落盘失败不中断执行）。 */
+    private java.io.BufferedWriter openExecutorLog(java.nio.file.Path executorLogPath) {
+        if (executorLogPath == null) return null;
+        try {
+            java.nio.file.Files.createDirectories(executorLogPath.toAbsolutePath().getParent());
+            return java.nio.file.Files.newBufferedWriter(executorLogPath.toAbsolutePath(),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException openFailure) {
+            log.warn("executor log open failed path={} reason={}", executorLogPath, openFailure.toString());
+            return null;
+        }
+    }
+
+    /** 追加一行执行器日志；写入失败仅告警（落盘尽力而为，不中断执行）。 */
+    private void writeExecutorLog(java.io.BufferedWriter executorLog, String line) {
+        try {
+            executorLog.write(line);
+            executorLog.newLine();
+            executorLog.flush();
+        } catch (IOException writeFailure) {
+            log.warn("executor log write failed reason={}", writeFailure.toString());
+        }
     }
 
     /** 调用方传入的均为 StringBuilder#toString()，不为 null；超长输出截断到上限，防止刷屏撑爆任务日志。 */

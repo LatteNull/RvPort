@@ -573,4 +573,60 @@ class ExecutorContainerServiceTests {
         assertThat(result.mergedOutput()).isEmpty();
         assertThat(result.succeeded()).isTrue();
     }
+
+    @Test
+    void 执行器日志全量落盘到指定路径且含流前缀() throws Exception {
+        StubCli cli = new StubCli();
+        var service = new ExecutorContainerService(new ExecutorContainerProperties(null, Duration.ofMinutes(1)), cli);
+        var logPath = java.nio.file.Files.createTempDirectory("exec-log").resolve("output").resolve("executor.log");
+
+        service.executeAttempt(TASK, Path.of("/tmp/ws"), Path.of("/tmp/ws"), Map.of("API_KEY", "k"),
+                ExecutorContainerService.CancellationToken.none(), null, TASK, logPath);
+
+        var content = java.nio.file.Files.readString(logPath);
+        assertThat(content).contains("[STDOUT]", "DONE");
+        assertThat(content).contains("[executor] container=");
+    }
+
+    @Test
+    void 执行器日志路径的父目录自动创建() throws Exception {
+        StubCli cli = new StubCli();
+        var service = new ExecutorContainerService(new ExecutorContainerProperties(null, Duration.ofMinutes(1)), cli);
+        var base = java.nio.file.Files.createTempDirectory("exec-log-base");
+        var logPath = base.resolve("output").resolve("nested").resolve("executor.log");
+
+        service.executeAttempt(TASK, Path.of("/tmp/ws"), Path.of("/tmp/ws"), Map.of(), 
+                ExecutorContainerService.CancellationToken.none(), null, TASK, logPath);
+
+        assertThat(java.nio.file.Files.exists(logPath)).isTrue();
+    }
+
+    @Test
+    void 执行器日志路径为空时不落盘且不影响原语义() throws Exception {
+        StubCli cli = new StubCli();
+        var service = new ExecutorContainerService(new ExecutorContainerProperties(null, Duration.ofMinutes(1)), cli);
+
+        var result = service.execute(TASK, Path.of("/tmp/ws"), Map.of("API_KEY", "k"),
+                ExecutorContainerService.CancellationToken.none());
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(result.stdout()).contains("DONE");
+    }
+
+    @Test
+    void 执行器日志写入失败不中断执行主流程() throws Exception {
+        StubCli cli = new StubCli();
+        var service = new ExecutorContainerService(new ExecutorContainerProperties(null, Duration.ofMinutes(1)), cli);
+        // 指向一个必然写入失败的路径（父目录是文件）
+        var base = java.nio.file.Files.createTempDirectory("exec-log-bad");
+        var blocker = base.resolve("blocker");
+        java.nio.file.Files.writeString(blocker, "not a dir");
+        var logPath = blocker.resolve("executor.log");
+
+        var result = service.executeAttempt(TASK, Path.of("/tmp/ws"), Path.of("/tmp/ws"), Map.of(),
+                ExecutorContainerService.CancellationToken.none(), null, TASK, logPath);
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(result.stdout()).contains("DONE");
+    }
 }

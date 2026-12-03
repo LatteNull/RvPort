@@ -447,9 +447,35 @@ public class AiMigrationAgentRuntime {
                 cn.rvport.backend.ai.migration.executor.ExecutorContainerService.CancellationToken.none(),
                 // 用户取消任务时由任务框架先终止执行器容器，再中断 worker 线程；
                 // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
-                killContainer -> context.registerCancellableResource(killContainer::run),context.attemptId());
+                killContainer -> context.registerCancellableResource(killContainer::run),context.attemptId(),
+                // 方案②：执行器全量输出落盘到运行仓库 output/（该目录在 .gitignore，不进迁移 diff）
+                workspace.resolve("output").resolve("executor.log"));
+        // 方案①：终态回传日志写入任务日志（三窗口可见）。空输出跳过避免噪声；尾部截断与回传一致。
+        logExecutorOutcomeToTask(context, result);
         return new cn.rvport.backend.codexprovider.CodexProcessResult(
                 result.exitCode(), result.timedOut(), result.stdout(), result.stderr(), result.mergedOutput());
+    }
+
+    /**
+     * 方案①：把执行器终态输出写入任务日志（issue「执行器日志可见性」方案①）。
+     * 头部摘要行带退出码/超时/字节数；正文为回传输出的尾部（与 ExecutorContainerResult 的 64KB 截断一致）。
+     * 输出全空时跳过，避免产生噪声行。
+     */
+    private void logExecutorOutcomeToTask(TaskExecutionContext context,
+            cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result) {
+        String stdout = result.stdout() == null ? "" : result.stdout();
+        String stderr = result.stderr() == null ? "" : result.stderr();
+        if (stdout.isBlank() && stderr.isBlank()) {
+            return;
+        }
+        String summary = "[执行器输出] exit=" + result.exitCode() + " timedOut=" + result.timedOut()
+                + " stdoutChars=" + stdout.length() + " stderrChars=" + stderr.length();
+        if (!stdout.isBlank()) {
+            context.log(cn.rvport.backend.task.TaskLogType.STDOUT, summary + "\n[STDOUT 尾部]\n" + stdout);
+        }
+        if (!stderr.isBlank()) {
+            context.log(cn.rvport.backend.task.TaskLogType.STDERR, summary + "\n[STDERR 尾部]\n" + stderr);
+        }
     }
 
     /**
