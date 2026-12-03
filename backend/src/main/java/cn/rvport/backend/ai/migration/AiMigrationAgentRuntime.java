@@ -442,40 +442,92 @@ public class AiMigrationAgentRuntime {
         environment.put("API_KEY", config.model().apiKey());
         environment.put("MODEL", config.model().model());
         environment.put("BASE_URL", config.model().baseUrl());
-        cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result = executorContainers.executeAttempt(
-                taskId, workspace, hostWorkspace(workspace), environment,
-                cn.rvport.backend.ai.migration.executor.ExecutorContainerService.CancellationToken.none(),
-                // 用户取消任务时由任务框架先终止执行器容器，再中断 worker 线程；
-                // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
-                killContainer -> context.registerCancellableResource(killContainer::run),context.attemptId(),
-                // 方案②：执行器全量输出落盘到运行仓库 output/（该目录在 .gitignore，不进迁移 diff）
-                workspace.resolve("output").resolve("executor.log"));
-        // 方案①：终态回传日志写入任务日志（三窗口可见）。空输出跳过避免噪声；尾部截断与回传一致。
+        // 方案③：实时行聚合器——执行器输出逐行批量写入任务日志（三窗口实时跟随），
+        // 同时全量落盘到运行仓库 output/（方案②不变，该目录在 .gitignore，不进迁移 diff）
+        BatchedTaskLogSink liveSink = new BatchedTaskLogSink(context);
+        cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result;
+        try {
+            result = executorContainers.executeAttempt(
+                    taskId, workspace, hostWorkspace(workspace), environment,
+                    cn.rvport.backend.ai.migration.executor.ExecutorContainerService.CancellationToken.none(),
+                    // 用户取消任务时由任务框架先终止执行器容器，再中断 worker 线程；
+                    // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
+                    killContainer -> context.registerCancellableResource(killContainer::run), context.attemptId(),
+                    workspace.resolve("output").resolve("executor.log"),
+                    liveSink);
+        } finally {
+            liveSink.flush(); // 取消/超时/异常路径同样保证残余行落库
+        }
+        // 方案①（退化）：正文由实时流承载，终态仅写一行统计避免重复
         logExecutorOutcomeToTask(context, result);
         return new cn.rvport.backend.codexprovider.CodexProcessResult(
                 result.exitCode(), result.timedOut(), result.stdout(), result.stderr(), result.mergedOutput());
     }
 
     /**
-     * 方案①：把执行器终态输出写入任务日志（issue「执行器日志可见性」方案①）。
-     * 头部摘要行带退出码/超时/字节数；正文为回传输出的尾部（与 ExecutorContainerResult 的 64KB 截断一致）。
-     * 输出全空时跳过，避免产生噪声行。
+     * 方案③：执行器输出的实时批量聚合器。
+     * 攒满 {@link #FLUSH_LINES} 行或距上次落库超过 {@link #FLUSH_INTERVAL_MS} 毫秒即
+     * 以对应流类型写入任务日志（三窗口通过 log-content/log-increments 立即可见）；
+     * {@link #flush()} 供容器结束/取消/异常路径清空残余。写入失败（任务日志通道异常）
+     * 按失败流处理：缓存丢弃并告警，不中断执行器主流程。
      */
-    private void logExecutorOutcomeToTask(TaskExecutionContext context,
+    static final class BatchedTaskLogSink implements java.util.function.Consumer<String> {
+        static final int FLUSH_LINES = 20;
+        static final long FLUSH_INTERVAL_MS = 800;
+        private final TaskExecutionContext context;
+        private final StringBuilder stdoutBuffer = new StringBuilder();
+        private final StringBuilder stderrBuffer = new StringBuilder();
+        private int bufferedLines;
+        private long lastFlushAt = System.currentTimeMillis();
+
+        BatchedTaskLogSink(TaskExecutionContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public void accept(String line) {
+            if (line == null || line.isBlank()) return;
+            if (line.startsWith("[STDERR]")) {
+                stderrBuffer.append(line).append('\n');
+            } else {
+                stdoutBuffer.append(line).append('\n');
+            }
+            bufferedLines++;
+            long now = System.currentTimeMillis();
+            if (bufferedLines >= FLUSH_LINES || now - lastFlushAt >= FLUSH_INTERVAL_MS) {
+                flush();
+            }
+        }
+
+        /** 残余行落库；仅在缓冲非空时写入。调用点：容器终态/取消/异常的 finally。 */
+        void flush() {
+            if (stdoutBuffer.length() > 0) {
+                context.log(cn.rvport.backend.task.TaskLogType.STDOUT, stdoutBuffer.toString());
+                stdoutBuffer.setLength(0);
+            }
+            if (stderrBuffer.length() > 0) {
+                context.log(cn.rvport.backend.task.TaskLogType.STDERR, stderrBuffer.toString());
+                stderrBuffer.setLength(0);
+            }
+            bufferedLines = 0;
+            lastFlushAt = System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * 方案①（退化形态）：正文由实时流（BatchedTaskLogSink）承载，终态仅写一行统计——
+     * 输出全空时跳过（实时流同样没有内容，避免噪声行）。
+     */
+    static void logExecutorOutcomeToTask(TaskExecutionContext context,
             cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result) {
         String stdout = result.stdout() == null ? "" : result.stdout();
         String stderr = result.stderr() == null ? "" : result.stderr();
         if (stdout.isBlank() && stderr.isBlank()) {
             return;
         }
-        String summary = "[执行器输出] exit=" + result.exitCode() + " timedOut=" + result.timedOut()
-                + " stdoutChars=" + stdout.length() + " stderrChars=" + stderr.length();
-        if (!stdout.isBlank()) {
-            context.log(cn.rvport.backend.task.TaskLogType.STDOUT, summary + "\n[STDOUT 尾部]\n" + stdout);
-        }
-        if (!stderr.isBlank()) {
-            context.log(cn.rvport.backend.task.TaskLogType.STDERR, summary + "\n[STDERR 尾部]\n" + stderr);
-        }
+        context.log(cn.rvport.backend.task.TaskLogType.STDOUT, "[执行器输出] exit=" + result.exitCode()
+                + " timedOut=" + result.timedOut() + " stdoutChars=" + stdout.length()
+                + " stderrChars=" + stderr.length());
     }
 
     /**

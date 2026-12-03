@@ -93,6 +93,17 @@ public class ExecutorContainerService {
             CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId,
             java.nio.file.Path executorLogPath)
             throws IOException,InterruptedException {
+        return executeAttempt(taskId,workspace,hostWorkspace,environment,cancellation,registerCancellation,attemptId,executorLogPath,null);
+    }
+
+    /**
+     * 同上，并在进程存活期间把每一行输出（带 [STDOUT]/[STDERR] 前缀）实时交给
+     * {@code lineSink}（方案③：迁移过程任务页三窗口实时跟随）。lineSink 为 null 时保持原语义。
+     */
+    public ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
+            CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId,
+            java.nio.file.Path executorLogPath,java.util.function.Consumer<String> lineSink)
+            throws IOException,InterruptedException {
         java.util.Objects.requireNonNull(attemptId,"AI_MIGRATION_ATTEMPT_REQUIRED");
         String containerName = ExecutorContainerCommandFactory.containerName(taskId)+(attemptId.equals(taskId)?"":"-"+attemptId);
         // 重试场景的孤儿容器：--rm 容器异常残留（如 daemon 重启窗口）时先移除。
@@ -101,7 +112,7 @@ public class ExecutorContainerService {
         java.io.BufferedWriter executorLog = openExecutorLog(executorLogPath);
         try {
             return executeAttempt(taskId,workspace,hostWorkspace,environment,cancellation,registerCancellation,
-                    attemptId,containerName,executorLog);
+                    attemptId,containerName,executorLog,lineSink);
         } finally {
             if(executorLog!=null)try{executorLog.close();}catch(IOException closeFailure){log.debug("executor log close failed",closeFailure);}
         }
@@ -109,7 +120,7 @@ public class ExecutorContainerService {
 
     private ExecutorContainerResult executeAttempt(UUID taskId,Path workspace,Path hostWorkspace,Map<String,String> environment,
             CancellationToken cancellation,java.util.function.Consumer<Runnable> registerCancellation,UUID attemptId,
-            String containerName,java.io.BufferedWriter executorLog)
+            String containerName,java.io.BufferedWriter executorLog,java.util.function.Consumer<String> lineSink)
             throws IOException,InterruptedException {
         if(cli.ownsContainer(containerName))cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(containerName));
 
@@ -118,7 +129,7 @@ public class ExecutorContainerService {
         log.info("executor container starting name={} image={}", containerName, properties.image());
         if(executorLog!=null)writeExecutorLog(executorLog,"[executor] container="+containerName+" image="+properties.image());
 
-        DockerCli.ProcessHandle process = cli.start(command);
+        DockerCli.ProcessHandle process = lineSink == null ? cli.start(command) : cli.start(command, lineSink);
         AtomicBoolean killed = new AtomicBoolean(false);
         Runnable killOnce = () -> {
             if (killed.compareAndSet(false, true)) {
@@ -245,6 +256,14 @@ public class ExecutorContainerService {
     interface DockerCli {
         ProcessHandle start(java.util.List<String> command) throws IOException;
 
+        /**
+         * 同上，并在进程存活期间把 stdout/stderr 的每一行（带 [STDOUT]/[STDERR] 前缀）
+         * 实时交给 {@code lineSink}（方案③：迁移过程三窗口实时跟随）。lineSink 为 null 时等价于 start。
+         */
+        default ProcessHandle start(java.util.List<String> command, java.util.function.Consumer<String> lineSink) throws IOException {
+            return start(command);
+        }
+
         void runQuiet(java.util.List<String> command);
 
         default boolean ownsContainer(String name) {return false;}
@@ -292,13 +311,18 @@ public class ExecutorContainerService {
         }
         @Override
         public ProcessHandle start(java.util.List<String> command) throws IOException {
+            return start(command, null);
+        }
+
+        @Override
+        public ProcessHandle start(java.util.List<String> command, java.util.function.Consumer<String> lineSink) throws IOException {
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.redirectErrorStream(false);
             Process process = builder.start();
             StringBuilder stdout = new StringBuilder();
             StringBuilder stderr = new StringBuilder();
-            Thread outReader = reader(process.getInputStream(), stdout);
-            Thread errReader = reader(process.getErrorStream(), stderr);
+            Thread outReader = reader(process.getInputStream(), stdout, "[STDOUT] ", lineSink);
+            Thread errReader = reader(process.getErrorStream(), stderr, "[STDERR] ", lineSink);
             return new ProcessHandle() {
                 @Override public void abort() {
                     process.descendants().forEach(java.lang.ProcessHandle::destroyForcibly);
@@ -341,17 +365,46 @@ public class ExecutorContainerService {
             }
         }
 
-        private static Thread reader(java.io.InputStream stream, StringBuilder sink) {
+        /**
+         * 逐 chunk 读取进程流并追加到 sink；带 lineSink 时按行拆分实时回调（保留半行
+         * 状态跨 chunk，流结束时若残余无换行也回调一次）。回调异常按失败流处理：仅告警，
+         * 不中断读取（实时跟随是尽力而为，主职责仍是收集完整输出）。
+         */
+        private static void emitLine(java.util.function.Consumer<String> lineSink, String line) {
+            try {
+                lineSink.accept(line);
+            } catch (RuntimeException sinkFailure) {
+                log.debug("executor line sink rejected line (tolerated): {}", sinkFailure.toString());
+            }
+        }
+
+        private static Thread reader(java.io.InputStream stream, StringBuilder sink, String prefix,
+                java.util.function.Consumer<String> lineSink) {
             Thread thread = new Thread(() -> {
                 try (var reader = new java.io.BufferedReader(
                         new java.io.InputStreamReader(stream, StandardCharsets.UTF_8))) {
                     char[] chunk=new char[8192];int count;
+                    StringBuilder pending = new StringBuilder();
                     while ((count = reader.read(chunk)) != -1) {
+                        String text = new String(chunk, 0, count);
                         synchronized (sink) {
                             if (sink.length() < 4 * OUTPUT_LIMIT_CHARS) {
-                                sink.append(chunk,0,Math.min(count,4*OUTPUT_LIMIT_CHARS-sink.length()));
+                                sink.append(text,0,Math.min(text.length(),4*OUTPUT_LIMIT_CHARS-sink.length()));
                             }
                         }
+                        if (lineSink != null) {
+                            pending.append(text);
+                            int newlineIndex;
+                            while ((newlineIndex = pending.indexOf("\n")) >= 0) {
+                                String line = pending.substring(0, newlineIndex);
+                                pending.delete(0, newlineIndex + 1);
+                                if (!line.isBlank()) emitLine(lineSink, prefix + line);
+                            }
+                            // 流结束时的残余（无换行结尾）在 read 循环外统一 flush
+                        }
+                    }
+                    if (lineSink != null && pending.length() > 0 && !pending.toString().isBlank()) {
+                        emitLine(lineSink, prefix + pending);
                     }
                 } catch (IOException ignored) {
                     // 进程终止时流关闭属正常路径
