@@ -203,6 +203,10 @@ public class AiMigrationHistoryService {
                 }
                 Map<String, Object> evidence = (Map<String, Object>) original.get("evidence");
                 Object scannerId = evidence == null ? null : evidence.get("scannerFindingId");
+                // 条目 id 兜底：一比一运行的投影身份是条目 UUID，快照 evidence 里可能仍是 stable id
+                if (scannerId == null) {
+                    scannerId = original.get("id");
+                }
                 String file = Objects.toString(original.get("filePath"), "");
                 if (scannerId != null && !changedFiles.contains(file)) {
                     resetIds.add(scannerId.toString());
