@@ -57,6 +57,25 @@ public class AiMigrationReportSource {
         });
     }
 
+    /**
+     * 迁移就绪计数（spec：readiness 与发起迁移 SHALL 用同一套报告资格判断）。
+     * 返回当前报告身份 + 三数（selected/projectable/blocked），无 current 报告为空。
+     */
+    public Optional<ReadinessCounts> readiness(UUID projectId) {
+        return reviews.currentReport(projectId).map(report -> {
+            var draft = requireCurrent(projectId, report);
+            var counts = reviews.migrationReadinessCounts(report);
+            return new ReadinessCounts(report, draft.contextHash(),
+                    counts.selectedCount(), counts.projectableCount(), counts.blockedCount(),
+                    draft.reviewRevision(), draft.migrationProjectionVersion());
+        });
+    }
+
+    /** 就绪接口返回：报告身份 + 资格三数 + 创建迁移所需的冻结上下文版本。 */
+    public record ReadinessCounts(UUID reportId, String contextHash,
+            long selectedCount, long projectableCount, long blockedCount,
+            long reviewRevision, long migrationProjectionVersion) { }
+
     private ReviewWorkspaceRepository.Draft requireCurrent(UUID projectId, UUID reportId) {
         var current = policy.current(projectId);
         var draft = reviews.draft(reportId).orElseThrow(() -> stale("报告复核记录不存在 / Report draft unavailable"));
