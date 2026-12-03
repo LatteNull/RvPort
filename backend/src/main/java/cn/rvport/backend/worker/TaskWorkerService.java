@@ -48,6 +48,7 @@ public class TaskWorkerService {
     private final TaskRetryPolicy taskRetryPolicy = new TaskRetryPolicy();
     private final TaskAttemptService attempts;
     private final cn.rvport.backend.source.baseline.SourceTaskGate sourceGate;
+    private final TaskDomainFinalizationService domainFinalization;
 
     public TaskWorkerService(
             TaskRepository taskRepository,
@@ -65,7 +66,8 @@ public class TaskWorkerService {
             TaskExecutionRegistry taskExecutionRegistry,
             WorkerInstanceIdProvider workerInstanceIdProvider,
             TaskAttemptService attempts,
-            cn.rvport.backend.source.baseline.SourceTaskGate sourceGate
+            cn.rvport.backend.source.baseline.SourceTaskGate sourceGate,
+            TaskDomainFinalizationService domainFinalization
     ) {
         this.taskRepository = taskRepository;
         this.taskEventService = taskEventService;
@@ -83,6 +85,7 @@ public class TaskWorkerService {
         this.workerInstanceIdProvider = workerInstanceIdProvider;
         this.attempts = attempts;
         this.sourceGate=sourceGate;
+        this.domainFinalization=domainFinalization;
     }
 
     public void process(UUID taskId) {
@@ -181,8 +184,12 @@ public class TaskWorkerService {
             notifyTaskTerminal(completed);
             taskLogSseBroker.publishTerminal(completed);
         } catch (TaskAttemptLostException ex) {
+            Thread.interrupted();
+            reportControlDecision(claimed,runtimeHandle.id(),"ATTEMPT_LOST");
+            if(finishCancelledReport(claimed))runningTaskHandle.markTerminated(TaskRuntimeHandleStatus.CANCELLED);
             log.info("Task attempt stopped after losing ownership taskId={} handleId={}", taskId, runtimeHandle.id());
         } catch (TaskCancelledException ex) {
+            reportControlDecision(claimed,runtimeHandle.id(),"CANCELLED");
             // 中断已经被转换为业务取消；数据库收尾和队列 ACK 不能继承中断标志。
             Thread.interrupted();
             TaskView current = taskRepository.findById(claimed.id()).orElse(claimed);
@@ -203,6 +210,7 @@ public class TaskWorkerService {
                 }
             }
             runningTaskHandle.markTerminated(TaskRuntimeHandleStatus.CANCELLED);
+            finishCancelledReport(claimed);
             cleanupTaskSecrets(current);
             taskLogSseBroker.publishTerminal(current);
         } catch (TaskExecutionException ex) {
@@ -240,7 +248,8 @@ public class TaskWorkerService {
         Thread.interrupted();
         TaskView task = claim.task();
         Boolean retry = current(claim, () -> {
-        if (taskRetryPolicy.shouldRetry(errorCode) && attempt < maxAttempts) {
+        boolean allowed=taskRetryPolicy.shouldRetry(errorCode,cause) && attempt < maxAttempts;
+        if (allowed) {
             TaskView queued = taskRepository.markRetry(
                     task.id(),
                     attempt,
@@ -249,6 +258,7 @@ public class TaskWorkerService {
                     errorMessage
             );
             if (queued == null) {
+                reportRetryDecision(claim,cause,attempt,maxAttempts,false);
                 log.warn("Task retry skipped because task no longer exists taskId={}", task.id());
                 return false;
             }
@@ -261,14 +271,53 @@ public class TaskWorkerService {
                     queued.message()
             );
             runtimeHandleRepository.markError(claim.handle().id(), TaskRuntimeHandleStatus.FAILED, errorCode, errorMessage);
+            reportRetryDecision(claim,cause,attempt,maxAttempts,true);
             return true;
         }
         fail(task, errorCode, errorMessage);
         runtimeHandleRepository.markError(claim.handle().id(), TaskRuntimeHandleStatus.FAILED, errorCode, errorMessage);
+        reportRetryDecision(claim,cause,attempt,maxAttempts,false);
         return false;
         });
         if (Boolean.TRUE.equals(retry)) {
             throw new TaskRetryableException(errorMessage, cause);
+        }
+    }
+
+    private void reportRetryDecision(TaskAttemptService.Claim claim,RuntimeException cause,int attempt,int maxAttempts,boolean scheduled) {
+        var failure=TaskRetryPolicy.reportFailure(cause);
+        if(failure==null)return;
+        var details=failure.diagnostics();var event=new java.util.LinkedHashMap<String,Object>();
+        event.put("diagnosticId",details.get("diagnosticId"));event.put("taskId",claim.task().id());event.put("attemptId",claim.handle().id());
+        event.put("retryable",failure.retryable());event.put("retryScheduled",scheduled);
+        event.put("attempt",attempt);event.put("maxAttempts",maxAttempts);event.put("remainingBudgetSeconds",details.get("remainingBudgetSeconds"));
+        event.put("decisionReason",scheduled?"RETRY_ALLOWED":"INCOMPLETE".equals(details.get("cleanup"))?"CLEANUP_INCOMPLETE":
+                !failure.retryable()?"NON_RETRYABLE":!failure.budgetAvailable()?"BUDGET_EXHAUSTED":attempt>=maxAttempts?"ATTEMPTS_EXHAUSTED":"TASK_NOT_ACTIVE");
+        try {
+            String text="REPORT_AI_RETRY_DECISION "+objectMapper.writeValueAsString(event)+"\n";
+            taskLogService.append(claim.task().projectId(),claim.task().id(),cn.rvport.backend.task.TaskLogType.STDERR,text);
+            taskLogEventService.append(claim.task().projectId(),claim.task().id(),cn.rvport.backend.task.TaskLogType.STDERR,text);
+        } catch(TaskAttemptLostException lost) {throw lost;}
+        catch(Exception unavailable) {log.warn("Report AI retry diagnostic unavailable taskId={} attemptId={} diagnosticId={}",
+                claim.task().id(),claim.handle().id(),details.get("diagnosticId"));}
+    }
+
+    private void reportControlDecision(TaskView task,UUID attemptId,String reason) {
+        if(!cn.rvport.backend.task.RvPortTaskTypes.REPORT_GENERATE.equals(task.type()))return;
+        // 取消或围栏失效后只记录安全运维事实，不追加任务领域数据。
+        log.info("REPORT_AI_RETRY_DECISION {\"taskId\":\"{}\",\"attemptId\":\"{}\",\"diagnosticId\":null,\"retryable\":false,\"retryScheduled\":false,\"decisionReason\":\"{}\",\"remainingBudgetSeconds\":null}",
+                task.id(),attemptId,reason);
+    }
+
+    private boolean finishCancelledReport(TaskView task) {
+        if(!cn.rvport.backend.task.RvPortTaskTypes.REPORT_GENERATE.equals(task.type()))return false;
+        var latest=taskRepository.findById(task.id()).orElse(null);
+        if(latest==null || latest.status()!=TaskStatus.CANCELLED)return false;
+        // reconcile 重新锁定已取消的任务，独立于旧 attempt；不允许迟到结果发布或改变成功任务。
+        try {domainFinalization.reconcile(task.id());return true;}
+        catch(RuntimeException unavailable) {
+            log.warn("Cancelled report finalization deferred to reconciliation taskId={}",task.id());
+            return false;
         }
     }
 

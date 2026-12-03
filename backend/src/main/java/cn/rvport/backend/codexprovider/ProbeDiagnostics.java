@@ -19,12 +19,12 @@ final class ProbeDiagnostics {
         details.put("route", "CODEX".equals(agentType)
                 ? (config.wireApi() == CodexProviderWireApi.CHAT ? "OPENCODEX" : "NATIVE_RESPONSES") : "NATIVE_ADAPTER");
         if ("OPENCODEX".equals(details.get("route"))) { details.put("proxyVersion", "2.94.0"); }
-        details.put("cliVersion", switch (executable == null ? "" : executable) {
-            case "codex", "/usr/local/bin/codex" -> "0.165.0";
-            case "dsh", "/usr/local/bin/dsh" -> "0.1.0-rc.8";
-            case "opencode", "/usr/local/bin/opencode" -> "1.18.18";
-            default -> "UNKNOWN";
-        });
+        var identity=AgentCliIdentity.resolve(agentType,executable);
+        details.put("cliVersion",identity.version());
+        details.put("versionSource",identity.source());
+        var trusted=AgentExecutionFailure.describe(result,agentType,identity,(String)details.get("route"));
+        details.put("failureCategory",trusted.get("category"));
+        details.put("signalSource",trusted.get("signalSource"));
         String output = result.mergedOutput() == null ? "" : result.mergedOutput();
         String signal = output.contains("requires the Cordis HMR service") ? "HMR_SERVICE_UNAVAILABLE"
                 : output.contains("registerConfig is not a function") ? "HMR_API_INCOMPATIBLE" : "UNKNOWN";
@@ -37,6 +37,8 @@ final class ProbeDiagnostics {
         }
         if ("UNKNOWN".equals(signal)) { signal = openCodexSignal(output); }
         details.put("observedSignal", signal);
+        // 旧 probe 的提示性信号保留为历史兼容字段，但不能作为任务的可信重试分类。
+        details.put("trustedObservedSignal",trusted.get("observedSignal"));
         if (signal.startsWith("RVPORT_OCX_")) { details.put("phase", signal.substring("RVPORT_OCX_".length())); }
         details.put("message", "仅记录已观察到的执行事实；未知原因需要进一步排查");
         details.put("message_en", "Only observed execution facts are recorded; unknown causes require further diagnosis");

@@ -159,10 +159,98 @@ public class ReviewWorkspaceRepository {
                            and f.review_state=i.review_state)) as has_manual_decision
             """;
     private static final String SELECT_ITEMS = """
-            select i.*, r.manifest->'displayEvidence'->'items'->(i.id::text) as display_evidence,
+            select i.*, p.display_evidence,p.display_evidence_origin,
+                (p.item_id is null or s.ready is distinct from true or s.schema_version is distinct from 1) as query_projection_missing,
             """ + MANUAL_DECISION + """
-            from report_review_items i left join report_review_runs r on r.report_id=i.report_id where i.report_id=?
+            from report_review_items i left join report_item_query_projections p on p.report_id=i.report_id and p.item_id=i.id
+                left join report_query_projection_state s on s.report_id=i.report_id where i.report_id=?
             """;
+
+    /** 发布/补齐持有项目锁，已有 manifest 对象只展开一次。 */
+    public void rebuildProjection(UUID report,ReportReviewManifest manifest) {
+        dsl.execute("insert into report_query_projection_state(report_id,schema_version,ready) values(?,1,false) on conflict(report_id) do update set ready=false",report);
+        Map<?,?> fixed=manifest.displayEvidence()!=null && manifest.displayEvidence().get("items") instanceof Map<?,?> values?values:Map.of();
+        UUID after=null;
+        while(true) {
+            var rows=dsl.fetch("select i.* from report_review_items i where report_id=? and (?::uuid is null or id>?) order by id limit 100",report,after,after);
+            if(rows.isEmpty()) break;
+            for(var row:rows) {
+                var item=mapProjection(row);
+                item.put("displayEvidence",fixed.get(item.get("id").toString()));
+                decorate(item);
+                saveProjection(report,UUID.fromString(item.get("id").toString()),item);
+            }
+            after=rows.getLast().get("id",UUID.class);
+        }
+        dsl.execute("update report_query_projection_state set schema_version=1,ready=true,file_count=? where report_id=?",manifest.source().files().size(),report);
+    }
+
+    private void saveProjection(UUID report,UUID id,Map<String,Object> item) {
+        var p=ReviewQueryProjection.from(item);
+        dsl.execute("""
+                insert into report_item_query_projections(report_id,item_id,display_evidence,display_evidence_origin,
+                    search_segments,risk_level,finding_kind,risk_rank,path_order,title_order,state_order,created_order)
+                values(?,?,?::jsonb,?,?::text[],?,?,?,?,?,?,?) on conflict(report_id,item_id) do update set
+                    display_evidence=excluded.display_evidence,display_evidence_origin=excluded.display_evidence_origin,
+                    search_segments=excluded.search_segments,risk_level=excluded.risk_level,finding_kind=excluded.finding_kind,
+                    risk_rank=excluded.risk_rank,path_order=excluded.path_order,title_order=excluded.title_order,
+                    state_order=excluded.state_order,created_order=excluded.created_order
+                """,report,id,json(p.evidence()),p.evidenceOrigin(),p.segments(),p.risk(),p.kind(),p.rank(),p.path(),p.title(),p.state(),p.created());
+    }
+
+    private void refreshProjection(UUID report,UUID id) {
+        var row=dsl.fetchOptional(SELECT_ITEMS+" and i.id=?",report,id).orElseThrow();
+        var item=mapProjection(row);item.remove("queryProjectionMissing");decorate(item);
+        saveProjection(report,id,item);
+        dsl.execute("update report_query_projection_state set ready=true where report_id=?",report);
+    }
+
+    public boolean projectionReady(UUID report) {
+        return Boolean.TRUE.equals(dsl.fetchOne("""
+                select exists(select 1 from report_query_projection_state s where report_id=? and ready and schema_version=1
+                  and file_count=(select count(*) from report_file_contexts f where f.report_id=s.report_id)
+                  and not exists(select 1 from report_review_items i left join report_item_query_projections p
+                    on p.report_id=i.report_id and p.item_id=i.id where i.report_id=s.report_id and p.item_id is null)) as ready
+                """,report).get("ready",Boolean.class));
+    }
+
+    public void requireProjection(UUID report) {
+        if(!projectionReady(report)) throw projectionUnavailable();
+    }
+
+    public ReviewItemQuery.Result page(UUID report,ReviewItemQuery query) {
+        var sql=ReviewQuerySql.from(report,query);
+        requireProjection(report);
+        String join=" from report_review_items i join report_item_query_projections p on p.report_id=i.report_id and p.item_id=i.id where ";
+        var counts=dsl.fetchOne("""
+                select count(*) as total,count(*) filter(where i.review_state='PENDING_REVIEW') as pending,
+                    count(*) filter(where i.review_state='TO_FIX') as to_fix,count(*) filter(where i.review_state='EXCLUDED') as excluded,
+                    count(*) filter(where i.origin='MANUAL') as manual
+                """+join+sql.where(),sql.bindings().toArray());
+        var rows=dsl.fetch("select i.*,p.display_evidence,p.display_evidence_origin,"+MANUAL_DECISION+join+sql.where()
+                +" order by "+sql.order()+" limit ? offset ?",sql.pageBindings()).map(this::map);
+        var summary=counts(counts);
+        return new ReviewItemQuery.Result(cn.rvport.backend.common.web.PageResponse.of(rows,sql.page(),sql.size(),summary.get("total")),summary);
+    }
+
+    public List<cn.rvport.backend.report.ReportFileContextView> sourceFiles(UUID report) {
+        return dsl.fetch("select * from report_file_contexts where report_id=? order by relative_path collate \"C\"",report).map(row->
+                new cn.rvport.backend.report.ReportFileContextView(row.get("id",UUID.class),report,row.get("source_revision_id",UUID.class),
+                    row.get("file_key",String.class),row.get("relative_path",String.class),row.get("content_hash",String.class),
+                    row.get("total_lines",Integer.class),row.get("artifact_id",UUID.class),Boolean.TRUE.equals(row.get("context_available",Boolean.class)),
+                    row.get("unavailable_reason",String.class),row.get("created_at",OffsetDateTime.class)));
+    }
+
+    public Optional<cn.rvport.backend.report.ReportFileContextView> sourceFile(UUID report,String key) {
+        return new cn.rvport.backend.report.ReportOrganizationRepository(dsl,mapper).findFileContext(report,key);
+    }
+
+    public List<Map<String,Object>> fileCounts(UUID report) {
+        return dsl.fetch("""
+                select file_key,relative_path,review_state,count(*) as count from report_review_items
+                where report_id=? and file_key is not null group by file_key,relative_path,review_state
+                """,report).map(this::mapProjection);
+    }
 
     /** 继承只需要人工事实和迁移标量，不能逐项解压报告的展示快照。 */
     public List<Map<String,Object>> inheritanceItems(UUID reportId) {
@@ -270,6 +358,7 @@ public class ReviewWorkspaceRepository {
                 request.titleEn()==null?(request.title()==null?"Manual finding: "+file.relativePath()+":"+request.range().startLine():"Manual finding (original): "+request.title()):request.titleEn(),file.fileKey(),file.relativePath(),request.range().startLine(),
                 request.range().startColumn(),request.range().endLine(),request.range().endColumn(),file.contentHash(),
                 selected.snippetHash(),json(details),actor);
+        refreshProjection(draft.reportId(),id);
     }
 
     public List<Map<String,Object>> items(UUID reportId) {
@@ -285,6 +374,10 @@ public class ReviewWorkspaceRepository {
                     count(*) filter(where origin='MANUAL') as manual
                 from report_review_items where report_id=?
                 """,reportId);
+        return counts(row);
+    }
+
+    private Map<String,Long> counts(Record row) {
         return Map.of("total",row.get("total",Long.class),"pendingReviewCount",row.get("pending",Long.class),
                 "toFixCount",row.get("to_fix",Long.class),"excludedCount",row.get("excluded",Long.class),
                 "manualCount",row.get("manual",Long.class));
@@ -296,6 +389,7 @@ public class ReviewWorkspaceRepository {
                 where report_id=? and id=?
                 """, decision.state().name(),decision.restoreState()==null?null:decision.restoreState().name(),
                 decision.exclusionReason(),reasonEn,reportId,itemId);
+        refreshProjection(reportId,itemId);
     }
 
     public boolean advanceDraft(UUID reportId, long expectedVersion) {
@@ -393,15 +487,25 @@ public class ReviewWorkspaceRepository {
 
     Map<String,Object> map(Record row) {
         Map<String,Object> result=mapProjection(row);
+        if(Boolean.TRUE.equals(result.remove("queryProjectionMissing"))) throw projectionUnavailable();
+        decorate(result);
+        return result;
+    }
+
+    private cn.rvport.backend.common.error.ApiException projectionUnavailable() {
+        return new cn.rvport.backend.common.error.ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "REPORT_QUERY_PROJECTION_UNAVAILABLE","报告查询索引尚未就绪",Map.of("messageEn","The report query index is not ready"));
+    }
+
+    private void decorate(Map<String,Object> result) {
         if(result.containsKey("originalSnapshot")) {
             boolean fixed=result.get("displayEvidence")!=null;
             if(!fixed) {
                 var facts=new LinkedHashMap<String,Object>();facts.put("evidence",result.get("originalSnapshot"));facts.put("inheritance",result.get("inheritance"));
                 result.put("displayEvidence",ReasonDescriptionResolver.evidence(Objects.toString(result.get("sourceType"),""),facts));
             }
-            result.put("displayEvidenceOrigin",fixed?"SNAPSHOT":"READ_TIME");
+            if(result.get("displayEvidenceOrigin")==null) result.put("displayEvidenceOrigin",fixed?"SNAPSHOT":"READ_TIME");
         }
-        return result;
     }
 
     private Map<String,Object> mapProjection(Record row) {

@@ -45,12 +45,13 @@ class AiMigrationReportInputTests {
     @BeforeEach
     void setup() {
         org.mockito.Mockito.when(reviews.currentReport(project)).thenReturn(Optional.of(reportId));
-        org.mockito.Mockito.when(policy.current(project)).thenReturn(
+        org.mockito.Mockito.when(policy.identity(project)).thenReturn(
                 new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Selection(
                         project, revisionId, "ctx-hash-1", List.of()));
         org.mockito.Mockito.when(reviews.draft(reportId)).thenReturn(Optional.of(new ReviewWorkspaceRepository.Draft(
                 reportId, project, revisionId, "ctx-hash-1", "CURRENT", 1, 1, true, null, null)));
-        org.mockito.Mockito.when(reviews.migrationItemCount(reportId)).thenReturn(3L);
+        org.mockito.Mockito.when(reviews.migrationReadinessCounts(reportId))
+                .thenReturn(new ReviewWorkspaceRepository.MigrationReadinessCounts(4L, 3L, 1L));
         org.mockito.Mockito.when(reviews.migrationItems(reportId)).thenReturn(List.of(
                 item("SCANNER", "KB_FINDING", "finding:a", "src/a.c", 3, "high"),
                 item("SCANNER", "KB_FINDING", "finding:b", "src/b.h", 7, "low"),
@@ -87,6 +88,21 @@ class AiMigrationReportInputTests {
         assertThat(eligible.contextHash()).isEqualTo("ctx-hash-1");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"1,1,0", "5,0,5", "8,3,5"})
+    void overviewEligibilitySharesManualAndFilteredScannerReadiness(long selected, long projectable, long blocked) {
+        org.mockito.Mockito.when(reviews.migrationReadinessCounts(reportId))
+                .thenReturn(new ReviewWorkspaceRepository.MigrationReadinessCounts(selected, projectable, blocked));
+        var eligible = source.eligible(project).orElseThrow();
+        var readiness = source.readiness(project).orElseThrow();
+        assertThat(eligible.projectableCount()).isEqualTo(projectable).isEqualTo(readiness.projectableCount());
+        assertThat(eligible.reviewRevision()).isEqualTo(readiness.reviewRevision());
+        assertThat(eligible.migrationProjectionVersion()).isEqualTo(readiness.migrationProjectionVersion());
+        org.mockito.Mockito.verify(reviews, org.mockito.Mockito.never()).migrationItemCount(reportId);
+        org.mockito.Mockito.verify(reviews, org.mockito.Mockito.never()).migrationItems(reportId);
+        org.mockito.Mockito.verify(policy, org.mockito.Mockito.never()).current(project);
+    }
+
     @Test
     void 无报告时为空() {
         org.mockito.Mockito.when(reviews.currentReport(project)).thenReturn(Optional.empty());
@@ -98,7 +114,7 @@ class AiMigrationReportInputTests {
     void contextHash变化复检拒绝() {
         var current = source.eligible(project).orElseThrow();
         // 复检时 contextHash 已变化 → STALE（已决事项 3）
-        org.mockito.Mockito.when(policy.current(project))
+        org.mockito.Mockito.when(policy.identity(project))
                 .thenReturn(new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Selection(
                         project, revisionId, "ctx-hash-CHANGED", List.of()));
         assertThatThrownBy(() -> source.requireUnchanged(project, current.reportId(), current.contextHash()))

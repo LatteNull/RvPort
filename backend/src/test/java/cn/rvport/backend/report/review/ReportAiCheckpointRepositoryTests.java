@@ -8,6 +8,18 @@ import org.jooq.JSONB;
 import org.junit.jupiter.api.Test;
 
 class ReportAiCheckpointRepositoryTests {
+    @Test void remainingBudgetUsesDurableChargesAndCannotBecomeNegative() throws Exception {
+        try(var db=new JooqMockDatabase()) {
+            var repo=new ReportAiCheckpointRepository(db.dsl(),new ObjectMapper());var task=UUID.randomUUID();
+            ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("charged_seconds",30L));
+            assertThat(repo.remaining(task,40)).isEqualTo(10);
+            assertThat(db.lastExecution().bindings()).containsExactly(task);
+            ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("charged_seconds",50L));
+            assertThat(repo.remaining(task,40)).isZero();
+            db.enqueueResult(db.result(new org.jooq.Field<?>[]{org.jooq.impl.DSL.field("charged_seconds",Long.class)}));
+            assertThat(repo.remaining(task,40)).isEqualTo(40);db.verifyComplete();
+        }
+    }
     @Test void budgetsPersistAcrossAttemptsAndSettleExactlyOnce() throws Exception {
         try(var db=new JooqMockDatabase()) {
             var repository=new ReportAiCheckpointRepository(db.dsl(),new ObjectMapper());UUID task=UUID.randomUUID(),attempt=UUID.randomUUID();

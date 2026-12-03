@@ -3,6 +3,10 @@ package cn.rvport.backend.report.review;
 import cn.rvport.backend.agentruntime.*;
 import cn.rvport.backend.artifact.StoredArtifactService;
 import cn.rvport.backend.modelprofile.*;
+import cn.rvport.backend.codexprovider.AgentCliIdentity;
+import cn.rvport.backend.codexprovider.AgentExecutionFailure;
+import cn.rvport.backend.codexprovider.CodexProcessResult;
+import cn.rvport.backend.report.ReportGenerateInput;
 import cn.rvport.backend.task.TaskLogType;
 import cn.rvport.backend.worker.TaskExecutionContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,6 +69,7 @@ public class ReportAiReviewRuntime {
                 var items=plan.batches().get(index);List<AiReviewValidator.Result> batch;
                 if(cached.containsKey(index)) {
                     batch=validated(items,workspace.allowed(items),mapper.valueToTree(Map.of("results",cached.get(index))));
+                    event(context,"REPORT_AI_BATCH_REUSED",identity(context,plan,configurationDigest,index,results.size(),validatedBatches));
                 } else {
                     workspace.batch(manifest,plan,index);
                     long requested=Math.min(config.model().maxRuntimeSeconds(),budget.maxActiveSeconds()-localSeconds);
@@ -74,14 +79,35 @@ public class ReportAiReviewRuntime {
                     if(reservation.seconds()<=0)throw new ReportAiFailure("REPORT_AI_BUDGET_EXHAUSTED","EXECUTION","TIME",budget.maxActiveSeconds(),budget.maxActiveSeconds(),"seconds",true);
                     long start=System.nanoTime();
                     var activeMillis=new java.util.concurrent.atomic.AtomicLong(-1);
+                    Exception primary=null;
                     try {
+                        event(context,"REPORT_AI_BATCH_STARTED",identity(context,plan,configurationDigest,index,results.size(),validatedBatches));
                         batch=runBatch(workspace,items,config,Duration.ofSeconds(reservation.seconds()),context,activeMillis);
+                    } catch(IOException | RuntimeException | InterruptedException failure) {
+                        primary=failure;
+                        if(failure instanceof ReportAiExecutionFailure execution)
+                            execution.context(identity(context,plan,configurationDigest,index,results.size(),validatedBatches));
+                        throw failure;
                     } finally {
                         long measured=activeMillis.get();
                         long elapsed=Math.min(reservation.seconds(),measured>=0?(measured+999)/1000:
                                 Math.max(1,(System.nanoTime()-start+999_999_999L)/1_000_000_000L));
                         localSeconds=Math.addExact(localSeconds,elapsed);
-                        if(checkpoints!=null)context.publish(()->{checkpoints.settle(context.task().id(),context.attemptId(),reservation,elapsed);return null;});
+                        // 取消/失联后不得携带中断标志进入 JDBC，也不能释放已失去所有权的预占预算。
+                        if(!(primary instanceof InterruptedException || primary instanceof cn.rvport.backend.worker.TaskCancelledException
+                                || primary instanceof cn.rvport.backend.worker.TaskAttemptLostException)) {
+                        try {
+                            if(checkpoints!=null)context.publish(()->{checkpoints.settle(context.task().id(),context.attemptId(),reservation,elapsed);return null;});
+                            if(primary instanceof ReportAiExecutionFailure execution)execution.remainingBudget(checkpoints==null?budget.maxActiveSeconds()-localSeconds:
+                                    context.publish(()->checkpoints.remaining(context.task().id(),budget.maxActiveSeconds())));
+                        } catch(cn.rvport.backend.worker.TaskAttemptLostException lost) {throw lost;}
+                        catch(RuntimeException settlement) {
+                            if(primary==null)throw settlement;
+                            if(primary instanceof ReportAiExecutionFailure execution) {
+                                execution.secondary("BUDGET_SETTLEMENT");execution.remainingBudget(0);
+                            }
+                        }
+                        }
                     }
                     int batchIndex=index;
                     if(checkpoints!=null)context.publish(()->{checkpoints.save(context.task().id(),plan.digest(),configurationDigest,batchIndex,batch);return null;});
@@ -98,9 +124,30 @@ public class ReportAiReviewRuntime {
             summary.put("validatedBatches",plan.batches().size());summary.put("planDigest",plan.digest());summary.put("configurationDigest",configurationDigest);
             summary.put("skippedInheritedExcluded",scanner-plan.totalItems());summary.put("protocol",ReportAiBudget.PROTOCOL);summary.put("workspaceBytes",workspace.bytes());
             return new Reviewed(List.copyOf(results),Map.copyOf(summary));
+        } catch(ReportAiExecutionFailure failure) {
+            for(var suppressed:failure.getSuppressed())failure.secondary("CLEANUP");
+            throw failure;
         } catch(ReportAiFailure failure) {
             throw failure.context(Map.of("planDigest",plan.digest(),"totalItems",plan.totalItems(),"validatedItems",results.size(),
                     "validatedBatches",validatedBatches,"batchIndex",validatedBatches));
+        }
+    }
+    private Map<String,Object> identity(TaskExecutionContext context,ReportAiBatchPlan plan,String configurationDigest,
+            int index,int validatedItems,int validatedBatches) {
+        var values=new LinkedHashMap<String,Object>();
+        values.put("taskId",context.task().id());values.put("attemptId",context.attemptId());
+        var input=context.input(ReportGenerateInput.class);values.put("reportId",input==null?null:input.reportId());
+        values.put("planDigest",plan.digest());values.put("configurationDigest",configurationDigest);
+        values.put("batchIndex",index);values.put("batchNumber",index+1);values.put("totalBatches",plan.batches().size());
+        values.put("totalItems",plan.totalItems());values.put("validatedItems",validatedItems);values.put("validatedBatches",validatedBatches);
+        return values;
+    }
+    private void event(TaskExecutionContext context,String name,Map<String,Object> identity) throws IOException {
+        try {context.log(TaskLogType.STDOUT,name+" "+mapper.writeValueAsString(identity)+"\n");}
+        catch(cn.rvport.backend.worker.TaskAttemptLostException lost) {throw lost;}
+        catch(RuntimeException unavailable) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Report AI diagnostic event unavailable event={} taskId={} attemptId={}",
+                    name,context.task().id(),context.attemptId());
         }
     }
     private void requireConfiguration(ReportReviewManifest manifest,ModelExecutionSelection selection,TaskExecutionContext context,String expected) throws IOException {
@@ -113,16 +160,26 @@ public class ReportAiReviewRuntime {
     private List<AiReviewValidator.Result> runBatch(ReportAiWorkspace workspace,List<ReviewItemSnapshot> items,
             AgentModelRuntimeConfig config,Duration timeout,TaskExecutionContext context,java.util.concurrent.atomic.AtomicLong activeMillis) throws IOException,InterruptedException {
         context.throwIfCancellationRequested();
-        var execution=ReportAiResourceGuard.execute(workspace.root(),budget,context,()->adapters.get(config.runtime().getAgentType())
-                .run(new AgentRuntimeExecutionRequest(config.runtime(),config.model(),workspace.root(),prompt(),timeout,true)));
+        String type=config.runtime().getAgentType();
+        var cli=AgentCliIdentity.resolve(type,config.runtime().getExecutablePath());
+        String route="CODEX".equals(type)?(config.model().wireApi()==cn.rvport.backend.codexprovider.CodexProviderWireApi.CHAT?"OPENCODEX":"NATIVE_RESPONSES"):"NATIVE_ADAPTER";
+        CodexProcessResult execution;
+        try {
+            execution=ReportAiResourceGuard.execute(workspace.root(),budget,context,()->adapters.get(config.runtime().getAgentType())
+                    .run(new AgentRuntimeExecutionRequest(config.runtime(),config.model(),workspace.root(),prompt(),timeout,true)));
+        } catch(ReportAiFailure known) {throw known;}
+        catch(IOException failed) {
+            boolean notStarted=failed instanceof cn.rvport.backend.codexprovider.AgentProcessException process && process.notStarted();
+            throw new ReportAiExecutionFailure(AgentExecutionFailure.describe(notStarted?null:new CodexProcessResult(-1,false,"",""),type,cli,route));
+        }
+        catch(cn.rvport.backend.worker.TaskCancelledException | cn.rvport.backend.worker.TaskAttemptLostException control) {throw control;}
+        catch(RuntimeException failed) {
+            throw new ReportAiExecutionFailure(AgentExecutionFailure.describe(new CodexProcessResult(-1,false,"",""),type,cli,route));
+        }
         if(execution.diagnostics()!=null)activeMillis.set(Math.max(0,execution.diagnostics().executionMs()));
         context.throwIfCancellationRequested();
-        if(execution.timedOut())throw new IOException("REPORT_AI_TIMEOUT");
-        if(execution.exitCode()!=0) {
-            boolean sandbox=execution.exitCode()==126 && execution.stderr()!=null && execution.stderr().lines().anyMatch("REPORT_AI_SANDBOX_UNAVAILABLE"::equals);
-            if(sandbox)throw ReportAiFailure.invalid("REPORT_AI_SANDBOX_UNAVAILABLE");
-            throw new IOException("REPORT_AI_EXECUTION_FAILED");
-        }
+        if(execution.timedOut() || execution.exitCode()!=0 || execution.diagnostics()!=null && !execution.diagnostics().cleanupComplete())
+            throw new ReportAiExecutionFailure(AgentExecutionFailure.describe(execution,type,cli,route));
         workspace.verify();Path output=workspace.root().resolve("output"),result=output.resolve("results.jsonl");
         if(!Files.isRegularFile(result,LinkOption.NOFOLLOW_LINKS))throw ReportAiFailure.invalid("REPORT_AI_OUTPUT_INVALID");
         long outputBytes=0;

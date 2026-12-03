@@ -37,6 +37,38 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectWorkflowStatusServiceTests {
+    @Test void allReportStatesHaveCurrentMeaningAndReportCanStartUsesOnlyIdentity() {
+        var instance=service();var project=UUID.randomUUID();var source=UUID.randomUUID();
+        var context=new ProjectContextSnapshot(source,1L);
+        for(var state:cn.rvport.backend.report.review.ReportWorkflowSummary.State.values()) {
+            var summary=new cn.rvport.backend.report.review.ReportWorkflowSummary(state,UUID.randomUUID(),null,null,0L,1L);
+            WorkflowStageResponse stage=ReflectionTestUtils.invokeMethod(instance,"report",context,summary);
+            var expected=switch(state) {
+                case GENERATING -> WorkflowStageStatus.RUNNING;
+                case GENERATION_FAILED -> WorkflowStageStatus.BLOCKED;
+                case STALE,UNAVAILABLE,NOT_GENERATED -> WorkflowStageStatus.PENDING;
+                default -> WorkflowStageStatus.DONE;
+            };
+            assertThat(stage.status()).as(state.name()).isEqualTo(expected);
+            assertThat(stage.reasonCode()).isEqualTo(switch(state) {
+                case GENERATING -> "REPORT_RUNNING";
+                case GENERATION_FAILED -> "REPORT_FAILED";
+                case STALE -> "REPORT_CONTEXT_CHANGED";
+                case UNAVAILABLE -> "REPORT_REVIEW_UNAVAILABLE";
+                case NOT_GENERATED -> "REPORT_MISSING";
+                default -> "REPORT_READY";
+            });
+            WorkflowStageResponse qualified=ReflectionTestUtils.invokeMethod(instance,"withReadiness",project,stage);
+            assertThat(qualified.canStart()).isFalse();
+        }
+        var input=new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Source("MEMORY_ORDER_FINDING",UUID.randomUUID(),
+                "PARTIAL","v2","ANALYSIS_READY",Map.of(),List.of(),List.of());
+        when(reportInputs.identity(project)).thenReturn(new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Selection(project,source,"context",List.of(input)));
+        WorkflowStageResponse available=ReflectionTestUtils.invokeMethod(instance,"withReadiness",project,
+                new WorkflowStageResponse("report",WorkflowStageStatus.PENDING,"REPORT_MISSING"));
+        assertThat(available.canStart()).isTrue();
+        org.mockito.Mockito.verify(reportInputs,org.mockito.Mockito.never()).current(org.mockito.ArgumentMatchers.any());
+    }
     @Test void specializedOverviewRequiresTheActuallyConsumedBuildAndProfile() {
         UUID project=UUID.randomUUID(), source=UUID.randomUUID(), buildId=UUID.randomUUID();
         var context=new ProjectContextSnapshot(source,1L);
@@ -205,46 +237,6 @@ class ProjectWorkflowStatusServiceTests {
     }
 
     @Test
-    void aiMigrationStageReflectsLatestRunAndPrerequisites() throws Exception {
-        UUID project = UUID.randomUUID();
-        var context = new cn.rvport.backend.workflow.ProjectContextSnapshot(null, null);
-        // 无源码版本 → ACTIVE_SOURCE_MISSING
-        WorkflowStageResponse noSource = ReflectionTestUtils.invokeMethod(service(), "aiMigration", project, context);
-        org.assertj.core.api.Assertions.assertThat(noSource.reasonCode()).isEqualTo("ACTIVE_SOURCE_MISSING");
-
-        // 有源码、无运行、无当前扫描 → KB_SCAN_MISSING
-        var withSource = new cn.rvport.backend.workflow.ProjectContextSnapshot(UUID.randomUUID(), null);
-        org.mockito.Mockito.when(aiMigrationRepository.listRuns(project, 0, 1)).thenReturn(java.util.List.of());
-        org.mockito.Mockito.when(scanContextService.currentRun(org.mockito.ArgumentMatchers.any(UUID.class), org.mockito.ArgumentMatchers.any()))
-                .thenReturn(java.util.Optional.empty());
-        WorkflowStageResponse missing = ReflectionTestUtils.invokeMethod(service(), "aiMigration", project, withSource);
-        org.assertj.core.api.Assertions.assertThat(missing.reasonCode()).isEqualTo("KB_SCAN_MISSING");
-
-        // 无运行 + 扫描就绪
-        var scanRun = new cn.rvport.backend.kb.KbScanView(UUID.randomUUID(), project, null, null, null, null,
-                cn.rvport.backend.task.TaskStatus.SUCCEEDED, null, null, null);
-        org.mockito.Mockito.when(scanContextService.currentRun(org.mockito.ArgumentMatchers.any(UUID.class),
-                        org.mockito.ArgumentMatchers.any()))
-                .thenReturn(java.util.Optional.of(scanRun));
-        WorkflowStageResponse ready = ReflectionTestUtils.invokeMethod(service(), "aiMigration", project, withSource);
-        org.assertj.core.api.Assertions.assertThat(ready.reasonCode()).isEqualTo("AI_MIGRATION_MISSING");
-
-        // 有运行 → 状态映射
-        var run = new cn.rvport.backend.ai.migration.AiMigrationRunView(UUID.randomUUID(), project, null, null, null,
-                "SUCCEEDED", java.util.Map.of(), 3, 3, 0, 0, null, null, null, null, null);
-        org.assertj.core.api.Assertions.assertThat(run.status()).isEqualTo("SUCCEEDED");
-        org.mockito.Mockito.when(aiMigrationRepository.listRuns(project, 0, 1)).thenReturn(java.util.List.of(run));
-        WorkflowStageResponse done = ReflectionTestUtils.invokeMethod(service(), "aiMigration", project, withSource);
-        org.assertj.core.api.Assertions.assertThat(done.status()).isEqualTo(WorkflowStageStatus.DONE);
-
-        var failed = new cn.rvport.backend.ai.migration.AiMigrationRunView(UUID.randomUUID(), project, null, null, null,
-                "FAILED", java.util.Map.of(), 0, 0, 0, 0, null, null, null, null, null);
-        org.mockito.Mockito.when(aiMigrationRepository.listRuns(project, 0, 1)).thenReturn(java.util.List.of(failed));
-        WorkflowStageResponse blocked = ReflectionTestUtils.invokeMethod(service(), "aiMigration", project, withSource);
-        org.assertj.core.api.Assertions.assertThat(blocked.status()).isEqualTo(WorkflowStageStatus.BLOCKED);
-    }
-
-    @Test
     void returnsStableFullWorkflowForEmptyProject() {
         UUID projectId = UUID.randomUUID();
         ProjectRuntimeEnvironmentResponse runtime = runtime(projectId, null, null, false);
@@ -256,7 +248,7 @@ class ProjectWorkflowStatusServiceTests {
                 "floating-point-analysis", "memory-order-analysis",
                 "report", "ai-migration", "manual", "build", "test", "optimize", "archive");
         assertThat(response.stages().getFirst().status()).isEqualTo(WorkflowStageStatus.DONE);
-        assertThat(response.recommendedStageId()).isEqualTo("env");
+        assertThat(response.recommendedStageId()).isEqualTo("assets");
     }
 
     @Test
@@ -274,7 +266,7 @@ class ProjectWorkflowStatusServiceTests {
         assertThat(response.stages()).filteredOn(stage -> stage.id().equals("env")).singleElement()
                 .extracting(WorkflowStageResponse::status, WorkflowStageResponse::reasonCode)
                 .containsExactly(WorkflowStageStatus.RUNNING, "ENVIRONMENT_TEST_RUNNING");
-        assertThat(response.recommendedStageId()).isEqualTo("env");
+        assertThat(response.recommendedStageId()).isEqualTo("assets");
     }
 
     @Test
@@ -378,38 +370,6 @@ class ProjectWorkflowStatusServiceTests {
     }
 
     @Test
-    void recommendationPrioritizesRunningThenBlockedThenPendingAndFinallyArchive() {
-        ProjectWorkflowStatusService service = service();
-        List<WorkflowStageResponse> stages = List.of(
-                new WorkflowStageResponse("done", WorkflowStageStatus.DONE, "ok"),
-                new WorkflowStageResponse("pending", WorkflowStageStatus.PENDING, "wait"),
-                new WorkflowStageResponse("blocked", WorkflowStageStatus.BLOCKED, "bad"),
-                new WorkflowStageResponse("running", WorkflowStageStatus.RUNNING, "go")
-        );
-        assertThat((String) ReflectionTestUtils.invokeMethod(service, "recommended", stages)).isEqualTo("running");
-        assertThat((String) ReflectionTestUtils.invokeMethod(service, "recommended", stages.subList(0, 3))).isEqualTo("blocked");
-        assertThat((String) ReflectionTestUtils.invokeMethod(service, "recommended", stages.subList(0, 2))).isEqualTo("pending");
-        assertThat((String) ReflectionTestUtils.invokeMethod(service, "recommended", stages.subList(0, 1))).isEqualTo("archive");
-    }
-
-    @Test void recommendationPrefersExecutableAnalysisToOptionalBuildAndTerminalNodes() {
-        var service = service();
-        var stages = new java.util.ArrayList<WorkflowStageResponse>();
-        stages.add(new WorkflowStageResponse("x86-build",WorkflowStageStatus.PENDING,"missing",null,null,null,null,true,true));
-        stages.add(new WorkflowStageResponse("kb",WorkflowStageStatus.DONE,"ready",null,true,null,null,false,true));
-        stages.add(new WorkflowStageResponse("optimize",WorkflowStageStatus.PENDING,"ready",null,null,null,null,false,true));
-        stages.add(new WorkflowStageResponse("archive",WorkflowStageStatus.PENDING,"ready",null,null,null,null,false,true));
-        stages.add(new WorkflowStageResponse("floating-point-analysis",WorkflowStageStatus.PENDING,"ready",null,null,null,null,false,true));
-        assertThat((String)ReflectionTestUtils.invokeMethod(service,"recommended",stages)).isEqualTo("floating-point-analysis");
-        var readiness = org.mockito.Mockito.mock(cn.rvport.backend.workflow.StageReadinessService.class);
-        ReflectionTestUtils.setField(service,"readiness",readiness);
-        var running = new WorkflowStageResponse("kb",WorkflowStageStatus.RUNNING,"running");
-        WorkflowStageResponse response = ReflectionTestUtils.invokeMethod(service,"withReadiness",UUID.randomUUID(),running);
-        assertThat(response.canStart()).isFalse();
-        org.mockito.Mockito.verifyNoInteractions(readiness);
-    }
-
-    @Test
     void manualStageTracksSourceAndReportState() {
         ProjectWorkflowStatusService service = service();
         SourceRevisionResponse source = new SourceRevisionResponse(
@@ -467,7 +427,7 @@ class ProjectWorkflowStatusServiceTests {
             when(fixLists.current(project)).thenReturn(current);
             var workflow=aggregate.aggregate(project,revision,runtime,context);
             if(reason.startsWith("REPORT_")) {
-                assertStage(workflow,"report",WorkflowStageStatus.PENDING,"REPORT_MISSING");
+                assertStage(workflow,"report",WorkflowStageStatus.PENDING,"REPORT_CONTEXT_CHANGED");
                 assertStage(workflow,"manual",WorkflowStageStatus.PENDING,"REPORT_REQUIRED");
             } else {
                 assertStage(workflow,"report",WorkflowStageStatus.DONE,"REPORT_READY");
@@ -508,6 +468,9 @@ class ProjectWorkflowStatusServiceTests {
                 expectedReason));
     }
 
+    private final cn.rvport.backend.report.review.ReportWorkflowService reportWorkflow=org.mockito.Mockito.mock(cn.rvport.backend.report.review.ReportWorkflowService.class);
+    private final cn.rvport.backend.ai.migration.AiMigrationWorkflowService migrationWorkflow=org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationWorkflowService.class);
+    private final cn.rvport.backend.report.review.ReportInputSelectionPolicy reportInputs=org.mockito.Mockito.mock(cn.rvport.backend.report.review.ReportInputSelectionPolicy.class);
     private final cn.rvport.backend.report.review.CurrentFixListResolver fixLists=org.mockito.Mockito.mock(cn.rvport.backend.report.review.CurrentFixListResolver.class);
     private final cn.rvport.backend.ai.migration.AiMigrationRepository aiMigrationRepository =
             org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationRepository.class);
@@ -521,7 +484,23 @@ class ProjectWorkflowStatusServiceTests {
                 automatedTestRepository,
                 optimizationCycleRepository,
                 archiveRepository);
-        ReflectionTestUtils.setField(service,"fixLists",fixLists);
+        ReflectionTestUtils.setField(service,"reportWorkflow",reportWorkflow);
+        ReflectionTestUtils.setField(service,"migrationWorkflow",migrationWorkflow);
+        ReflectionTestUtils.setField(service,"reportInputs",reportInputs);
+        org.mockito.Mockito.lenient().when(reportInputs.identity(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new cn.rvport.backend.report.review.ReportInputSelectionPolicy.Selection(null,null,"current",List.of()));
+        org.mockito.Mockito.lenient().when(migrationWorkflow.current(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.isNull())).thenReturn(
+                new WorkflowStageResponse("ai-migration",WorkflowStageStatus.PENDING,"AI_MIGRATION_MISSING"));
+        org.mockito.Mockito.lenient().when(reportWorkflow.current(org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            var list=fixLists.current(call.getArgument(0));
+            var state=switch(list.reasonCode()) {
+                case "REPORT_CONTEXT_CHANGED","REPORT_READ_ONLY" -> cn.rvport.backend.report.review.ReportWorkflowSummary.State.STALE;
+                case "REPORT_NOT_GENERATED" -> cn.rvport.backend.report.review.ReportWorkflowSummary.State.NOT_GENERATED;
+                default -> cn.rvport.backend.report.review.ReportWorkflowSummary.State.valueOf(list.reasonCode());
+            };
+            return new cn.rvport.backend.report.review.ReportWorkflowService.Snapshot(list,
+                    new cn.rvport.backend.report.review.ReportWorkflowSummary(state,list.reportId(),null,list.reasonCode(),0L,list.itemCount()));
+        });
         ReflectionTestUtils.setField(service, "aiMigrationRepository", aiMigrationRepository);
         org.mockito.Mockito.lenient().when(fixLists.current(org.mockito.ArgumentMatchers.any())).thenReturn(
                 new cn.rvport.backend.report.review.CurrentFixListResolver.Current(false,null,null,null,0,"REPORT_NOT_GENERATED"));

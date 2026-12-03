@@ -129,11 +129,11 @@ public class ReviewWorkspaceService {
         response.put("draftVersion",draft.version()); response.putAll(availability(draft)); return response;
     }
 
-    @Transactional(readOnly=true)
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> list(UUID report,ReviewItemQuery query,UUID actor,boolean admin) {
         var draft=authorized(report,actor,admin);
         if(query.draftVersion()!=null && query.draftVersion()!=draft.version()) throw conflict("REPORT_DRAFT_CONFLICT");
-        var filtered=query.filteredPage(repository.items(report));
+        var filtered=repository.page(report,query);
         var page=filtered.page();
         Map<String,Object> response=summary(draft);
         response.put("filteredSummary",filtered.summary());
@@ -261,6 +261,7 @@ public class ReviewWorkspaceService {
     }
     private ReviewWorkspaceRepository.Draft lock(UUID report,UUID actor,boolean admin) {
         var draft=authorized(report,actor,admin); repository.lockProject(draft.projectId());
+        repository.requireProjection(report);
         return repository.draft(report).orElseThrow(()->missing("REPORT_NOT_FOUND"));
     }
     private Map<String,Object> availability(ReviewWorkspaceRepository.Draft draft) {

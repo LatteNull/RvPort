@@ -37,6 +37,7 @@ public class ReportReviewPublication {
         reviews.initializeDraft(report,current,manifest.items(),reviewed.results());
         for(var file:manifest.source().files()) files.upsertFileContext(new ReportFileContextView(UUID.randomUUID(),report,manifest.sourceRevisionId(),
                 file.fileKey(),file.path(),file.contentHash(),file.totalLines(),file.artifactId(),file.contextAvailable(),file.reasonCode(),null));
+        reviews.rebuildProjection(report,manifest);
         for(var item:manifest.items()) {
             if(!item.origin().equals("SCANNER")) continue;
             Map<String,Object> snapshot=new LinkedHashMap<>(item.originalSnapshot());

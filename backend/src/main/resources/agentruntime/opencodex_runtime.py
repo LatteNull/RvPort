@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
-from opencodex_guard import Guard
+from opencodex_guard import Guard, AdmissionRecorder
 
 
 def configuration(url, model, key, port, seconds):
@@ -23,6 +23,7 @@ def configuration(url, model, key, port, seconds):
     return {'port': port, 'hostname': '127.0.0.1', 'defaultProvider': 'rvport',
         'providers': {'rvport': {'adapter': 'openai-chat', 'baseUrl': url.rstrip('/'),
             'apiKey': key, 'models': [model], 'defaultModel': model, 'liveModels': False,
+            'preserveReasoningContentModels': [model], 'requiresReasoningPlaceholderModels': [],
             'allowPrivateNetwork': True, 'proxy': 'direct', 'openaiChatEofTolerance': False}},
         'clientIntegrations': {'codex': False, 'grok': False, 'claude-desktop': False},
         'catalogAutoRefresh': {'enabled': False}, 'oauthOpenBrowser': False,
@@ -125,7 +126,7 @@ def stop(process):
             process.wait(timeout=.5)
 
 
-def run(command, env, deadline, cancelled):
+def run(command, env, deadline, cancelled, rejection=None):
     home = Path(env['RVPORT_OCX_HOME'])
     ocx_home = home / 'proxy'
     codex_home = home / 'codex'
@@ -151,7 +152,7 @@ def run(command, env, deadline, cancelled):
         proxy = subprocess.Popen([env['RVPORT_OCX_EXECUTABLE'], 'start'], env=proxy_env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_ready(proxy, config, ocx_home, admin, deadline, cancelled)
-        guard = Guard(port, env['OPENAI_MODEL'], token, deadline)
+        guard = Guard(port, env['OPENAI_MODEL'], token, deadline, rejection)
         threading.Thread(target=guard.serve_forever, daemon=True).start()
         url = 'http://127.0.0.1:' + str(guard.server_port) + '/v1'
         codex_env = {**base, 'HOME': str(codex_home), 'CODEX_HOME': str(codex_home),
@@ -182,11 +183,15 @@ def run(command, env, deadline, cancelled):
 
 
 def main(argv, env=os.environ):
+    env = dict(env)
+    status = env.pop('RVPORT_AGENT_STATUS_FD', None)
+    fd = int(status) if status is not None else None
+    rejection = AdmissionRecorder(fd)
     cancelled = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: cancelled.set())
     signal.signal(signal.SIGINT, lambda *_: cancelled.set())
     try:
-        return run(argv, env, time.monotonic() + float(env['RVPORT_OCX_TIMEOUT_SECONDS']), cancelled)
+        return run(argv, env, time.monotonic() + float(env['RVPORT_OCX_TIMEOUT_SECONDS']), cancelled, rejection)
     except TimeoutError as error:
         print('RVPORT_OCX_READINESS_DEADLINE' if str(error) == 'PROXY_START_DEADLINE'
               else 'RVPORT_OCX_EXECUTION_DEADLINE', file=sys.stderr)
@@ -205,6 +210,9 @@ def main(argv, env=os.environ):
             signal_code = 'RVPORT_OCX_START_FAILED'
         print(signal_code, file=sys.stderr)
         return 126
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 if __name__ == '__main__':

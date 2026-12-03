@@ -17,13 +17,14 @@ public class ReportSourceWorkspaceService {
     public ReportSourceWorkspaceService(ReviewWorkspaceService access,ReviewWorkspaceRepository reviews,StoredArtifactService artifacts) {
         this.access=access; this.reviews=reviews; this.artifacts=artifacts;
     }
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PageResponse<Map<String,Object>> files(UUID report,UUID actor,boolean admin,String parentKey,String keyword,int page,int size) {
         access.authorized(report,actor,admin); pagination(page,size);
-        var manifest=reviews.manifest(report).source();
+        reviews.requireProjection(report);
         Map<String,Map<String,Object>> nodes=new TreeMap<>();
-        List<Map<String,Object>> items=reviews.items(report);
-        for(var file:manifest.files()) {
-            String[] parts=file.path().split("/"); String parent="";
+        var counts=new ReportFileCounts(reviews.fileCounts(report));
+        for(var file:reviews.sourceFiles(report)) {
+            String[] parts=file.relativePath().split("/"); String parent="";
             for(int i=0;i<parts.length;i++) {
                 String path=parent.isEmpty()?parts[i]:parent+"/"+parts[i]; boolean directory=i<parts.length-1;
                 String key=directory?directoryKey(path):file.fileKey();
@@ -31,14 +32,8 @@ public class ReportSourceWorkspaceService {
                     Map<String,Object> node=new LinkedHashMap<>(); node.put("fileKey",key); node.put("path",path); node.put("name",parts[i]);
                     node.put("parentKey",parent.isEmpty()?null:directoryKey(parent)); node.put("kind",directory?"DIRECTORY":"FILE");
                     node.put("contextAvailable",!directory && file.contextAvailable());
-                    node.put("reasonCode",directory?null:file.reasonCode());
-                    List<Map<String,Object>> related=items.stream().filter(item->directory
-                            ? item.get("fileKey")!=null && Objects.toString(item.get("relativePath"),"").startsWith(path+"/")
-                            : file.fileKey().equals(item.get("fileKey"))).toList();
-                    node.put("findingCount",related.size());
-                    node.put("pendingReviewCount",count(related,ReviewState.PENDING_REVIEW));
-                    node.put("toFixCount",count(related,ReviewState.TO_FIX));
-                    node.put("excludedCount",count(related,ReviewState.EXCLUDED));
+                    node.put("reasonCode",directory?null:file.unavailableReason());
+                    node.putAll(counts.forNode(directory,path,file.fileKey()));
                     nodes.put(path,node);
                 }
                 parent=path;
@@ -53,14 +48,14 @@ public class ReportSourceWorkspaceService {
     }
     public Map<String,Object> context(UUID report,String fileKey,UUID actor,boolean admin,Integer start,Integer end) {
         access.authorized(report,actor,admin);
-        var manifest=reviews.manifest(report).source();
-        var file=manifest.files().stream().filter(f->f.fileKey().equals(fileKey)).findFirst().orElseThrow(ReportSourceWorkspaceService::missing);
+        reviews.requireProjection(report);
+        var file=reviews.sourceFile(report,fileKey).orElseThrow(ReportSourceWorkspaceService::missing);
         int from=start==null?1:start;
         int to=end==null?(int)Math.min((long)from+499,file.totalLines()==null?0:file.totalLines()):end;
         if(from<1 || (end!=null && to<from) || (long)to-from+1>500) throw invalid();
-        Map<String,Object> response=new LinkedHashMap<>(); response.put("fileKey",fileKey); response.put("path",file.path());
-        response.put("sourceRevisionId",manifest.sourceRevisionId()); response.put("contentHash",file.contentHash()); response.put("totalLines",file.totalLines());
-        if(!file.contextAvailable() || file.artifactId()==null) return unavailable(response,file.reasonCode());
+        Map<String,Object> response=new LinkedHashMap<>(); response.put("fileKey",fileKey); response.put("path",file.relativePath());
+        response.put("sourceRevisionId",file.sourceRevisionId()); response.put("contentHash",file.contentHash()); response.put("totalLines",file.totalLines());
+        if(!file.contextAvailable() || file.artifactId()==null) return unavailable(response,file.unavailableReason());
         try(var input=artifacts.download(file.artifactId()).resource().getInputStream()) {
             byte[] bytes=input.readAllBytes();
             if(!SourceSelection.hash(bytes).equals(file.contentHash())) return unavailable(response,"SOURCE_CONTENT_CHANGED");
@@ -86,12 +81,12 @@ public class ReportSourceWorkspaceService {
     public Map<String,Object> search(UUID report,String fileKey,UUID actor,boolean admin,String keyword,boolean sensitive,int limit) {
         access.authorized(report,actor,admin);
         ReportSourceSearch.validate(keyword,limit);
-        var manifest=reviews.manifest(report).source();
-        var file=manifest.files().stream().filter(f->f.fileKey().equals(fileKey)).findFirst().orElseThrow(ReportSourceWorkspaceService::missing);
+        reviews.requireProjection(report);
+        var file=reviews.sourceFile(report,fileKey).orElseThrow(ReportSourceWorkspaceService::missing);
         Map<String,Object> response=new LinkedHashMap<>();
-        response.put("fileKey",fileKey); response.put("path",file.path());
-        response.put("sourceRevisionId",manifest.sourceRevisionId()); response.put("contentHash",file.contentHash());
-        if(!file.contextAvailable() || file.artifactId()==null) return searchUnavailable(response,file.reasonCode());
+        response.put("fileKey",fileKey); response.put("path",file.relativePath());
+        response.put("sourceRevisionId",file.sourceRevisionId()); response.put("contentHash",file.contentHash());
+        if(!file.contextAvailable() || file.artifactId()==null) return searchUnavailable(response,file.unavailableReason());
         try(var input=artifacts.download(file.artifactId()).resource().getInputStream()) {
             byte[] bytes=input.readNBytes(10*1024*1024+1);
             if(bytes.length>10*1024*1024) return searchUnavailable(response,"FILE_TOO_LARGE");
@@ -117,7 +112,6 @@ public class ReportSourceWorkspaceService {
         response.put("matches",List.of()); response.put("returnedCount",0); response.put("truncated",false); return response;
     }
     static String directoryKey(String path) { return "dir-"+SourceSelection.hash(path.getBytes(StandardCharsets.UTF_8)); }
-    private long count(List<Map<String,Object>> items,ReviewState state) { return items.stream().filter(item->state.name().equals(item.get("reviewState"))).count(); }
     private void pagination(int page,int size) { if(page<1 || size<1 || size>200) throw invalid(); }
     private static ApiException invalid() { return new ApiException(HttpStatus.BAD_REQUEST,"REPORT_REQUEST_INVALID","源码查询范围不正确"); }
     private static ApiException missing() { return new ApiException(HttpStatus.NOT_FOUND,"REPORT_SOURCE_FILE_NOT_FOUND","报告源码文件不存在"); }

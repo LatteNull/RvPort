@@ -7,6 +7,18 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class ReportSourceRepositoryTests {
+    @Test void migrationIdentitySharesSelectionWithoutLargeProjection() throws Exception {
+        UUID project=UUID.randomUUID(),source=UUID.randomUUID();
+        try(var db=new JooqMockDatabase()) {
+            var repo=new ReportSourceRepository(db.dsl(),new ReviewWorkspaceRepository(db.dsl(),new ObjectMapper()));
+            ReviewWorkspaceRepositoryTests.enqueue(db,Map.of("id",source));
+            assertThat(repo.migrationIdentity(project,source)).isPresent();
+            assertThat(db.lastExecution().sql()).contains("j.state='APPLIED'","r.status='SUCCEEDED'","migration_rollback_operations",
+                    "source_commit_records","result_schema_version","order by r.finished_at desc")
+                    .doesNotContain("j.payload","r.summary","jsonb_agg","stored_artifacts");
+            assertThat(db.lastExecution().bindings()).containsExactly(project,source,source);db.verifyComplete();
+        }
+    }
     @Test void queriesOnlySuccessfulExactContextsAndBindsUntrustedValues() throws Exception {
         UUID project=UUID.randomUUID(),source=UUID.randomUUID(),env=UUID.randomUUID(),build=UUID.randomUUID(),snapshot=UUID.randomUUID();
         try(var db=new JooqMockDatabase()) {

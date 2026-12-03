@@ -1,0 +1,16 @@
+{
+  "description": "纯假身份联调片段；响应为字段示意，完整正文不截断。",
+  "reportId": "125e42cf-7ab6-5f21-a125-7b45089a55e1",
+  "cases": [
+    {"method": "GET", "path": "/api/reports/{reportId}/source-files?page=1&pageSize=50", "expectStatus": 200, "requiredFields": ["items", "page", "pageSize", "total", "hasMore"]},
+    {"method": "GET", "path": "/api/reports/{reportId}/source-files?keyword=file099.c", "expectStatus": 200, "expectedFindingCount": 0},
+    {"method": "GET", "path": "/api/reports/{reportId}/review-items?keyword=%25_%5C&pageSize=10", "expectStatus": 200, "requiredFields": ["items", "total", "filteredSummary", "draftSummary", "draftVersion", "contextValid", "writable", "confirmationState"]},
+    {"method": "GET", "path": "/api/reports/{reportId}/review-items?keyword=hidden-search-token", "expectStatus": 200, "expectedTotal": 0},
+    {"method": "GET", "path": "/api/reports/{reportId}/review-items?page=10000", "expectStatus": 200, "expectedTotal": 800, "expectedItems": []},
+    {"method": "GET", "path": "/api/reports/{reportId}/review-items?sortBy=title&sortOrder=desc", "expectStatus": 200, "tieBreak": "id asc"},
+    {"method": "GET", "path": "/api/reports/{reportId}/review-items?pageSize=201", "expectStatus": 400, "expectedCode": "REPORT_REQUEST_INVALID"}
+  ],
+  "readinessFailure": {"status": 503, "code": "REPORT_QUERY_PROJECTION_UNAVAILABLE", "message": "报告查询索引尚未就绪", "details": {"messageEn": "The report query index is not ready"}},
+  "headers": {"Cache-Control": "no-store"},
+  "semantics": {"total": "完整过滤集合数量", "filteredSummary": "完整过滤集合统计", "draftSummary": "未受筛选影响的全局统计"}
+}

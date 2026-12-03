@@ -10,6 +10,7 @@ import tempfile
 READ = (1 << 0) | (1 << 2) | (1 << 3)
 WRITE = sum(1 << bit for bit in [1, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 UID = 65534
+DEPENDENCIES = Path("/opt/rvport/agent-cli/node_modules")
 
 
 class PathRule(ctypes.Structure):
@@ -23,13 +24,30 @@ def checked(result):
     return result
 
 
-def protect(path, writable=False):
+def trusted_dependency_link(entry, runtime):
+    """DSH 缓存仅可链接镜像中同名的只读依赖，不跟随链接进行 chmod/chown。"""
+    if runtime is None:
+        return False
+    try:
+        relative = entry.relative_to(runtime / ".dsh/profiles/node_modules")
+        if relative == Path("."):
+            return False
+        installed = DEPENDENCIES.resolve(strict=True)
+        target = entry.resolve(strict=False)
+        return target.is_relative_to(installed) and target.parts[-len(relative.parts):] == relative.parts
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def protect(path, writable=False, runtime=None):
     """ABI 1 不覆盖 truncate；root 所有权、降权和 DAC 同时保护只读输入。"""
     path = Path(path)
     for root, directories, files in os.walk(path, followlinks=False):
         current = Path(root)
         for entry in [current] + [current / name for name in directories + files]:
             if entry.is_symlink():
+                if trusted_dependency_link(entry, runtime):
+                    continue
                 raise ValueError("REPORT_AI_WORKSPACE_PATH_UNSAFE")
             os.chown(entry, UID if writable else 0, UID if writable else 0)
             mode = 0o700 if entry.is_dir() or entry.stat().st_mode & 0o111 else 0o600
@@ -51,7 +69,7 @@ def restrict(workspace):
         path.mkdir(exist_ok=True)
     (workspace / ".runtime/codex").mkdir(exist_ok=True)
     for path in writable:
-        protect(path, True)
+        protect(path, True, workspace / ".runtime" if path == workspace / ".runtime" else None)
     runtime = workspace / ".runtime"
     os.environ.update(HOME=str(runtime), TMPDIR=str(runtime), XDG_CONFIG_HOME=str(runtime / "config"),
                       XDG_CACHE_HOME=str(runtime / "cache"), XDG_DATA_HOME=str(runtime / "data"),
@@ -94,6 +112,10 @@ def main(argv):
         return self_test()
     if not argv or not os.environ.get("RVPORT_REPORT_REVIEW_SANDBOX"):
         return 126
+    status = os.environ.pop("RVPORT_AGENT_STATUS_FD", None)
+    status_fd = int(status) if status is not None else None
+    if status_fd is not None:
+        os.set_inheritable(status_fd, False)
     # 不向 Agent 继承 worker 的数据库、对象存储、凭据加密等环境变量。
     permitted = {"PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
                  "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "DEEPSEEK_API_KEY",
@@ -108,6 +130,9 @@ def main(argv):
         os.execvp(argv[0], argv)
     except (OSError, ValueError, RuntimeError):
         print("REPORT_AI_SANDBOX_UNAVAILABLE", file=sys.stderr)
+        if status_fd is not None:
+            os.write(status_fd, b"REPORT_AI_SANDBOX_UNAVAILABLE\n")
+            os.close(status_fd)
         return 126
 
 

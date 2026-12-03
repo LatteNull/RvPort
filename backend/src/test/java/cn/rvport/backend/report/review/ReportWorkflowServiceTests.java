@@ -14,7 +14,7 @@ class ReportWorkflowServiceTests {
     final ReportWorkflowService service=new ReportWorkflowService(inputs,lists,reviews);
 
     ReportWorkflowServiceTests() {
-        when(inputs.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project,source,"current",List.of()));
+        when(inputs.identity(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project,source,"current",List.of()));
     }
 
     void draft(String hash,boolean writable,UUID confirmed,UUID previous) {
@@ -26,7 +26,7 @@ class ReportWorkflowServiceTests {
 
     @Test void readsOneInputSnapshotAndPreservesUnknownCountsForMissingAndStaleData() {
         assertThat(service.current(project).reportReview().state()).isEqualTo(ReportWorkflowSummary.State.NOT_GENERATED);
-        verify(inputs).current(project);
+        verify(inputs).identity(project);
         verify(reviews).currentGeneration(project,source,"current");
         when(reviews.currentReport(project)).thenReturn(Optional.of(report));
         var missing=service.current(project);
