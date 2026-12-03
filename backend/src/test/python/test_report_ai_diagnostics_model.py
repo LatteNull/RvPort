@@ -47,6 +47,32 @@ def test_real_dsh_tool_contract_and_failure_recovery_window():
             state.control(invalid)
 
 
+def test_codex_reasoning_two_tool_turns_and_guard_limit_fixture():
+    state = model.State()
+    state.control({'reasoning': True})
+    request = {'tools': [{'function': {'name': 'exec_command'}}],
+               'messages': [{'role': 'user', 'content': 'output/results.jsonl'}]}
+    _, events = state.respond(request)
+    delta = events[0]['choices'][0]['delta']
+    assert delta['reasoning_content']
+    assert 'ROUNDTRIP_FIRST' in delta['tool_calls'][0]['function']['arguments']
+    request['messages'] += [{'role': 'assistant', 'reasoning_content': 'fixture'}, {'role': 'tool', 'content': 'ROUNDTRIP_FIRST'}]
+    _, events = state.respond(request)
+    assert 'input/reader.jar' in events[0]['choices'][0]['delta']['tool_calls'][0]['function']['arguments']
+    request['messages'].append({'role': 'tool', 'content': 'FIXTURE_TOOL_COMPLETE'})
+    _, events = state.respond(request)
+    assert events[0]['choices'][0]['delta']['content'] == 'DONE'
+    assert state.snapshot()['completed'] == 1 and state.snapshot()['replayed'] == 2
+    state.control({'mode': 'guard', 'reasoning': True, 'failAfter': 0})
+    _, events = state.respond(request)
+    assert len(events[0]['choices'][0]['delta']['reasoning_content']) > 1536*1024
+    with pytest.raises(ValueError):
+        state.control({'reasoning': 'yes'})
+    state.control({'reasoning': True})
+    _, events = state.respond({'messages': []})
+    assert events[0]['choices'][0]['delta']['reasoning_content']
+
+
 def handler(body=b'{}', path='/v1/chat/completions'):
     instance = object.__new__(model.Handler)
     instance.path = path

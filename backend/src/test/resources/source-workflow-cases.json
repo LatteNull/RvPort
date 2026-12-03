@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "source-workflow-contract.v1",
+  "scope": "仅独立本地验收；projectId、reportId、runId、commit 和 CAS 版本由本轮夹具产生",
+  "readRequests": [
+    "GET /api/projects/{projectId}/overview",
+    "GET /api/projects/{projectId}/source-workspace",
+    "GET /api/projects/{projectId}/reports/evaluation/readiness",
+    "GET /api/projects/{projectId}/task-events?afterEventId={cursor}"
+  ],
+  "guardedStages": ["assets", "kb", "rv-dependency-analysis", "memory-order-analysis", "floating-point-analysis", "report", "ai-migration", "manual"],
+  "cases": [
+    {"id":"F01","setup":"READY，当前及历史运行混排","expected":{"historyDoesNotOverrideCurrent":true,"currentReportIdentityRequired":true}},
+    {"id":"F02","setup":"AI 受控发布后、确认前","expected":{"state":"BASELINE_PENDING","recommendedStageId":"assets","guardedStatus":"PENDING","reasonCode":"SOURCE_BASELINE_PENDING","historicalTaskStatus":"SUCCEEDED","reportReview":null}},
+    {"id":"F03","setup":"人工保存或后续导入发布","request":"POST /api/projects/{projectId}/source-workspace/repair-sessions/{sessionId}/commits","expected":{"state":"BASELINE_PENDING","recommendedStageId":"assets","guardedStatus":"PENDING","aiOriginMustNotBeInvented":true}},
+    {"id":"F04","setup":"确认新基线 NONE","request":{"method":"POST","path":"/api/projects/{projectId}/source-workspace/baseline-confirmations","body":{"expectedHeadCommit":"{headCommit}","expectedBaselineCommit":"{baselineCommit}","expectedWorkspaceVersion":"{workspaceVersion}","afterConfirm":"NONE"}},"expected":{"state":"READY","assetsStatus":"DONE","chainId":null,"oldResultsDoNotCompleteNewCycle":true}},
+    {"id":"F05","setup":"确认新基线并自动生成报告","modes":["KB_STANDARD","KB_AI_ENHANCED"],"expected":{"inheritsActor":true,"idempotentChain":true,"statusFollowsActualTasks":true}},
+    {"id":"F06","setup":"AI 自身 EDITING","expected":{"state":"EDITING","aiMigrationStatus":"RUNNING","reasonCode":"AI_MIGRATION_OWN_EDITING","canStart":false,"validAttemptLeaseAndReportRequired":true}},
+    {"id":"F07","setup":"同源码换报告、Context、投影或缺失冻结身份","expected":{"aiMigrationStatus":"PENDING","allowedReasons":["AI_MIGRATION_CONTEXT_CHANGED","AI_MIGRATION_INPUT_IDENTITY_UNAVAILABLE"]}},
+    {"id":"F08","setup":"NO_CHANGES、marker、失败取消、合法部分成功、回滚恢复","expected":{"taskHistoryUnchanged":true,"onlyProjectPublicationChangesHead":true,"noModelReplayOnRead":true}},
+    {"id":"F09","setup":"未初始化、恢复中、放弃编辑","expected":{"uninitializedAssetsStatus":"PENDING","recoveryAssetsStatus":"BLOCKED","recomputedAfterAbort":true,"bilingualReasonsRequired":true}},
+    {"id":"F10","setup":"发布确认、并发读取、SSE 重连及重复乱序","expected":{"changedFields":["sourceWorkspace","readiness"],"afterCommitOnly":true,"authoritativeReread":true,"consistentSnapshot":true}},
+    {"id":"F11","setup":"空/非空清单、PARTIAL、非 KB 来源及运行支线","expected":{"reportCanBeReadyWithoutKbOrX86":true,"confirmationNotRequiredForAiMigration":true,"branchDoesNotPreemptReport":true}},
+    {"id":"F12","setup":"至少 800 条及大报告快照","expected":{"minimumItems":800,"noFullManifestOrItemsOrDiff":true,"noPerItemQueries":true}},
+    {"id":"F13","setup":"所有者、管理员及其他普通用户","expected":{"projectAccessRequired":true,"personalBindingUsesCurrentActor":true,"historicalDetailsKeepPermissions":true}}
+  ]
+}

@@ -117,11 +117,12 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
                 }
             }
         }
-        String signal=controlledSignal(status);
+        var control = ControlledAgentStatus.read(status);
+        String signal=control.signal();
         ProcessExecutionDiagnostics diagnostics = new ProcessExecutionDiagnostics(timeout.toMillis(), executionMs,
                 TimeUnit.NANOSECONDS.toMillis(cleanup.elapsedNanos()),
                 TimeUnit.NANOSECONDS.toMillis(execution.elapsedNanos()), !tree.alive()
-                        && !signal.equals("AGENT_SUPERVISOR_CLEANUP_INCOMPLETE"), process.isAlive() ? null : process.exitValue(), "SUPERVISOR", stdinFailure.get() != null, collector.capture("STDOUT"), collector.capture("STDERR"), signal);
+                        && !control.cleanupIncomplete(), process.isAlive() ? null : process.exitValue(), "SUPERVISOR", stdinFailure.get() != null, collector.capture("STDOUT"), collector.capture("STDERR"), signal);
         if (!finished) {
             return new CodexProcessResult(-1, true, collector.text("STDOUT"), collector.text("STDERR"), collector.mergedOutput(), diagnostics);
         }
@@ -146,12 +147,7 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
     }
 
     static String controlledSignal(Path status) {
-        try (var input = java.nio.file.Files.newInputStream(status)) {
-            String value = new String(input.readNBytes(1024), StandardCharsets.US_ASCII);
-            return value.lines().filter(java.util.Set.of("AGENT_SUPERVISOR_START_FAILED", "AGENT_SUPERVISOR_UNAVAILABLE",
-                    "AGENT_SUPERVISOR_COMMAND_REQUIRED", "AGENT_SUPERVISOR_CLEANUP_INCOMPLETE", "REPORT_AI_SANDBOX_UNAVAILABLE")::contains)
-                    .reduce((first, last) -> last).orElse("UNKNOWN");
-        } catch(IOException unavailable) {return "UNKNOWN";}
+        return ControlledAgentStatus.read(status).signal();
     }
 
     static void removeTemporary(Path path) {

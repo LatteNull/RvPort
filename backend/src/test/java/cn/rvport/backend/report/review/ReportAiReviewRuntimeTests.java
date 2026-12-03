@@ -18,6 +18,47 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 
 class ReportAiReviewRuntimeTests {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={0,1})
+    void bridgeRejectionKeepsRealBatchAndNeverSavesFailedOutput(int failedBatch) throws Exception {
+        var selected=models.resolveExecution(actor,project,profile,runtime);
+        selected.runtime().setAgentType("CODEX");
+        when(registry.get("CODEX")).thenReturn(adapter);
+        var base=manifest(ReportMode.AI_ENHANCED,"src/a.c",1,ReviewState.PENDING_REVIEW);
+        var items=new ArrayList<ReviewItemSnapshot>();
+        for(int index=1;index<=65;index++)items.add(new ReviewItemSnapshot(new UUID(0,index),"SCANNER","KB_FINDING",
+                revision,new UUID(1,index),"identity"+index,"evidence",Map.of("riskLevel","LOW"),"候选","Candidate",
+                "key","src/a.c",1,1,1,1,hash,null,null,new ReviewDecision(ReviewState.PENDING_REVIEW,null,null),null,Map.of(),actor));
+        var manifest=new ReportReviewManifest(project,revision,"ctx",ReportMode.AI_ENHANCED,null,base.source(),items,null,null);
+        var repository=mock(ReportAiCheckpointRepository.class);
+        when(repository.reserve(any(),any(),anyLong(),anyLong())).thenReturn(new ReportAiCheckpointRepository.Reservation(UUID.randomUUID(),15));
+        when(context.publish(any())).thenAnswer(call->((java.util.function.Supplier<?>)call.getArgument(0)).get());
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        when(adapter.run(any())).thenAnswer(call->{
+            AgentRuntimeExecutionRequest request=call.getArgument(0);
+            if(calls.getAndIncrement()==failedBatch)return new CodexProcessResult(1,false,"PRIVATE","PRIVATE","PRIVATE",
+                    new ProcessExecutionDiagnostics(15000,100,10,110,true,1,"SUPERVISOR",false,null,null,"BRIDGE_ADMISSION:REASONING_ENVELOPE_INVALID"));
+            List<String> lines=new ArrayList<>();
+            for(String line:Files.readAllLines(request.workspace().resolve("input/findings.jsonl"))) {
+                var row=json.readTree(line);
+                lines.add(json.writeValueAsString(Map.of("inputId",row.path("inputId").asText(),"verdict","CONFIRMED_ISSUE",
+                        "reason","已核对源码","reasonEn","Source checked","evidenceRefs",row.path("evidenceRefs"))));
+            }
+            Files.write(request.workspace().resolve("output/results.jsonl"),lines);
+            return new CodexProcessResult(0,false,"","");
+        });
+        var runner=new ReportAiReviewRuntime(models,registry,artifacts,json,repository);
+        assertThatThrownBy(()->runner.run(manifest,selection,context)).isInstanceOfSatisfying(ReportAiExecutionFailure.class,failure->{
+            assertThat(failure.getMessage()).isEqualTo("REPORT_AI_BRIDGE_REQUEST_INVALID");
+            assertThat(failure.retryable()).isFalse();
+            assertThat(failure.diagnostics()).containsEntry("batchIndex",failedBatch).containsEntry("totalBatches",3)
+                    .containsEntry("validatedItems",failedBatch*32).containsEntry("attemptId",context.attemptId())
+                    .containsEntry("reasonCode","REASONING_ENVELOPE_INVALID");
+            assertThat(failure.diagnostics().toString()).doesNotContain("PRIVATE");
+        });
+        verify(repository,times(failedBatch)).save(any(),any(),any(),anyInt(),anyList());
+        assertThat(calls.get()).isEqualTo(failedBatch+1);
+    }
     @Test void settlementFailureCannotReplaceExecutionOrCancellationAndLostAttemptStillWins() throws Exception {
         var repository=mock(ReportAiCheckpointRepository.class);
         when(repository.reserve(any(),any(),anyLong(),anyLong())).thenReturn(new ReportAiCheckpointRepository.Reservation(UUID.randomUUID(),15));

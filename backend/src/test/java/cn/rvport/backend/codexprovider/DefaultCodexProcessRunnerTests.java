@@ -18,7 +18,7 @@ class DefaultCodexProcessRunnerTests {
         Path root=Files.createTempDirectory("runner-control-test-");
         assertThat(DefaultCodexProcessRunner.controlledSignal(root.resolve("absent"))).isEqualTo("UNKNOWN");
         Path status=Files.writeString(root.resolve("status"),"private text\nAGENT_SUPERVISOR_START_FAILED\nREPORT_AI_SANDBOX_UNAVAILABLE\n");
-        assertThat(DefaultCodexProcessRunner.controlledSignal(status)).isEqualTo("REPORT_AI_SANDBOX_UNAVAILABLE");
+        assertThat(DefaultCodexProcessRunner.controlledSignal(status)).isEqualTo("UNKNOWN");
         DefaultCodexProcessRunner.removeTemporary(root);
         assertThat(Files.exists(status)).isTrue();
         DefaultCodexProcessRunner.removeTemporary(status);

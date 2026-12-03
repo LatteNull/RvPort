@@ -26,7 +26,13 @@ public final class AgentExecutionFailure {
         String signal = measured == null ? "UNKNOWN" : measured.controlledSignal();
         String source = "UNKNOWN".equals(signal) ? "UNKNOWN" : "CONTROL_CHANNEL";
         String category = "UNKNOWN", component = "UNKNOWN";
+        String bridgeReason = "OPENCODEX".equals(route) ? ControlledAgentStatus.reason(signal) : null;
         if (result == null) { category = "CONFIGURATION"; component = "AGENT_START"; signal = "PROCESS_START_FAILED"; source = "BACKEND"; }
+        else if (bridgeReason != null) {
+            category = "INVALID_REQUEST"; component = "BRIDGE_ADMISSION";
+            map.put("phase", "REQUEST_ADMISSION"); map.put("reasonCode", bridgeReason);
+            if (!measured.cleanupComplete()) map.put("secondaryFailures", java.util.List.of("CLEANUP"));
+        }
         else if (measured != null && !measured.cleanupComplete()) { category = "CLEANUP"; component = "CLEANUP"; signal = "CLEANUP_INCOMPLETE"; source = "BACKEND"; }
         else if (result.timedOut()) { category = "TIMEOUT"; component = "EXECUTION"; signal = "EXECUTION_DEADLINE"; source = "BACKEND"; }
         else if ("REPORT_AI_SANDBOX_UNAVAILABLE".equals(signal)) { category = "SANDBOX"; component = "SANDBOX"; }
@@ -55,7 +61,7 @@ public final class AgentExecutionFailure {
             }
         }
         boolean retryable = !java.util.Set.of("CONFIGURATION", "SANDBOX", "AUTHENTICATION", "INVALID_REQUEST", "CLEANUP").contains(category);
-        String code = "SANDBOX".equals(category) ? "REPORT_AI_SANDBOX_UNAVAILABLE" : result != null && result.timedOut() ? "REPORT_AI_TIMEOUT" : "REPORT_AI_EXECUTION_FAILED";
+        String code = "BRIDGE_ADMISSION".equals(component) ? "REPORT_AI_BRIDGE_REQUEST_INVALID" : "SANDBOX".equals(category) ? "REPORT_AI_SANDBOX_UNAVAILABLE" : result != null && result.timedOut() ? "REPORT_AI_TIMEOUT" : "REPORT_AI_EXECUTION_FAILED";
         map.put("errorCode", code); map.put("component", component); map.put("category", category);
         map.put("observedSignal", signal); map.put("signalSource", source); map.put("retryable", retryable);
         String chinese = switch(category) {
@@ -71,7 +77,8 @@ public final class AgentExecutionFailure {
             case "CLEANUP" -> "Agent 进程清理未完成";
             default -> "Agent 执行失败，尚无可信根因证据";
         };
-        map.put("message", chinese); map.put("messageEn", "Agent execution failure: " + category + "; only observed facts are recorded");
+        map.put("message", "BRIDGE_ADMISSION".equals(component) ? "Agent 请求未通过桥接准入校验，请检查运行时兼容性" : chinese);
+        map.put("messageEn", "BRIDGE_ADMISSION".equals(component) ? "Agent request rejected by bridge admission; check runtime compatibility" : "Agent execution failure: " + category + "; only observed facts are recorded");
         map.put("recoveryAction", retryable ? "BOUNDED_RETRY" : "CHECK_CONFIGURATION_OR_RUNTIME");
         map.put("recoveryMessage", retryable ? "在剩余次数及累计预算内恢复；持续失败时检查安全诊断" : "检查个人模型配置或执行环境后手动重新发起");
         map.put("recoveryMessageEn", retryable ? "Resume within remaining attempts and cumulative budget; inspect diagnostics if persistent" : "Check personal model configuration or execution environment before starting a new task");

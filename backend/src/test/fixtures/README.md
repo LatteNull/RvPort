@@ -119,3 +119,18 @@ python3 src/test/fixtures/check_python_coverage.py /tmp/python.json
 ```
 
 在已运行的 worker 中使用固定 Bun/包执行 `OPENCODEX_PACKAGE_ROOT=/opt/rvport/opencodex/node_modules/@bitkyc08/opencodex /opt/rvport/opencodex/node_modules/.bin/bun test /tmp/report-workflow/fixtures/opencodex_patch.test.js`。导出本轮报告、日志和镜像标识后，删除本轮测试容器，执行 `docker compose @cfg down --volumes` 和 `docker network rm "$p-infra"`。新一轮使用空资源重新初始化。
+
+### Codex 推理往返与报告失败诊断
+
+`report_ai_diagnostics_model.py` 只能在独立验收网络启动，设置 `RVPORT_ACCEPTANCE_PROJECT=rvport-codex-reasoning`（也兼容原诊断验收项目）。POST `/control` 支持 `reasoning=true`，使模型在工具调用前返回固定推理文本，并统计后续请求中的 `replayed` 数量。真实 Codex 先读取 manifest，再通过 reader.jar 分页读取证据和源码并写入结果。`mode=guard,failAfter=1` 在第二批返回有界的大推理载荷，触发下一轮整体请求超限；应得到不可重试的 `BODY_LIMIT`，保留第一批检查点但不发布报告。`mode=recover` 注入临时失败，观察任务真实失败诊断后发送 `{"release":true}` 恢复；不得仅以模型已收到请求推断任务已失败。
+
+22 项、72 项三批、800 项二十五批均须经正常扫描和报告 API 生成；真实上游复跑与本地模型验收分开记录。模型只提供协议与执行夹具，不代表 AI 判断质量。不得把真实密钥、推理正文或用户源码复制进此目录。
+
+除了前述生产 Python 统计，新增/复用夹具须另行采集。在 unit-test 容器的 `/workspace/backend` 执行：
+
+```sh
+PYTHONPATH=/workspace/tools/memory-order-analyzer/python:/workspace/backend/src/test/fixtures python3 -m coverage run --branch --source=src/main/resources/analysis,src/main/resources/bitcode,src/main/resources/agentruntime,agent-cli,report_ai_diagnostics_model,source_baseline_model -m pytest -q src/test/python
+python3 -m coverage json -o /tmp/python-with-fixtures.json
+```
+
+逐文件检查 covered_lines/num_statements 与 covered_branches/num_branches 均至少 90%。该扩展报告不能替代 `coverage_gate.py` 要求的精确生产源码范围报告；两份报告都保留。真实 CLI 入口使用 `agent_runtime_acceptance.py`，自定义工具的 catalog 路径是 `src/test/resources/agentruntime/codex-fixture-model.json`；`opencodex_protocol_acceptance.py` 回归流式协议、终态及第三方已批准补丁。

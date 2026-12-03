@@ -16,6 +16,27 @@ import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
 
 class ReportReviewRuntimeServiceTests {
+    @Test void bridgeFailureUsesExistingReportTaskAndLogContractWithoutPublication() throws Exception {
+        var process=new cn.rvport.backend.codexprovider.CodexProcessResult(1,false,"PRIVATE","PRIVATE","PRIVATE",
+                new cn.rvport.backend.codexprovider.ProcessExecutionDiagnostics(1000,20,2,22,true,1,"SUPERVISOR",false,null,null,
+                        "BRIDGE_ADMISSION:REASONING_ENVELOPE_INVALID"));
+        var failure=new ReportAiExecutionFailure(cn.rvport.backend.codexprovider.AgentExecutionFailure.describe(process,"CODEX",
+                cn.rvport.backend.codexprovider.AgentCliIdentity.unknown(),"OPENCODEX"));
+        when(ai.run(manifest,bound,ctx)).thenThrow(failure);
+        assertThatThrownBy(()->service.generate(input,ctx)).isInstanceOfSatisfying(TaskExecutionException.class,error->{
+            assertThat(error.errorCode()).isEqualTo("REPORT_AI_BRIDGE_REQUEST_INVALID");
+            assertThat(new TaskRetryPolicy().shouldRetry(error.errorCode(),error)).isFalse();
+        });
+        var summary=ArgumentCaptor.forClass(Map.class);
+        verify(reports).updateStatus(eq(report),eq(TaskStatus.FAILED),summary.capture());
+        assertThat(summary.getValue()).containsEntry("errorCode","REPORT_AI_BRIDGE_REQUEST_INVALID");
+        assertThat(failure.diagnostics()).containsEntry("reportId",report).containsEntry("attemptId",ctx.attemptId()).containsEntry("batchIndex",null);
+        var review=ArgumentCaptor.forClass(Map.class);verify(reviews).finish(eq(report),eq("NOT_PUBLISHED"),review.capture());
+        assertThat(review.getValue().get("diagnostics")).isEqualTo(summary.getValue().get("diagnostics"));
+        var logged=ArgumentCaptor.forClass(String.class);verify(ctx).log(eq(TaskLogType.STDERR),logged.capture());
+        assertThat(logged.getValue()).contains("REASONING_ENVELOPE_INVALID").doesNotContain("PRIVATE");
+        verifyNoInteractions(publication,artifacts);
+    }
     @Test void executionDiagnosticPersistsRealAttemptAndSameSafeSnapshotInBothSummaries() throws Exception {
         var facts=cn.rvport.backend.codexprovider.AgentExecutionFailure.describe(new cn.rvport.backend.codexprovider.CodexProcessResult(1,false,"PRIVATE prompt","PRIVATE key"),
                 "DEEPSEEK_HARNESS",cn.rvport.backend.codexprovider.AgentCliIdentity.unknown(),"NATIVE_ADAPTER");

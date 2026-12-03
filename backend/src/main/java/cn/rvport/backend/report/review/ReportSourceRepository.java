@@ -16,7 +16,15 @@ public class ReportSourceRepository {
 
     /** 第五来源只提供已协调的迁移结果来源事实，绑定实际输入和结果源码，不生成新缺陷。 */
     public Optional<Map<String,Object>> migration(UUID project, UUID source) {
-        return dsl.fetchOptional("""
+        return migration(project,source,true);
+    }
+
+    public Optional<Map<String,Object>> migrationIdentity(UUID project, UUID source) {
+        return migration(project,source,false);
+    }
+
+    private Optional<Map<String,Object>> migration(UUID project, UUID source,boolean details) {
+        String projection=details?"""
                 select r.id,r.status,r.finished_at,r.scan_run_id,r.item_count,r.done_count,r.pending_count,
                     r.summary,'ai-migration-result.v2:'||j.result_version||':'||coalesce(p.operation_id::text,'NO_CHANGES') as result_schema_version,
                     v.project_base_commit as input_commit,coalesce(p.project_result_commit,v.project_base_commit) as result_commit,
@@ -27,6 +35,10 @@ public class ReportSourceRepository {
                          and a.artifact_type in ('MIGRATION_DIFF_V'||coalesce(p.artifact_version,1),
                            'MIGRATION_SOURCE_V'||coalesce(p.artifact_version,1),'MIGRATION_PATCH_SERIES_V'||coalesce(p.artifact_version,1),'MIGRATION_RESULT_V1')) as artifacts,
                     r.source_revision_id as input_source_revision_id,c.revision_id as result_source_revision_id
+                """:"""
+                select r.id,r.status,'ai-migration-result.v2:'||j.result_version||':'||coalesce(p.operation_id::text,'NO_CHANGES') as result_schema_version
+                """;
+        return dsl.fetchOptional(projection+"""
                   from ai_migration_runs r join source_ai_validated_results v on v.run_id=r.id and v.response is not null
                   join report_migration_projection_jobs j on j.run_id=r.id and j.report_id=r.report_id and j.state='APPLIED'
                   left join source_migration_publications p on p.run_id=r.id and p.result_version=j.result_version

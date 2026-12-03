@@ -24,7 +24,7 @@ public class ReportWorkflowService {
     public record Snapshot(CurrentFixListResolver.Current currentFixList, ReportWorkflowSummary reportReview) { }
 
     public Snapshot current(UUID project) {
-        var selected = inputs.current(project);
+        var selected = inputs.identity(project);
         var list = fixLists.current(project, selected.contextHash());
         var generation = reviews.currentGeneration(project, selected.sourceRevisionId(), selected.contextHash()).orElse(null);
         if (generation != null && Set.of(TaskStatus.PENDING, TaskStatus.QUEUED, TaskStatus.RUNNING).contains(generation.status())) {

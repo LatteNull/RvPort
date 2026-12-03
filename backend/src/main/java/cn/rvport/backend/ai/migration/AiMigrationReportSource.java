@@ -49,12 +49,10 @@ public class AiMigrationReportSource {
         return Optional.of(new ReportItems(reportId.get(), draft.contextHash(), reviews.migrationItems(reportId.get()),draft.reviewRevision(),draft.migrationProjectionVersion()));
     }
 
-    /** 创建资格：current 报告存在且可投影条目（SCANNER 且带 scannerFindingId）大于零。 */
+    /** overview 与创建入口共用可投影计数，包含有效人工条目并应用扫描证据过滤。 */
     public Optional<CurrentReport> eligible(UUID projectId) {
-        return reviews.currentReport(projectId).map(report -> {
-            var draft = requireCurrent(projectId, report);
-            return new CurrentReport(report, draft.contextHash(), reviews.migrationItemCount(report),draft.reviewRevision(),draft.migrationProjectionVersion());
-        });
+        return readiness(projectId).map(current -> new CurrentReport(current.reportId(), current.contextHash(),
+                current.projectableCount(), current.reviewRevision(), current.migrationProjectionVersion()));
     }
 
     /**
@@ -77,7 +75,7 @@ public class AiMigrationReportSource {
             long reviewRevision, long migrationProjectionVersion) { }
 
     private ReviewWorkspaceRepository.Draft requireCurrent(UUID projectId, UUID reportId) {
-        var current = policy.current(projectId);
+        var current = policy.identity(projectId);
         var draft = reviews.draft(reportId).orElseThrow(() -> stale("报告复核记录不存在 / Report draft unavailable"));
         if (!projectId.equals(draft.projectId()) || !"CURRENT".equals(draft.publishState())
                 || !java.util.Objects.equals(current.sourceRevisionId(), draft.sourceRevisionId())

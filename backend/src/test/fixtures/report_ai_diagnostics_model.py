@@ -23,6 +23,8 @@ class State:
         self.mode = 'success'
         self.fail_after = 3
         self.released = False
+        self.reasoning = False
+        self.replayed = 0
 
     def respond(self, request):
         with self.lock:
@@ -34,6 +36,23 @@ class State:
                 self.failed += 1
                 return 503, None
             events = completion_events(request)
+            if self.reasoning:
+                messages = request.get('messages', [])
+                self.replayed += sum(bool(message.get('reasoning_content')) for message in messages)
+                returned = [message for message in messages if message.get('role') == 'tool']
+                shell = next((tool['function']['name'] for tool in request.get('tools', [])
+                              if tool.get('function', {}).get('name') == 'exec_command'), None)
+                if shell and not returned:
+                    events[0]['choices'][0]['delta'] = {'tool_calls': [{'index': 0, 'id': 'fixture_read_manifest',
+                        'type': 'function', 'function': {'name': shell, 'arguments': json.dumps({
+                            'cmd': 'test -r input/manifest.json && echo ROUNDTRIP_FIRST',
+                            'yield_time_ms': 1000, 'max_output_tokens': 128})}}]}
+                    events[-1]['choices'][0]['finish_reason'] = 'tool_calls'
+                elif returned and 'ROUNDTRIP_FIRST' in json.dumps(returned[-1]) and 'FIXTURE_TOOL_COMPLETE' not in json.dumps(returned[-1]):
+                    events = completion_events({**request, 'messages': [message for message in messages if message.get('role') != 'tool']})
+                events[0]['choices'][0]['delta']['reasoning_content'] = (
+                    'x' * (1600 * 1024) if self.mode == 'guard' and self.completed >= self.fail_after
+                    else 'Local fixture reasoning; not a real model conclusion')
             delta = events[0]['choices'][0]['delta']
             for call in delta.get('tool_calls', []):
                 function = call['function']
@@ -48,7 +67,7 @@ class State:
     def snapshot(self):
         with self.lock:
             return dict(requests=self.requests, completed=self.completed, failed=self.failed,
-                        mode=self.mode, released=self.released)
+                        mode=self.mode, released=self.released, reasoning=self.reasoning, replayed=self.replayed)
 
     def control(self, body):
         with self.lock:
@@ -57,9 +76,12 @@ class State:
                 return
             mode = body.get('mode', 'success')
             count = body.get('failAfter', 3)
-            if mode not in ('success', 'auth', 'recover', 'service') or not isinstance(count, int) or not 0 <= count <= 100:
+            if mode not in ('success', 'auth', 'recover', 'service', 'guard') or not isinstance(count, int) or not 0 <= count <= 100:
                 raise ValueError('invalid fixture control')
+            if not isinstance(body.get('reasoning', False), bool):
+                raise ValueError('invalid fixture reasoning control')
             self.requests = self.completed = self.failed = 0
+            self.reasoning, self.replayed = body.get('reasoning', False), 0
             self.mode, self.fail_after, self.released = mode, count, False
 
 
@@ -101,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve():
-    if os.environ.get('RVPORT_ACCEPTANCE_PROJECT') != 'rvport-report-ai-diagnostics':
+    if os.environ.get('RVPORT_ACCEPTANCE_PROJECT') not in ('rvport-report-ai-diagnostics', 'rvport-codex-reasoning'):
         raise SystemExit('Only isolated report diagnostics acceptance resources are allowed')
     server = ThreadingHTTPServer(('0.0.0.0', 8000), Handler)
     server.state = State()

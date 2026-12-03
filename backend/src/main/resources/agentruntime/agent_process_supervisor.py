@@ -92,8 +92,10 @@ def run(argv, fd=None):
     signal.signal(signal.SIGINT, cancel)
     try:
         env = dict(os.environ)
+        managed_bridge = env.pop("RVPORT_AGENT_MANAGED_BRIDGE", None) == "OPENCODEX_V1"
+        env.pop("RVPORT_AGENT_STATUS_FD", None)
         passed = ()
-        if fd is not None and "RVPORT_REPORT_REVIEW_SANDBOX" in env:
+        if fd is not None and (managed_bridge or "RVPORT_REPORT_REVIEW_SANDBOX" in env):
             env["RVPORT_AGENT_STATUS_FD"] = str(fd)
             passed = (fd,)
         process = subprocess.Popen(argv, start_new_session=True, env=env, pass_fds=passed)

@@ -159,7 +159,7 @@ class ProjectServiceTests {
         when(sourceService.activeSource(projectId)).thenReturn(null);
         when(projectRuntimeEnvironmentService.summary(projectId)).thenReturn(runtime);
         when(projectContextService.snapshot(projectId)).thenReturn(context);
-        when(workflowStatusService.aggregate(projectId, null, runtime, context)).thenReturn(workflow);
+        when(workflowStatusService.aggregate(projectId, null, runtime, context,actorId)).thenReturn(workflow);
         when(taskEventService.latestEventId(projectId)).thenReturn(57L);
         when(taskRepository.list(projectId, null, null, 1, 5)).thenReturn(List.of());
 
@@ -171,6 +171,38 @@ class ProjectServiceTests {
         assertThat(response.workflow().recommendedStageId()).isEqualTo(ProjectWorkflowStatusService.ENV);
         assertThat(response.recentTasks()).isEmpty();
         assertThat(response.latestTaskEventId()).isEqualTo(57L);
+    }
+
+    @Test void sourceCommitEventRefreshChangesCurrentStagesButPreservesSuccessfulTask() {
+        var service=service();var projectId=UUID.randomUUID();var actor=UUID.randomUUID();
+        var workspaces=org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceWorkspaceQueryService.class);
+        ReflectionTestUtils.setField(service,"sourceWorkspaces",workspaces);
+        var context=new ProjectContextSnapshot(UUID.randomUUID(),1L);
+        var history=task(projectId,OffsetDateTime.now());
+        var stages=List.of("assets","kb","report","ai-migration","manual").stream().map(id->
+                new ProjectOverviewResponse.WorkflowStageResponse(id,ProjectOverviewResponse.WorkflowStageStatus.DONE,"HISTORICAL_READY")).toList();
+        var workflow=new ProjectOverviewResponse.WorkflowResponse("manual",stages);
+        when(projectAccessService.requireProjectAccess(projectId,actor,false)).thenReturn(project(projectId,actor));
+        when(projectContextService.snapshot(projectId)).thenReturn(context);
+        when(workflowStatusService.aggregate(eq(projectId),org.mockito.ArgumentMatchers.isNull(),any(),eq(context),eq(actor))).thenReturn(workflow);
+        when(taskRepository.list(projectId,null,null,1,5)).thenReturn(List.of(history));
+        when(taskEventService.latestEventId(projectId)).thenReturn(10L,11L,11L);
+        when(workspaces.facts(projectId,actor)).thenReturn(Map.of("state","READY"),
+                Map.of("state","BASELINE_PENDING"),Map.of("state","BASELINE_PENDING"));
+        var before=service.overview(projectId,actor,false);assertThat(before.workflow()).isSameAs(workflow);
+        for(int replay=0;replay<2;replay++) {
+            var after=service.overview(projectId,actor,false);
+            assertThat(after.workflow().recommendedStageId()).isEqualTo("assets");
+            assertThat(after.workflow().stages()).allSatisfy(stage->{
+                assertThat(stage.status()).isEqualTo(ProjectOverviewResponse.WorkflowStageStatus.PENDING);
+                assertThat(stage.reasonCode()).isEqualTo("SOURCE_BASELINE_PENDING");
+            });
+            assertThat(after.recentTasks()).singleElement().satisfies(task->{
+                assertThat(task.id()).isEqualTo(history.id());assertThat(task.status()).isEqualTo(TaskStatus.SUCCEEDED);
+            });
+            assertThat(after.latestTaskEventId()).isEqualTo(11L);
+        }
+        org.mockito.Mockito.verifyNoInteractions(auditLogService);
     }
 
     @Test
@@ -189,7 +221,7 @@ class ProjectServiceTests {
         when(sourceService.activeSource(projectId)).thenReturn(null);
         when(projectRuntimeEnvironmentService.summary(projectId)).thenReturn(runtime);
         when(projectContextService.snapshot(projectId)).thenReturn(context);
-        when(workflowStatusService.aggregate(projectId, null, runtime, context)).thenReturn(workflow);
+        when(workflowStatusService.aggregate(projectId, null, runtime, context,actorId)).thenReturn(workflow);
         when(taskRepository.list(projectId, null, null, 1, 5)).thenReturn(List.of(newest, older));
 
         ProjectOverviewResponse response = service.overview(projectId, actorId, false);
@@ -235,12 +267,12 @@ class ProjectServiceTests {
         var workflow=new ProjectOverviewResponse.WorkflowResponse("report",List.of(),null,summary);
         when(projectAccessService.requireProjectAccess(projectId,actor,admin)).thenReturn(project(projectId,actor));
         when(projectContextService.snapshot(projectId)).thenReturn(context);
-        when(workflowStatusService.aggregate(eq(projectId),org.mockito.ArgumentMatchers.isNull(),any(),eq(context))).thenReturn(workflow);
+        when(workflowStatusService.aggregate(eq(projectId),org.mockito.ArgumentMatchers.isNull(),any(),eq(context),eq(actor))).thenReturn(workflow);
         var response=service.overview(projectId,actor,admin);
         assertThat(response.workflow().reportReview()).isSameAs(summary);
         var order=org.mockito.Mockito.inOrder(projectAccessService,workflowStatusService);
         order.verify(projectAccessService).requireProjectAccess(projectId,actor,admin);
-        order.verify(workflowStatusService).aggregate(eq(projectId),org.mockito.ArgumentMatchers.isNull(),any(),eq(context));
+        order.verify(workflowStatusService).aggregate(eq(projectId),org.mockito.ArgumentMatchers.isNull(),any(),eq(context),eq(actor));
         var transaction=ProjectService.class.getMethod("overview",UUID.class,UUID.class,boolean.class)
                 .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
         assertThat(transaction.readOnly()).isTrue();
