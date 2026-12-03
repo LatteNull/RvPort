@@ -157,31 +157,37 @@ class MigrationStatusWritebackTests {
 
     private void stubSuccessfulAgent() throws Exception {
         // 桩以 run(projection, sourceRoot, ...) 的参数为准（argument 0 是 projection）；
-        // 回写测试不需要真实 workspace，直接返回既有结果形态。
+        // 回写测试不需要真实 workspace，从投影参数派生 id（身份已是条目 UUID）。
         when(agentRuntime.run(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
-            var result = cn.rvport.backend.ai.migration.AiMigrationResultValidator.validate(
-                    List.of("finding:a", "finding:b"),
-                    mapper.readTree(mapper.writeValueAsString(Map.of("entries", List.of(
-                            Map.of("id", "finding:a", "status", "DONE"),
-                            Map.of("id", "finding:b", "status", "NO_WORK_NEEDED"))))));
+            var projection = (AiMigrationProjector.Projection) invocation.getArgument(0);
+            var ids = projection.suggestionClass().stream().map(AiMigrationProjector.Item::id).toList();
+            var entries = new java.util.ArrayList<Map<String, Object>>();
+            for (int n = 0; n < ids.size(); n++) {
+                entries.add(Map.of("id", ids.get(n), "status", n == 0 ? "DONE" : "NO_WORK_NEEDED"));
+            }
+            var result = cn.rvport.backend.ai.migration.AiMigrationResultValidator.validate(ids,
+                    mapper.readTree(mapper.writeValueAsString(Map.of("entries", entries))));
             return new cn.rvport.backend.ai.migration.AiMigrationAgentRuntime.Executed(result, new byte[0],
                     new byte[0], new byte[0]);
         });
     }
 
     @Test
-    void 成功运行逐条目状态回写() throws Exception {
+    void writesPerEntryStatusesOnSuccessfulRun() throws Exception {
         stubReportItems();
         stubSuccessfulAgent();
         service.migrate(input(true), context);
-        verify(statusWriter).writeStatuses(eq(reportId), eq(runId), eq(List.of(
-                new MigrationStatusWriter.StatusEntry("finding:a", "MIGRATED"),
-                new MigrationStatusWriter.StatusEntry("finding:b", "MIGRATION_NO_WORK"))));
+        @SuppressWarnings("unchecked") var captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(statusWriter).writeStatuses(eq(reportId), eq(runId), captor.capture());
+        assertThat(captor.getValue()).hasSize(2);
+        // 首条 DONE → MIGRATED，其余 NO_WORK_NEEDED（id 为条目 UUID，从投影派生）
+        assertThat(captor.getValue()).extracting("state")
+                .containsExactly("MIGRATED", "MIGRATION_NO_WORK");
         verify(statusWriter, never()).writeFailed(any(), any(), anyList());
     }
 
     @Test
-    void 失败运行整批置失败状态() throws Exception {
+    void marksWholeBatchFailedOnFailedRun() throws Exception {
         stubReportItems();
         when(agentRuntime.run(any(), any(), any(), any(), any()))
                 .thenThrow(new java.io.IOException("AI_MIGRATION_AGENT_FAILED"));
@@ -190,12 +196,13 @@ class MigrationStatusWritebackTests {
         } catch (cn.rvport.backend.task.TaskExecutionException expected) {
             // 翻译后的 AGENT_FAILED
         }
-        verify(statusWriter).writeFailed(eq(reportId), eq(runId),
-                eq(List.of("finding:a", "finding:b")));
+        @SuppressWarnings("unchecked") var captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(statusWriter).writeFailed(eq(reportId), eq(runId), captor.capture());
+        assertThat(captor.getValue()).hasSize(2);
     }
 
     @Test
-    void 回写异常不阻塞终态() throws Exception {
+    void toleratesWritebackExceptionWithoutBlockingTerminalState() throws Exception {
         stubReportItems();
         stubSuccessfulAgent();
         when(statusWriter.writeStatuses(any(), any(), anyList()))
@@ -207,7 +214,7 @@ class MigrationStatusWritebackTests {
     }
 
     @Test
-    void 兼容路径不回写() throws Exception {
+    void skipsStatusWritebackForLegacyRunWithoutReportInput() throws Exception {
         // 旧运行：无 reportId → 直读 findings、不回写
         when(kbScanRepository.listAllFindingViews(any())).thenReturn(List.of(
                 findingOf("finding:a", 1), findingOf("finding:b", 5)));
