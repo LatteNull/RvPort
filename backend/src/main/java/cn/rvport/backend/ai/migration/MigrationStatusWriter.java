@@ -150,14 +150,19 @@ public class MigrationStatusWriter {
     public int writeStatuses(UUID reportId, UUID migrationRunId, List<StatusEntry> entries) {
         int updated = 0;
         for (StatusEntry entry : entries) {
+            // 双通道匹配：SCANNER 条目按 evidence.scannerFindingId（快照工厂写入）；
+            // MANUAL 条目按条目自身 UUID（适配层合成的 scannerFindingId 即 report_review_items.id）。
             updated += dsl.execute("""
                     update report_review_items
                     set original_snapshot = original_snapshot || ?::jsonb
-                    where report_id=? and original_snapshot->'evidence'->>'scannerFindingId'=?
+                    where report_id=? and (
+                        original_snapshot->'evidence'->>'scannerFindingId'=?
+                        or (origin='MANUAL' and id::text=?)
+                    )
                     """, jsonb(Map.of(
                             "migrationState", entry.state(),
                             "migrationRunId", migrationRunId.toString())),
-                    reportId, entry.itemId());
+                    reportId, entry.itemId(), entry.itemId());
         }
         return updated;
     }

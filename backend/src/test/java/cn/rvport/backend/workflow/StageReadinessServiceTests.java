@@ -801,4 +801,99 @@ class StageReadinessServiceTests {
         );
     }
 
+    @Test
+    void aiMigrationReadinessExposesEntryCountsAndReportReference() {
+        UUID project = UUID.randomUUID(), source = UUID.randomUUID(), reportId = UUID.randomUUID();
+        when(contextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(source, 1L));
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project, 1L));
+        var available = new ReportInputSelectionPolicy.Source("KB_FINDING", UUID.randomUUID(), "COMPLETE", "v1", null, Map.of(), List.of(), List.of());
+        when(reportInputs.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project, source, "ctx", List.of(available)));
+
+        var migrationSource = org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationReportSource.class);
+        when(migrationSource.readiness(project)).thenReturn(Optional.of(
+                new cn.rvport.backend.ai.migration.AiMigrationReportSource.ReadinessCounts(reportId, "ctx", 13L, 7L, 6L, 1L, 0L)));
+        var service = service();
+        ReflectionTestUtils.setField(service, "migrationReportSource", migrationSource);
+
+        var prerequisite = service.readiness(project, StageIds.AI_MIGRATION, UUID.randomUUID(), false)
+                .prerequisites().stream().filter(p -> p.key().equals(StagePrerequisiteKeys.REPORT)).findFirst().orElseThrow();
+
+        assertThat(prerequisite.status()).isEqualTo(StagePrerequisiteStatus.SATISFIED);
+        assertThat(prerequisite.referenceId()).isEqualTo(reportId);
+        assertThat(prerequisite.reasonCode()).isEqualTo("REPORT_READY");
+        assertThat(prerequisite.details())
+                .containsEntry("selectedCount", 13L)
+                .containsEntry("projectableCount", 7L)
+                .containsEntry("blockedCount", 6L);
+    }
+
+    @Test
+    void aiMigrationReadinessStaysMissingWhenNoProjectableEntries() {
+        UUID project = UUID.randomUUID(), source = UUID.randomUUID(), reportId = UUID.randomUUID();
+        when(contextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(source, 1L));
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project, 1L));
+        var available = new ReportInputSelectionPolicy.Source("KB_FINDING", UUID.randomUUID(), "COMPLETE", "v1", null, Map.of(), List.of(), List.of());
+        when(reportInputs.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project, source, "ctx", List.of(available)));
+
+        var migrationSource = org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationReportSource.class);
+        when(migrationSource.readiness(project)).thenReturn(Optional.of(
+                new cn.rvport.backend.ai.migration.AiMigrationReportSource.ReadinessCounts(reportId, "ctx", 5L, 0L, 5L, 1L, 0L)));
+        var service = service();
+        ReflectionTestUtils.setField(service, "migrationReportSource", migrationSource);
+
+        var prerequisite = service.readiness(project, StageIds.AI_MIGRATION, UUID.randomUUID(), false)
+                .prerequisites().stream().filter(p -> p.key().equals(StagePrerequisiteKeys.REPORT)).findFirst().orElseThrow();
+
+        assertThat(prerequisite.status()).isEqualTo(StagePrerequisiteStatus.MISSING);
+        assertThat(prerequisite.reasonCode()).isEqualTo("AI_MIGRATION_NO_ENTRIES");
+        assertThat(prerequisite.details())
+                .containsEntry("selectedCount", 5L)
+                .containsEntry("projectableCount", 0L)
+                .containsEntry("blockedCount", 5L);
+    }
+
+    @Test
+    void aiMigrationReadinessMissingWhenNoCurrentReport() {
+        UUID project = UUID.randomUUID(), source = UUID.randomUUID();
+        when(contextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(source, 1L));
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project, 1L));
+        var available = new ReportInputSelectionPolicy.Source("KB_FINDING", UUID.randomUUID(), "COMPLETE", "v1", null, Map.of(), List.of(), List.of());
+        when(reportInputs.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project, source, "ctx", List.of(available)));
+
+        var migrationSource = org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationReportSource.class);
+        when(migrationSource.readiness(project)).thenReturn(Optional.empty());
+        var service = service();
+        ReflectionTestUtils.setField(service, "migrationReportSource", migrationSource);
+
+        var prerequisite = service.readiness(project, StageIds.AI_MIGRATION, UUID.randomUUID(), false)
+                .prerequisites().stream().filter(p -> p.key().equals(StagePrerequisiteKeys.REPORT)).findFirst().orElseThrow();
+
+        assertThat(prerequisite.status()).isEqualTo(StagePrerequisiteStatus.MISSING);
+        assertThat(prerequisite.reasonCode()).isEqualTo("REPORT_NOT_GENERATED");
+        assertThat(prerequisite.referenceId()).isNull();
+    }
+
+    @Test
+    void aiMigrationReadinessReportsStaleInsteadOfFailing() {
+        UUID project = UUID.randomUUID(), source = UUID.randomUUID();
+        when(contextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(source, 1L));
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project, 1L));
+        var available = new ReportInputSelectionPolicy.Source("KB_FINDING", UUID.randomUUID(), "COMPLETE", "v1", null, Map.of(), List.of(), List.of());
+        when(reportInputs.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project, source, "ctx", List.of(available)));
+
+        var migrationSource = org.mockito.Mockito.mock(cn.rvport.backend.ai.migration.AiMigrationReportSource.class);
+        when(migrationSource.readiness(project)).thenThrow(new cn.rvport.backend.common.error.ApiException(
+                org.springframework.http.HttpStatus.CONFLICT, "AI_MIGRATION_REPORT_STALE", "报告上下文已变化"));
+        var service = service();
+        ReflectionTestUtils.setField(service, "migrationReportSource", migrationSource);
+
+        var prerequisite = service.readiness(project, StageIds.AI_MIGRATION, UUID.randomUUID(), false)
+                .prerequisites().stream().filter(p -> p.key().equals(StagePrerequisiteKeys.REPORT)).findFirst().orElseThrow();
+
+        // STALE 不是错误：就绪接口转 MISSING + AI_MIGRATION_REPORT_STALE（前端已有文案与重新生成跳转）
+        assertThat(prerequisite.status()).isEqualTo(StagePrerequisiteStatus.MISSING);
+        assertThat(prerequisite.reasonCode()).isEqualTo("AI_MIGRATION_REPORT_STALE");
+        assertThat(prerequisite.referenceId()).isNull();
+    }
+
 }

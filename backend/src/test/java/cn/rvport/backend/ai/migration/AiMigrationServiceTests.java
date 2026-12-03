@@ -66,8 +66,8 @@ class AiMigrationServiceTests {
 
     @BeforeEach
     void setup() {
-        when(reportSource.eligible(project)).thenReturn(Optional.of(
-                new AiMigrationReportSource.CurrentReport(UUID.randomUUID(), "ctx-report", 3)));
+        when(reportSource.readiness(project)).thenReturn(Optional.of(
+                new AiMigrationReportSource.ReadinessCounts(UUID.randomUUID(), "ctx-report", 3, 3, 0, 1, 0)));
         when(sourceRepository.findActive(project)).thenReturn(Optional.of(revision(
                 "/tmp/working-copy")));
         when(kbScanRepository.findLatestSucceededRunBySourceRevision(project, revision))
@@ -138,14 +138,14 @@ class AiMigrationServiceTests {
     @Test
     void 无报告与零可投影条目拒绝() {
         // 输入源切换（loop change）：报告是唯一权威输入源，无报告优先拒绝
-        when(reportSource.eligible(project)).thenReturn(Optional.empty());
+        when(reportSource.readiness(project)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.create(project, null, actor, false, null))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("AI_MIGRATION_REPORT_REQUIRED");
 
-        // 有报告但可投影条目为零
-        when(reportSource.eligible(project)).thenReturn(Optional.of(
-                new AiMigrationReportSource.CurrentReport(UUID.randomUUID(), "ctx", 0)));
+        // 有报告但可投影条目为零（readiness 与就绪接口同一口径）
+        when(reportSource.readiness(project)).thenReturn(Optional.of(
+                new AiMigrationReportSource.ReadinessCounts(UUID.randomUUID(), "ctx", 5, 0, 5, 1, 0)));
         assertThatThrownBy(() -> service.create(project, null, actor, false, null))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("AI_MIGRATION_NO_ENTRIES");

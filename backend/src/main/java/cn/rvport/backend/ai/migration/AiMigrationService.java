@@ -70,12 +70,13 @@ public class AiMigrationService {
                 .orElseThrow(() -> badRequest("SOURCE_REVISION_ACTIVE_NOT_FOUND",
                         "项目没有可用的 active source revision / No active source revision"));
         // 输入源（change add-migration-report-loop）：报告是迁移的唯一权威输入源。
-        var currentReport = reportSource.eligible(projectId).orElse(null);
-        if (currentReport == null) {
+        // 资格判定与就绪接口同一数据源（spec：readiness 与发起迁移 SHALL 用同一套报告资格判断）。
+        var readiness = reportSource.readiness(projectId).orElse(null);
+        if (readiness == null) {
             throw badRequest("AI_MIGRATION_REPORT_REQUIRED",
                     "请先生成评估报告 / Generate the assessment report first");
         }
-        if (currentReport.projectableCount() == 0) {
+        if (readiness.projectableCount() == 0) {
             throw badRequest("AI_MIGRATION_NO_ENTRIES",
                     "当前报告没有可迁移条目 / The current report has no projectable entries");
         }
@@ -90,10 +91,10 @@ public class AiMigrationService {
         Map<String, Object> inputSnapshot = new LinkedHashMap<>();
         inputSnapshot.put("projectId", projectId);
         inputSnapshot.put("scanRunId", scanRunId);
-        inputSnapshot.put("reportId", currentReport.reportId().toString());
-        inputSnapshot.put("reportContextHash", currentReport.contextHash());
-        inputSnapshot.put("executionContext",Map.of("reportReviewRevision",currentReport.reviewRevision(),
-                "reportMigrationProjectionVersion",currentReport.migrationProjectionVersion()));
+        inputSnapshot.put("reportId", readiness.reportId().toString());
+        inputSnapshot.put("reportContextHash", readiness.contextHash());
+        inputSnapshot.put("executionContext",Map.of("reportReviewRevision",readiness.reviewRevision(),
+                "reportMigrationProjectionVersion",readiness.migrationProjectionVersion()));
         inputSnapshot.put("sourceRevisionId", sourceRevision.id());
         inputSnapshot.put("migrationRunId", runId.toString());
         inputSnapshot.put("selection", Map.of(
@@ -109,10 +110,10 @@ public class AiMigrationService {
                 null,
                 "AI 迁移任务已创建"));
         repository.createRun(runId, projectId, scanRunId, sourceRevision.id(), task.id(),
-                selection.modelProfileId(), selection.agentRuntimeId(), currentReport.reportId(),
-                currentReport.contextHash());
+                selection.modelProfileId(), selection.agentRuntimeId(), readiness.reportId(),
+                readiness.contextHash());
         auditLogService.record(projectId, actorUserId, "kb.migration.create", "ai_migration_run", runId,
-                Map.of("taskId", task.id(), "reportId", currentReport.reportId()), httpRequest);
+                Map.of("taskId", task.id(), "reportId", readiness.reportId()), httpRequest);
         return task;
     }
 

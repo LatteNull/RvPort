@@ -42,6 +42,8 @@ public class StageReadinessService {
     private cn.rvport.backend.project.ProjectRepository analysisProjects;
     @Autowired
     private cn.rvport.backend.source.baseline.SourceBaselineEligibility sourceBaseline;
+    @Autowired
+    private cn.rvport.backend.ai.migration.AiMigrationReportSource migrationReportSource;
 
     private final ProjectAccessService projectAccessService;
     private final ProjectContextService contextService;
@@ -294,16 +296,50 @@ public class StageReadinessService {
         return List.copyOf(result);
     }
 
-    /** 迁移前置（loop change）：报告已生成（REPORT 就绪 = 存在 current 报告且输入可聚合）。 */
+    /**
+     * 迁移前置（loop change + spec：readiness 与发起迁移 SHALL 使用同一套报告资格判断）。
+     * 资格三数与 {@code AiMigrationService.create} 同源（AiMigrationReportSource.readiness）：
+     * REPORT 满足 = 存在 current 报告且真实可投影条目大于零。
+     */
     private List<StagePrerequisiteResponse> aiMigration(UUID projectId, ProjectContextSnapshot context) {
         if(context.sourceRevisionId()==null) return List.of(StagePrerequisiteResponse.of(
                 StagePrerequisiteKeys.REPORT,StagePrerequisiteStatus.MISSING,null,"ACTIVE_SOURCE_MISSING"));
         var selected=reportInputs.current(projectId);
         boolean reportReady=selected.canGenerate();
-        return List.of(StagePrerequisiteResponse.of(StagePrerequisiteKeys.REPORT,
-                reportReady?StagePrerequisiteStatus.SATISFIED:StagePrerequisiteStatus.MISSING,null,
-                reportReady?"REPORT_READY":"REPORT_NOT_GENERATED",
+        if(!reportReady) return List.of(StagePrerequisiteResponse.of(StagePrerequisiteKeys.REPORT,
+                StagePrerequisiteStatus.MISSING,null,"REPORT_NOT_GENERATED",
                 Map.of("sourceCount",(long)selected.sources().stream().filter(cn.rvport.backend.report.review.ReportInputSelectionPolicy.Source::available).count())));
+        var readiness=null!=migrationReportSource?samplingReadiness(projectId):null;
+        if(readiness==null) return List.of(StagePrerequisiteResponse.of(
+                StagePrerequisiteKeys.REPORT,StagePrerequisiteStatus.MISSING,null,"REPORT_NOT_GENERATED",Map.of()));
+        if(readiness.reportId()==null) {
+            // 报告上下文已变化（STALE）：引导重新生成，前端已有 REPORT_STALE 文案与跳转
+            return List.of(StagePrerequisiteResponse.of(
+                    StagePrerequisiteKeys.REPORT,StagePrerequisiteStatus.MISSING,null,"AI_MIGRATION_REPORT_STALE",Map.of()));
+        }
+        Map<String,Object> details=Map.of(
+                "selectedCount",readiness.selectedCount(),
+                "projectableCount",readiness.projectableCount(),
+                "blockedCount",readiness.blockedCount());
+        if(readiness.projectableCount()>0) {
+            return List.of(StagePrerequisiteResponse.of(StagePrerequisiteKeys.REPORT,
+                    StagePrerequisiteStatus.SATISFIED,readiness.reportId(),"REPORT_READY",details));
+        }
+        return List.of(StagePrerequisiteResponse.of(StagePrerequisiteKeys.REPORT,
+                StagePrerequisiteStatus.MISSING,readiness.reportId(),"AI_MIGRATION_NO_ENTRIES",details));
+    }
+
+    /** readiness 查询：报告上下文已变化（STALE）不算错误——就绪接口返回 REPORT_STALE 引导重新生成。 */
+    private cn.rvport.backend.ai.migration.AiMigrationReportSource.ReadinessCounts samplingReadiness(UUID projectId) {
+        try {
+            return migrationReportSource.readiness(projectId).orElse(null);
+        } catch (ApiException ex) {
+            if ("AI_MIGRATION_REPORT_STALE".equals(ex.code())) {
+                return new cn.rvport.backend.ai.migration.AiMigrationReportSource.ReadinessCounts(
+                        null, null, 0L, 0L, 0L, 0L, 0L);
+            }
+            throw ex;
+        }
     }
 
     private List<StagePrerequisiteResponse> build(UUID projectId, ProjectRuntimeEnvironmentView runtime) {
