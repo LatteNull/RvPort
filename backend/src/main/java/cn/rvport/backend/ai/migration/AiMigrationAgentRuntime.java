@@ -437,6 +437,17 @@ public class AiMigrationAgentRuntime {
         }
         // 迁移技能随执行器镜像内置，无需在宿主侧克隆或挂载技能卷。
         Path promptFile = workspace.resolve(".prompt.txt");
+        // 防御：历史失败可能在此路径残留 docker 自动创建的同名目录（bind mount 源自动建目录），
+        // writeString 对目录会抛 IOException → pi 收不到 prompt 静默失败。删除目录让文件写入成功。
+        if (Files.isDirectory(promptFile)) {
+            try {
+                try (var walk = java.nio.file.Files.walk(promptFile)) {
+                    walk.sorted(java.util.Comparator.reverseOrder()).forEach(p2 -> p2.toFile().delete());
+                }
+            } catch (IOException cleanupFailure) {
+                throw new IOException("AI_MIGRATION_PROMPT_DIR_CONFLICT " + promptFile, cleanupFailure);
+            }
+        }
         Files.writeString(promptFile, containerPrompt(), StandardCharsets.UTF_8);
         Map<String, String> environment = new LinkedHashMap<>();
         environment.put("API_KEY", config.model().apiKey());
