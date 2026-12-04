@@ -445,6 +445,16 @@ public class AiMigrationAgentRuntime {
         // 方案③：实时行聚合器——执行器输出逐行批量写入任务日志（三窗口实时跟随），
         // 同时全量落盘到运行仓库 output/（方案②不变，该目录在 .gitignore，不进迁移 diff）
         BatchedTaskLogSink liveSink = new BatchedTaskLogSink(context);
+        // 方案④：lineSink 收到的是 pi --mode json 的 ndjson 事件行，
+        // 先经 PiEventStreamParser 转为用户可读行（token delta / 工具动作行）再进批量聚合器
+        java.util.function.Consumer<String> userFacingSink = jsonLine -> {
+            PiEventStreamParser.Parsed parsed = PiEventStreamParser.parse(jsonLine);
+            if (parsed == null) {
+                liveSink.accept(jsonLine); // 非 ndjson 行（旧协议文本/DONE-FAIL 行）原样透传
+            } else {
+                parsed.lines().forEach(liveSink::accept);
+            }
+        };
         cn.rvport.backend.ai.migration.executor.ExecutorContainerResult result;
         try {
             result = executorContainers.executeAttempt(
@@ -454,7 +464,7 @@ public class AiMigrationAgentRuntime {
                     // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
                     killContainer -> context.registerCancellableResource(killContainer::run), context.attemptId(),
                     workspace.resolve("output").resolve("executor.log"),
-                    liveSink);
+                    userFacingSink);
         } finally {
             liveSink.flush(); // 取消/超时/异常路径同样保证残余行落库
         }
