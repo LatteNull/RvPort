@@ -14,6 +14,23 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ReportInputSelectionPolicyTests {
+    @Test void identityUsesSameSourceHashWithoutReadingAnyFindingOrMigrationPayload() {
+        UUID kb=UUID.randomUUID(),migration=UUID.randomUUID();
+        var kbRun=Map.<String,Object>of("id",kb,"status","SUCCEEDED","resultSchemaVersion","kb.v1");
+        var migrationRun=Map.<String,Object>of("id",migration,"status","SUCCEEDED","resultSchemaVersion","migration.v2:4");
+        when(sources.kb(project,revision,sourceEnv,4L,buildId)).thenReturn(Optional.of(kbRun));
+        when(sources.migrationIdentity(project,revision)).thenReturn(Optional.of(migrationRun));
+        var lightweight=policy.identity(project);
+        assertThat(lightweight.canGenerate()).isTrue();assertThat(lightweight.candidates()).isEmpty();
+        verify(sources,never()).findings(anyString(),any());verify(sources,never()).migration(any(),any());
+        when(sources.migration(project,revision)).thenReturn(Optional.of(migrationRun));
+        when(sources.findings("KB_FINDING",kb)).thenReturn(List.of(Map.of("id",UUID.randomUUID())));
+        var detailed=policy.current(project);
+        assertThat(lightweight.contextHash()).isEqualTo(detailed.contextHash());
+        assertThat(detailed.candidates()).hasSize(1);
+        when(contexts.current(project)).thenReturn(new KbScanContextService.Selection(project,null,null,4,null));
+        assertThat(policy.identity(project).canGenerate()).isFalse();
+    }
     @Test void migrationIsVersionedProvenanceAndNeverDuplicatesDefects() {
         UUID run=UUID.randomUUID();
         when(sources.migration(project,revision)).thenReturn(Optional.of(Map.of("id",run,"status","SUCCEEDED","resultSchemaVersion","migration.v2:1")));

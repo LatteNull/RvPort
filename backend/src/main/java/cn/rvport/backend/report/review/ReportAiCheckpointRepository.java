@@ -36,6 +36,10 @@ public class ReportAiCheckpointRepository {
     }
 
     public record Reservation(UUID id,long seconds) { }
+    public long remaining(UUID task,long maximum) {
+        var row=dsl.fetchOne("select charged_seconds from report_ai_execution_budgets where task_id=?",task);
+        return Math.max(0,maximum-(row==null?0:row.get("charged_seconds",Long.class)));
+    }
     /** 在 context.publish 的短事务内预占上限；崩溃时保留预占量，避免无限重试重置。 */
     public Reservation reserve(UUID task,UUID attempt,long requested,long maximum) {
         if(attempt==null || requested<1 || maximum<1 || maximum>7200)throw new IllegalArgumentException("REPORT_AI_BUDGET_INVALID");

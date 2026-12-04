@@ -15,6 +15,35 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 /** 对独立、已初始化的验收库验证真实 SQL；夹具在同一事务中回滚。 */
 @EnabledIfEnvironmentVariable(named="RVPORT_REPORT_REVIEW_DB_TEST",matches="true")
 class ReportReviewDatabaseTests {
+    @Test void cancelledTaskFinalizationReleasesReportWithoutOldAttemptPublication() throws Exception {
+        try(var conn=DriverManager.getConnection(System.getenv("RVPORT_MIGRATION_TEST_JDBC_URL"),
+                System.getenv("RVPORT_MIGRATION_TEST_USERNAME"),System.getenv("RVPORT_MIGRATION_TEST_PASSWORD"))) {
+            conn.setAutoCommit(false);
+            try {
+                var db=DSL.using(conn,SQLDialect.POSTGRES);var mapper=new ObjectMapper().findAndRegisterModules();
+                UUID actor=db.fetchOne("select id from users where username='admin'").get(0,UUID.class);
+                UUID project=UUID.randomUUID(),source=UUID.randomUUID(),task=UUID.randomUUID(),report=UUID.randomUUID();
+                db.execute("insert into projects(id,name,stage,status,created_by) values (?,'cancel fixture','PROJECT_CREATED','ACTIVE',?)",project,actor);
+                db.execute("insert into source_revisions(id,project_id,revision_type,is_active,created_by) values (?,?,'ARCHIVE',true,?)",source,project,actor);
+                db.execute("insert into tasks(id,project_id,type,status,input_snapshot,created_by) values (?,?,'REPORT_GENERATE','CANCELLED','{}',?)",task,project,actor);
+                var reports=new ReportRepository(db,mapper);var reviews=new ReviewWorkspaceRepository(db,mapper);
+                reports.createEvaluation(report,project,source,task,"cancel fixture",actor);
+                reports.updateStatus(report,TaskStatus.RUNNING,Map.of("phase","REVIEW"));
+                var selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of());
+                var manifest=new ReportReviewManifest(project,source,"ctx",ReportMode.STANDARD,selection,
+                        new ReportSourceSnapshotService.Manifest(source,"digest",List.of(),null),List.of(),null,null);
+                reviews.createRun(report,manifest,actor,null);
+                var service=new cn.rvport.backend.worker.TaskDomainFinalizationService(
+                        new cn.rvport.backend.worker.TaskDomainFinalizationRepository(db),new cn.rvport.backend.task.TaskRepository(db),
+                        mock(cn.rvport.backend.task.TaskEventService.class));
+                assertThat(service.reconcile(task)).isGreaterThanOrEqualTo(2);
+                assertThat(reports.findById(report).orElseThrow().status()).isEqualTo(TaskStatus.CANCELLED);
+                assertThat(reviews.activeGeneration(project)).isFalse();
+                assertThat(reviews.draft(report)).isEmpty();
+                assertThat(service.reconcile(task)).isZero();
+            } finally {conn.rollback();}
+        }
+    }
     @Test void publishThenConfirmAndEditKeepsOriginalFactsAndFrozenConfirmation() throws Exception {
         try(var conn=DriverManager.getConnection(System.getenv("RVPORT_MIGRATION_TEST_JDBC_URL"),
                 System.getenv("RVPORT_MIGRATION_TEST_USERNAME"),System.getenv("RVPORT_MIGRATION_TEST_PASSWORD"))) {
@@ -48,6 +77,30 @@ class ReportReviewDatabaseTests {
                 var items=new ReviewSnapshotFactory(mapper).create(selection,fixed,actor,null,List.of());
                 var manifest=new ReportReviewManifest(project,source,"ctx",ReportMode.STANDARD,selection,fixed,items,null,null);
                 reviews.lockProject(project); reviews.createRun(report,manifest,actor,null);
+                var diagnostic=new ReportAiExecutionFailure(cn.rvport.backend.codexprovider.AgentExecutionFailure.describe(null,
+                        "DEEPSEEK_HARNESS",cn.rvport.backend.codexprovider.AgentCliIdentity.unknown(),"NATIVE_ADAPTER"));
+                UUID failedAttempt=UUID.randomUUID();diagnostic.context(Map.of("taskId",task,"reportId",report,"attemptId",failedAttempt));
+                reports.updateStatus(report,TaskStatus.FAILED,Map.of("errorCode",diagnostic.getMessage(),"diagnostics",diagnostic.diagnostics()));
+                reviews.finish(report,"NOT_PUBLISHED",Map.of("execution","FAILED","diagnostics",diagnostic.diagnostics()));
+                var stored=mapper.readTree(db.fetchOne("select summary::text from reports where id=?",report).get(0,String.class));
+                assertThat(stored.path("diagnostics").path("attemptId").asText()).isEqualTo(failedAttempt.toString());
+                assertThat(stored.path("diagnostics").path("exitCode").isNull()).isTrue();
+                var aiStored=mapper.readTree(db.fetchOne("select ai_summary::text from report_review_runs where report_id=?",report).get(0,String.class));
+                assertThat(aiStored.path("diagnostics")).isEqualTo(stored.path("diagnostics"));
+                var checkpoints=new ReportAiCheckpointRepository(db,mapper);
+                var reservation=checkpoints.reserve(task,failedAttempt,30,60);
+                checkpoints.settle(task,UUID.randomUUID(),reservation,5);
+                assertThat(checkpoints.remaining(task,60)).isEqualTo(30);
+                checkpoints.settle(task,failedAttempt,reservation,5);
+                checkpoints.settle(task,failedAttempt,reservation,1);
+                assertThat(checkpoints.remaining(task,60)).isEqualTo(55);
+                var results=List.of(new AiReviewValidator.Result(items.getFirst().id(),AiReviewValidator.Verdict.INSUFFICIENT_EVIDENCE,"不足","Insufficient",null,null,List.of()));
+                String planDigest="a".repeat(64),configDigest="b".repeat(64),changedDigest="c".repeat(64);
+                checkpoints.save(task,planDigest,configDigest,0,results);
+                checkpoints.save(task,planDigest,configDigest,0,results);
+                assertThat(checkpoints.find(task,planDigest,configDigest,0)).contains(results);
+                assertThat(checkpoints.find(task,changedDigest,configDigest,0)).isEmpty();
+                assertThat(checkpoints.find(task,planDigest,changedDigest,0)).isEmpty();
                 assertThat(reviews.matchesExecution(report,actor,null)).isTrue();
                 assertThat(reviews.matchesExecution(report,UUID.randomUUID(),null)).isFalse();
                 assertThat(reviews.manifest(report).items().getFirst().id()).isEqualTo(items.getFirst().id());
@@ -55,6 +108,7 @@ class ReportReviewDatabaseTests {
                 var saved=publisher.publish(report,manifest,new ReportAiReviewRuntime.Reviewed(List.of(),Map.of("execution","STANDARD")),
                         Map.of("rawFindingCount",1),"MEDIUM",UUID.randomUUID());
                 assertThat(saved.status()).isEqualTo(TaskStatus.SUCCEEDED);
+                assertThat(saved.summary()).doesNotContainKey("diagnostics");
                 UUID id=items.getFirst().id();
                 assertThat(reviews.item(report,id).orElseThrow()).containsEntry("reviewState","PENDING_REVIEW")
                         .containsEntry("hasManualDecision",false);

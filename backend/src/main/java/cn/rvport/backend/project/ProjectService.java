@@ -129,7 +129,7 @@ public class ProjectService {
         return new ProjectOverviewResponse(
                 project,
                 new ProjectOverviewResponse.CurrentContextResponse(activeSource, runtimeEnvironmentSummary),
-                cn.rvport.backend.source.baseline.SourceWorkflowGate.apply(workflowStatusService.aggregate(projectId, activeSource, runtimeEnvironmentSummary, context),sourceWorkspace),
+                cn.rvport.backend.source.baseline.SourceWorkflowGate.apply(workflowStatusService.aggregate(projectId, activeSource, runtimeEnvironmentSummary, context,actorUserId),sourceWorkspace),
                 recentTasks,
                 latestTaskEventId,
                 sourceWorkspace

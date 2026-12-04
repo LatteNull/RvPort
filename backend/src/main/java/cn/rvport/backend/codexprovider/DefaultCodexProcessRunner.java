@@ -14,14 +14,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
 
 @Component
 public class DefaultCodexProcessRunner implements CodexProcessRunner {
 
-    private static final int OUTPUT_LIMIT_BYTES = 64 * 1024;
+
     // 管道读取会阻塞；独立虚拟线程避免占满 common pool 后标准输入无法写入。
     private static final Executor PROCESS_IO_EXECUTOR = Thread::startVirtualThread;
 
@@ -34,9 +34,10 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
             Duration timeout
     ) throws IOException, InterruptedException {
         ExecutionBudget execution = new ExecutionBudget(timeout);
-        Path supervisor = java.nio.file.Files.createTempFile("rvport-agent-supervisor-", ".py");
-        Path sandbox = null;
+        Path supervisor = null, sandbox = null, status = null;
         try {
+            supervisor = java.nio.file.Files.createTempFile("rvport-agent-supervisor-", ".py");
+            status = java.nio.file.Files.createTempFile("rvport-agent-status-", ".txt");
             try (var resource = DefaultCodexProcessRunner.class.getResourceAsStream("/agentruntime/agent_process_supervisor.py")) {
                 if (resource == null) { throw new IOException("Agent supervisor resource unavailable"); }
                 java.nio.file.Files.copy(resource, supervisor, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -51,21 +52,24 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
                 supervised.add("python3"); supervised.add(sandbox.toString());
             }
             supervised.addAll(command);
-            return runSupervised(supervised, environment, standardInput, workingDirectory, timeout, execution);
+            var controlled = new java.util.HashMap<>(environment);
+            controlled.put("RVPORT_AGENT_STATUS_PATH", status.toString());
+            return runSupervised(supervised, controlled, standardInput, workingDirectory, timeout, execution, status);
         } finally {
-            java.nio.file.Files.deleteIfExists(supervisor);
-            if(sandbox!=null) java.nio.file.Files.deleteIfExists(sandbox);
+            removeTemporary(supervisor); removeTemporary(sandbox); removeTemporary(status);
         }
     }
 
     private CodexProcessResult runSupervised(List<String> command, Map<String, String> environment, String standardInput,
-            Path workingDirectory, Duration timeout, ExecutionBudget execution) throws IOException, InterruptedException {
+            Path workingDirectory, Duration timeout, ExecutionBudget execution, Path status) throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(workingDirectory.toFile());
         builder.environment().putAll(environment);
-        Process process = builder.start();
+        Process process;
+        try {process = builder.start();}
+        catch(IOException start) {throw new AgentProcessException(true);}
         OwnedProcessTree tree = new OwnedProcessTree(process.toHandle());
-        OutputCollector collector = new OutputCollector(OUTPUT_LIMIT_BYTES);
+        BoundedProcessOutput collector = new BoundedProcessOutput();
         CompletableFuture<Void> stdoutFuture = readAsync(process.getInputStream(), "STDOUT", collector);
         CompletableFuture<Void> stderrFuture = readAsync(process.getErrorStream(), "STDERR", collector);
         AtomicReference<IOException> stdinFailure = new AtomicReference<>();
@@ -102,9 +106,9 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
                 throw ex;
             } finally {
                 if (tree.alive()) { tree.terminate(cleanup); }
-                process.getOutputStream().close();
-                process.getInputStream().close();
-                process.getErrorStream().close();
+                close(process.getOutputStream());
+                close(process.getInputStream());
+                close(process.getErrorStream());
                 stdinFuture.cancel(true);
                 stdoutFuture.cancel(true);
                 stderrFuture.cancel(true);
@@ -113,18 +117,20 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
                 }
             }
         }
+        var control = ControlledAgentStatus.read(status);
+        String signal=control.signal();
         ProcessExecutionDiagnostics diagnostics = new ProcessExecutionDiagnostics(timeout.toMillis(), executionMs,
                 TimeUnit.NANOSECONDS.toMillis(cleanup.elapsedNanos()),
                 TimeUnit.NANOSECONDS.toMillis(execution.elapsedNanos()), !tree.alive()
-                        && !(finished && process.exitValue() == 125));
+                        && !control.cleanupIncomplete(), process.isAlive() ? null : process.exitValue(), "SUPERVISOR", stdinFailure.get() != null, collector.capture("STDOUT"), collector.capture("STDERR"), signal);
         if (!finished) {
-            return new CodexProcessResult(-1, true, collector.stdout(), collector.stderr(), collector.mergedOutput(), diagnostics);
+            return new CodexProcessResult(-1, true, collector.text("STDOUT"), collector.text("STDERR"), collector.mergedOutput(), diagnostics);
         }
         if (stdinFailure.get() != null) {
-            collector.appendSystemError("Agent stdin write failed");
-            return new CodexProcessResult(-1, false, collector.stdout(), collector.stderr(), collector.mergedOutput(), diagnostics);
+            collector.append("STDERR", "Agent stdin write failed");
+            return new CodexProcessResult(-1, false, collector.text("STDOUT"), collector.text("STDERR"), collector.mergedOutput(), diagnostics);
         }
-        return new CodexProcessResult(process.exitValue(), false, collector.stdout(), collector.stderr(), collector.mergedOutput(), diagnostics);
+        return new CodexProcessResult(process.exitValue(), false, collector.text("STDOUT"), collector.text("STDERR"), collector.mergedOutput(), diagnostics);
     }
 
     private CompletableFuture<Void> writeAsync(OutputStream stream, String standardInput, AtomicReference<IOException> failure) {
@@ -140,7 +146,25 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
         }, PROCESS_IO_EXECUTOR);
     }
 
-    private CompletableFuture<Void> readAsync(java.io.InputStream stream, String label, OutputCollector collector) {
+    static String controlledSignal(Path status) {
+        return ControlledAgentStatus.read(status).signal();
+    }
+
+    static void removeTemporary(Path path) {
+        if(path==null)return;
+        try {java.nio.file.Files.deleteIfExists(path);}
+        catch(IOException failure) {
+            org.slf4j.LoggerFactory.getLogger(DefaultCodexProcessRunner.class).warn("Agent temporary control file cleanup failed; execution facts retained");
+        }
+    }
+
+    private void close(java.io.Closeable stream) {
+        try {stream.close();} catch(IOException ignored) {
+            // 退出/截止时间/采集完成元数据仍然返回；关闭错误不能取代主要执行事实。
+        }
+    }
+
+    private CompletableFuture<Void> readAsync(java.io.InputStream stream, String label, BoundedProcessOutput collector) {
         return CompletableFuture.runAsync(() -> {
             try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 char[] buffer = new char[1024];
@@ -162,6 +186,7 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
                 if (pendingHighSurrogate != null) {
                     collector.append(label, String.valueOf(pendingHighSurrogate));
                 }
+                collector.complete(label);
             } catch (IOException ex) {
                 // 读取进程输出失败时保留已有输出，由调用方根据退出码处理。
             }
@@ -176,63 +201,4 @@ public class DefaultCodexProcessRunner implements CodexProcessRunner {
         }
     }
 
-    private static final class OutputCollector {
-        private final int limit;
-        private final AtomicInteger total = new AtomicInteger();
-        private final StringBuilder stdout = new StringBuilder();
-        private final StringBuilder stderr = new StringBuilder();
-        private final List<String> merged = new ArrayList<>();
-
-        private OutputCollector(int limit) {
-            this.limit = limit;
-        }
-
-        private synchronized void append(String label, String value) {
-            int current = total.get();
-            if (current >= limit || value.isEmpty()) {
-                return;
-            }
-            StringBuilder accepted = new StringBuilder(value.length());
-            int acceptedBytes = 0;
-            for (int offset = 0; offset < value.length();) {
-                int codePoint = value.codePointAt(offset);
-                String character = new String(Character.toChars(codePoint));
-                int characterBytes = character.getBytes(StandardCharsets.UTF_8).length;
-                if (current + acceptedBytes + characterBytes > limit) {
-                    break;
-                }
-                accepted.append(character);
-                acceptedBytes += characterBytes;
-                offset += Character.charCount(codePoint);
-            }
-            if (acceptedBytes == 0) {
-                return;
-            }
-            total.addAndGet(acceptedBytes);
-            String text = accepted.toString();
-            if ("STDOUT".equals(label)) {
-                stdout.append(text);
-            } else {
-                stderr.append(text);
-            }
-            merged.add("[" + label + "] " + text);
-        }
-
-        private synchronized void appendSystemError(String message) {
-            stderr.append(message);
-            merged.add("[STDERR] " + message);
-        }
-
-        private synchronized String stdout() {
-            return stdout.toString();
-        }
-
-        private synchronized String stderr() {
-            return stderr.toString();
-        }
-
-        private synchronized String mergedOutput() {
-            return String.join("", merged);
-        }
-    }
 }

@@ -36,7 +36,7 @@ def terminate_owned():
             pass
 
 
-def supervise(process, cancelled, clock=time.monotonic, pause=time.sleep):
+def supervise(process, cancelled, clock=time.monotonic, pause=time.sleep, status_fd=None):
     result = None
     cleanup_started = None
     while True:
@@ -52,17 +52,36 @@ def supervise(process, cancelled, clock=time.monotonic, pause=time.sleep):
             terminate_owned()
             if clock() - cleanup_started >= 1.5:
                 print("AGENT_SUPERVISOR_CLEANUP_INCOMPLETE", file=sys.stderr)
+                record(status_fd, "AGENT_SUPERVISOR_CLEANUP_INCOMPLETE")
                 return 125
         pause(0.01)
 
 
 def main(argv):
+    # 此通道与 stdout/stderr 分离；Agent 不能靠回显诊断标记改变分类。
+    path = os.environ.pop("RVPORT_AGENT_STATUS_PATH", None)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW) if path else None
+    try:
+        return run(argv, fd)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def record(fd, signal):
+    if fd is not None:
+        os.write(fd, (signal + "\n").encode("ascii"))
+
+
+def run(argv, fd=None):
     if not argv:
         print("AGENT_SUPERVISOR_COMMAND_REQUIRED", file=sys.stderr)
+        record(fd, "AGENT_SUPERVISOR_COMMAND_REQUIRED")
         return 127
     # PR_SET_CHILD_SUBREAPER 必须成功；不能静默退回可能泄漏孤儿进程的执行方式。
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         print("AGENT_SUPERVISOR_UNAVAILABLE", file=sys.stderr)
+        record(fd, "AGENT_SUPERVISOR_UNAVAILABLE")
         return 127
     cancelled = [False]
 
@@ -72,11 +91,19 @@ def main(argv):
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)
     try:
-        process = subprocess.Popen(argv, start_new_session=True)
+        env = dict(os.environ)
+        managed_bridge = env.pop("RVPORT_AGENT_MANAGED_BRIDGE", None) == "OPENCODEX_V1"
+        env.pop("RVPORT_AGENT_STATUS_FD", None)
+        passed = ()
+        if fd is not None and (managed_bridge or "RVPORT_REPORT_REVIEW_SANDBOX" in env):
+            env["RVPORT_AGENT_STATUS_FD"] = str(fd)
+            passed = (fd,)
+        process = subprocess.Popen(argv, start_new_session=True, env=env, pass_fds=passed)
     except OSError:
         print("AGENT_SUPERVISOR_START_FAILED", file=sys.stderr)
+        record(fd, "AGENT_SUPERVISOR_START_FAILED")
         return 127
-    return supervise(process, cancelled)
+    return supervise(process, cancelled, status_fd=fd) if fd is not None else supervise(process, cancelled)
 
 
 if __name__ == "__main__":

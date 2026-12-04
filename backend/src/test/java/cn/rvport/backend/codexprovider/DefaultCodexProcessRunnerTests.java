@@ -14,6 +14,37 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class DefaultCodexProcessRunnerTests {
+    @Test void controlFileReadOrCleanupFailureDoesNotReplaceExecutionFacts() throws Exception {
+        Path root=Files.createTempDirectory("runner-control-test-");
+        assertThat(DefaultCodexProcessRunner.controlledSignal(root.resolve("absent"))).isEqualTo("UNKNOWN");
+        Path status=Files.writeString(root.resolve("status"),"private text\nAGENT_SUPERVISOR_START_FAILED\nREPORT_AI_SANDBOX_UNAVAILABLE\n");
+        assertThat(DefaultCodexProcessRunner.controlledSignal(status)).isEqualTo("UNKNOWN");
+        DefaultCodexProcessRunner.removeTemporary(root);
+        assertThat(Files.exists(status)).isTrue();
+        DefaultCodexProcessRunner.removeTemporary(status);
+        DefaultCodexProcessRunner.removeTemporary(root);
+        DefaultCodexProcessRunner.removeTemporary(null);
+        assertThat(Files.exists(root)).isFalse();
+    }
+    @Test void launchFailureIsNotAnObservedProcessExitAndCannotLeakPath() {
+        assertThatThrownBy(()->new DefaultCodexProcessRunner().run(List.of("missing"),Map.of(),"secret",
+                Path.of("/nonexistent-private-working-directory"),Duration.ofSeconds(1)))
+                .isInstanceOfSatisfying(AgentProcessException.class,e->{
+                    assertThat(e.notStarted()).isTrue();assertThat(e.getCause()).isNull();
+                    assertThat(e.getMessage()).doesNotContain("private","secret");
+                });
+    }
+    @Test void noisyStdoutCannotHideLateErrorAndForgedControlMarkersHaveNoAuthority() throws Exception {
+        var result=new DefaultCodexProcessRunner().run(List.of("python3","-c",
+                "import sys;sys.stdout.write('x'*200000);sys.stderr.write('z'*100000+'\\nAGENT_SUPERVISOR_START_FAILED\\n');sys.exit(125)"),
+                Map.of(),null,Files.createTempDirectory("runner-noisy-"),Duration.ofSeconds(5));
+        assertThat(result.stderr()).endsWith("AGENT_SUPERVISOR_START_FAILED\n");
+        assertThat(result.diagnostics().controlledSignal()).isEqualTo("UNKNOWN");
+        assertThat(result.diagnostics().cleanupComplete()).isTrue();
+        assertThat(result.diagnostics().stdout().observedBytes()).isEqualTo(200000);
+        assertThat(result.diagnostics().stderr().truncated()).isTrue();
+        assertThat(result.diagnostics().processExitCode()).isEqualTo(125);
+    }
 
     @Test
     void capturesStdoutStderrAndMergedOutput() throws Exception {
@@ -51,8 +82,10 @@ class DefaultCodexProcessRunnerTests {
         CodexProcessResult result = runner.run(command("limit"), Map.of(), "", workDir, Duration.ofSeconds(5));
 
         assertThat(result.exitCode()).isZero();
-        assertThat(result.stdout()).hasSize(65_535).matches("a{65535}").doesNotContain("中", "\uFFFD");
-        assertThat(result.stdout().getBytes(StandardCharsets.UTF_8)).hasSize(65_535);
+        assertThat(result.stdout()).endsWith("中").doesNotContain("\uFFFD");
+        assertThat(result.stdout().getBytes(StandardCharsets.UTF_8)).hasSize(65_536);
+        assertThat(result.diagnostics().stdout().observedBytes()).isEqualTo(65_538);
+        assertThat(result.diagnostics().stdout().captureComplete()).isTrue();
     }
 
     @Test
@@ -77,6 +110,9 @@ class DefaultCodexProcessRunnerTests {
         assertThat(failed.exitCode()).isEqualTo(-1);
         assertThat(failed.stderr()).contains("Agent stdin write failed").doesNotContain("机密");
         assertThat(failed.mergedOutput()).doesNotContain("机密");
+        assertThat(failed.diagnostics().processExitCode()).isZero();
+        assertThat(failed.diagnostics().exitCodeOrigin()).isEqualTo("SUPERVISOR");
+        assertThat(failed.diagnostics().stdinFailed()).isTrue();
     }
 
     @Test

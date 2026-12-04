@@ -55,7 +55,9 @@ public class ProjectWorkflowStatusService {
     private final BuildValidationRepository buildValidationRepository;
     private final DependencyAnalysisRepository dependencyAnalysisRepository;
     private final ReportRepository reportRepository;
-    @Autowired private cn.rvport.backend.report.review.CurrentFixListResolver fixLists;
+    @Autowired private cn.rvport.backend.report.review.ReportWorkflowService reportWorkflow;
+    @Autowired private cn.rvport.backend.ai.migration.AiMigrationWorkflowService migrationWorkflow;
+    @Autowired private cn.rvport.backend.report.review.ReportInputSelectionPolicy reportInputs;
     private final AutomatedTestRepository automatedTestRepository;
     private final OptimizationCycleRepository optimizationCycleRepository;
     private final ProjectArchiveRepository archiveRepository;
@@ -111,6 +113,16 @@ public class ProjectWorkflowStatusService {
             ProjectRuntimeEnvironmentResponse runtime,
             ProjectContextSnapshot context
     ) {
+        return aggregate(projectId,activeSource,runtime,context,null);
+    }
+
+    public WorkflowResponse aggregate(
+            UUID projectId,
+            SourceRevisionResponse activeSource,
+            ProjectRuntimeEnvironmentResponse runtime,
+            ProjectContextSnapshot context,
+            UUID actor
+    ) {
         List<WorkflowStageResponse> stages = new ArrayList<>();
         stages.add(done(PROJECT, "PROJECT_READY"));
         stages.add(environment(projectId, runtime));
@@ -120,11 +132,12 @@ public class ProjectWorkflowStatusService {
         stages.add(dependency(projectId, context));
         stages.add(specialized(projectId, context, runtime, SpecializedAnalyzerType.FLOATING_POINT, FLOATING_POINT));
         stages.add(specialized(projectId, context, runtime, SpecializedAnalyzerType.MEMORY_ORDER, MEMORY_ORDER));
-        var currentList=fixLists.current(projectId);
-        WorkflowStageResponse report = report(projectId, context,currentList);
+        var reportSnapshot=reportWorkflow.current(projectId);
+        var currentList=reportSnapshot.currentFixList();
+        WorkflowStageResponse report = report(context,reportSnapshot.reportReview());
         stages.add(report);
         // AI 迁移与人工修复并列：都是读完评估报告后处理代码的方式，顺序与前端流水线拓扑一致。
-        stages.add(aiMigration(projectId, context));
+        stages.add(migrationWorkflow.current(projectId,actor));
         stages.add(manual(report, activeSource,currentList));
         stages.add(build(projectId, runtime, context));
         stages.add(test(projectId, context));
@@ -133,14 +146,17 @@ public class ProjectWorkflowStatusService {
         if (readiness != null) {
             stages = stages.stream().map(stage -> withReadiness(projectId, stage)).toList();
         }
-        return new WorkflowResponse(recommended(stages), stages,currentList);
+        return new WorkflowResponse(new WorkflowRecommendationPolicy().recommend(stages,currentList,reportSnapshot.reportReview()),
+                stages,currentList,reportSnapshot.reportReview());
     }
 
     private WorkflowStageResponse withReadiness(UUID project, WorkflowStageResponse stage) {
-        if (List.of(PROJECT, ENV, ASSETS, MANUAL).contains(stage.id())) return stage;
+        if (List.of(PROJECT, ENV, ASSETS, MANUAL, AI_MIGRATION).contains(stage.id())) return stage;
         if (stage.status() == WorkflowStageStatus.RUNNING) return new WorkflowStageResponse(stage.id(), stage.status(),
                 stage.reasonCode(), stage.analysisStatus(), stage.analysisComplete(), stage.message(), stage.messageEn(),
                 X86_BUILD.equals(stage.id()), false);
+        if (REPORT.equals(stage.id())) return new WorkflowStageResponse(stage.id(),stage.status(),stage.reasonCode(),
+                stage.analysisStatus(),stage.analysisComplete(),stage.message(),stage.messageEn(),false,reportInputs.identity(project).canGenerate());
         var prerequisites = readiness.resolve(project, stage.id()).prerequisites();
         if (List.of(FLOATING_POINT, MEMORY_ORDER).contains(stage.id()) && prerequisites.stream().anyMatch(p ->
                 "SPECIALIZED_ANALYZER".equals(p.key()) && p.status() != cn.rvport.backend.workflow.StagePrerequisiteStatus.SATISFIED))
@@ -200,19 +216,6 @@ public class ProjectWorkflowStatusService {
                 .map(run -> fromStatus(KB, run.status(), "KB_SCAN"))
                 .orElseGet(() -> pending(KB, kbScanRepository.findLatestHistoricalRun(projectId).isPresent()
                         ? "KB_SCAN_STALE" : "KB_SCAN_MISSING"));
-    }
-
-    private WorkflowStageResponse aiMigration(UUID projectId, ProjectContextSnapshot context) {
-        if (context.sourceRevisionId() == null) {
-            return pending(AI_MIGRATION, "ACTIVE_SOURCE_MISSING");
-        }
-        var latest = aiMigrationRepository.listRuns(projectId, 0, 1);
-        if (latest.isEmpty()) {
-            boolean scanReady = scanContextService.currentRun(projectId, context.sourceRevisionId()).isPresent();
-            return pending(AI_MIGRATION, scanReady ? "AI_MIGRATION_MISSING" : "KB_SCAN_MISSING");
-        }
-        var run = latest.get(0);
-        return fromStatus(AI_MIGRATION, TaskStatus.valueOf(run.status()), "AI_MIGRATION");
     }
 
     private WorkflowStageResponse x86Build(
@@ -277,14 +280,16 @@ public class ProjectWorkflowStatusService {
         };
     }
 
-    private WorkflowStageResponse report(UUID projectId, ProjectContextSnapshot context,cn.rvport.backend.report.review.CurrentFixListResolver.Current list) {
-        if (context.sourceRevisionId() == null) {
-            return pending(REPORT, "ACTIVE_SOURCE_MISSING");
-        }
-        if(list.reportId()!=null && !List.of("REPORT_READ_ONLY","REPORT_CONTEXT_CHANGED").contains(list.reasonCode())) return done(REPORT,"REPORT_READY");
-        return reportRepository.latestEvaluation(projectId,context.sourceRevisionId())
-                .map(value->value.status()==TaskStatus.SUCCEEDED?pending(REPORT,"REPORT_CONTEXT_CHANGED"):fromStatus(REPORT,value.status(),"REPORT"))
-                .orElseGet(()->pending(REPORT,"REPORT_MISSING"));
+    private WorkflowStageResponse report(ProjectContextSnapshot context,cn.rvport.backend.report.review.ReportWorkflowSummary summary) {
+        if(context.sourceRevisionId()==null)return pending(REPORT,"ACTIVE_SOURCE_MISSING");
+        return switch(summary.state()) {
+            case GENERATING -> running(REPORT,"REPORT_RUNNING");
+            case GENERATION_FAILED -> blocked(REPORT,"REPORT_FAILED");
+            case STALE -> pending(REPORT,"REPORT_CONTEXT_CHANGED");
+            case UNAVAILABLE -> pending(REPORT,"REPORT_REVIEW_UNAVAILABLE");
+            case NOT_GENERATED -> pending(REPORT,"REPORT_MISSING");
+            default -> done(REPORT,"REPORT_READY");
+        };
     }
 
     private WorkflowStageResponse manual(WorkflowStageResponse report, SourceRevisionResponse activeSource,cn.rvport.backend.report.review.CurrentFixListResolver.Current list) {
@@ -383,16 +388,6 @@ public class ProjectWorkflowStatusService {
 
     private boolean terminalFailure(TaskStatus status) {
         return status == TaskStatus.FAILED || status == TaskStatus.CANCELLED || status == TaskStatus.TIMEOUT;
-    }
-
-    private String recommended(List<WorkflowStageResponse> stages) {
-        return stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.RUNNING).findFirst()
-                .or(() -> stages.stream().filter(stage -> !stage.optional() && Boolean.TRUE.equals(stage.canStart())
-                        && stage.status() != WorkflowStageStatus.DONE && !OPTIMIZE.equals(stage.id()) && !ARCHIVE.equals(stage.id())).findFirst())
-                .or(() -> stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.BLOCKED).findFirst())
-                .or(() -> stages.stream().filter(stage -> stage.status() == WorkflowStageStatus.PENDING).findFirst())
-                .map(WorkflowStageResponse::id)
-                .orElse(ARCHIVE);
     }
 
     private WorkflowStageResponse pending(String id, String reason) {

@@ -56,6 +56,41 @@ def test_rejects_symlinks_and_nonroot_without_fallback(tmp_path):
             sandbox.restrict(tmp_path)
 
 
+def test_dsh_runtime_links_are_readonly_installed_packages_only(tmp_path):
+    runtime = tmp_path / '.runtime'
+    cache = runtime / '.dsh/profiles/node_modules'
+    cache.mkdir(parents=True)
+    installed = tmp_path / 'installed'
+    package = installed / 'yaml'
+    package.mkdir(parents=True)
+    package.chmod(0o755)
+    link = cache / 'yaml'
+    link.symlink_to(package)
+    with patch.object(sandbox, 'DEPENDENCIES', installed):
+        sandbox.protect(runtime, True, runtime)
+        assert package.stat().st_mode & 0o777 == 0o755
+        (cache / 'optional').symlink_to(installed / 'optional')
+        nested = installed / 'parent/node_modules/nested'
+        nested.mkdir(parents=True)
+        (cache / 'nested').symlink_to(nested)
+        sandbox.protect(runtime, True, runtime)
+        assert not sandbox.trusted_dependency_link(cache, runtime)
+        assert not sandbox.trusted_dependency_link(link, None)
+        assert not sandbox.trusted_dependency_link(tmp_path / 'outside', runtime)
+        link.unlink()
+        link.symlink_to(tmp_path / 'missing')
+        assert not sandbox.trusted_dependency_link(link, runtime)
+        link.unlink()
+        link.symlink_to(tmp_path)
+        assert not sandbox.trusted_dependency_link(link, runtime)
+        link.unlink()
+        other = installed / 'other'
+        other.mkdir()
+        link.symlink_to(other)
+        with pytest.raises(ValueError, match='PATH_UNSAFE'):
+            sandbox.protect(runtime, True, runtime)
+
+
 def test_migration_child_can_edit_source_but_not_git_inputs_or_other_projects(tmp_path):
     workspace = tmp_path / "migration"
     for part in ("input", "baseline", "source", ".opencode", ".git"):
@@ -116,6 +151,18 @@ def test_main_preserves_model_configuration_without_proxy_state():
         assert "RVPORT_OCX_HOME" not in os.environ
         assert os.environ["RVPORT_AGENT_API_KEY"] == "fake-model"
         assert "RVPORT_DATABASE_PASSWORD" not in os.environ
+
+
+def test_control_descriptor_cannot_be_inherited_by_agent_and_only_writes_fixed_code(tmp_path):
+    status = tmp_path / 'status'
+    fd = os.open(status, os.O_WRONLY | os.O_CREAT, 0o600)
+    with patch.dict(os.environ, {'RVPORT_REPORT_REVIEW_SANDBOX': '/fixture', 'RVPORT_AGENT_STATUS_FD': str(fd)}, clear=True), \
+            patch.object(sandbox, 'restrict', side_effect=OSError('PRIVATE detail')):
+        assert sandbox.main(['agent']) == 126
+        assert 'RVPORT_AGENT_STATUS_FD' not in os.environ
+    assert status.read_text() == 'REPORT_AI_SANDBOX_UNAVAILABLE\n'
+    with pytest.raises(OSError):
+        os.fstat(fd)
 
 
 def test_self_test_runs_without_credentials_and_classifies_exit_codes():

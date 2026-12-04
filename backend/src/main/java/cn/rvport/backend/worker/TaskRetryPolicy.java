@@ -6,6 +6,7 @@ import java.util.Set;
 public class TaskRetryPolicy {
 
     private static final Set<String> NON_RETRYABLE_CODES = Set.of(
+            "REPORT_AI_BRIDGE_REQUEST_INVALID",
             "REPORT_AI_REVIEW_INPUT_TOO_LARGE", "REPORT_AI_BUDGET_EXHAUSTED", "REPORT_AI_OUTPUT_LIMIT_EXCEEDED",
             "REPORT_AI_REVIEW_INPUT_INVALID", "REPORT_AI_INDEX_INVALID",
             "REPORT_AI_INPUT_MODIFIED", "REPORT_AI_CONFIGURATION_CHANGED", "REPORT_AI_OUTPUT_INVALID",
@@ -39,5 +40,13 @@ public class TaskRetryPolicy {
 
     public boolean shouldRetry(String errorCode) {
         return errorCode == null || !NON_RETRYABLE_CODES.contains(errorCode);
+    }
+    public boolean shouldRetry(String errorCode, Throwable failure) {
+        var execution=reportFailure(failure);
+        return shouldRetry(errorCode) && (execution==null || execution.retryable() && execution.budgetAvailable());
+    }
+    static cn.rvport.backend.report.review.ReportAiExecutionFailure reportFailure(Throwable failure) {
+        return failure instanceof cn.rvport.backend.task.TaskExecutionException
+                && failure.getCause() instanceof cn.rvport.backend.report.review.ReportAiExecutionFailure execution?execution:null;
     }
 }

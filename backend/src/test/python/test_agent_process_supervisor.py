@@ -87,3 +87,66 @@ def test_startup_and_signal_handling(monkeypatch, capsys):
     monkeypatch.setattr(supervisor, 'supervise', run)
     assert supervisor.main(['example']) == 130
     assert 'secret' not in capsys.readouterr().err
+
+
+def test_control_channel_is_separate_and_not_inherited_by_plain_cli(monkeypatch, tmp_path):
+    status = tmp_path / 'status'
+    status.touch()
+    monkeypatch.setenv('RVPORT_AGENT_STATUS_PATH', str(status))
+    monkeypatch.delenv('RVPORT_REPORT_REVIEW_SANDBOX', raising=False)
+    monkeypatch.setattr(supervisor.ctypes, 'CDLL', lambda *a, **k: SimpleNamespace(prctl=lambda *a: 0))
+    captured = []
+    monkeypatch.setattr(supervisor.subprocess, 'Popen', lambda *a, **k: captured.append(k) or SimpleNamespace(pid=1))
+    monkeypatch.setattr(supervisor, 'supervise', lambda *a, **k: 125)
+    assert supervisor.main(['fixture']) == 125
+    assert captured[0]['pass_fds'] == ()
+    assert 'RVPORT_AGENT_STATUS_PATH' not in captured[0]['env']
+    assert status.read_text() == ''  # CLI 自己返回125不能冒充 supervisor 清理失败。
+
+
+def test_control_channel_reports_start_and_cleanup_not_raw_errors(monkeypatch, tmp_path):
+    status = tmp_path / 'status'
+    status.touch()
+    monkeypatch.setenv('RVPORT_AGENT_STATUS_PATH', str(status))
+    assert supervisor.main([]) == 127
+    assert status.read_text() == 'AGENT_SUPERVISOR_COMMAND_REQUIRED\n'
+    monkeypatch.setenv('RVPORT_AGENT_STATUS_PATH', str(status))
+    monkeypatch.setenv('RVPORT_REPORT_REVIEW_SANDBOX', '/fixture')
+    monkeypatch.setattr(supervisor.ctypes, 'CDLL', lambda *a, **k: SimpleNamespace(prctl=lambda *a: 0))
+    captured = []
+    def launch(*a, **k):
+        captured.append(k)
+        raise OSError('SECRET')
+    monkeypatch.setattr(supervisor.subprocess, 'Popen', launch)
+    assert supervisor.main(['fixture']) == 127
+    assert captured[0]['pass_fds']
+    assert 'RVPORT_AGENT_STATUS_FD' in captured[0]['env']
+    assert status.read_text().endswith('AGENT_SUPERVISOR_START_FAILED\n')
+    assert 'SECRET' not in status.read_text()
+    with status.open('ab') as output:
+        monkeypatch.setattr(supervisor, 'reap', lambda pid: None)
+        monkeypatch.setattr(supervisor, 'children', lambda: [2])
+        monkeypatch.setattr(supervisor, 'terminate_owned', lambda: None)
+        ticks = iter([0, 2])
+        assert supervisor.supervise(SimpleNamespace(pid=1), [True], lambda: next(ticks), lambda _: None, output.fileno()) == 125
+    assert status.read_text().endswith('AGENT_SUPERVISOR_CLEANUP_INCOMPLETE\n')
+
+
+@pytest.mark.parametrize('marker,passes', [('OPENCODEX_V1', True), ('OPENCODEX_V2', False)])
+def test_only_explicit_managed_bridge_receives_control_fd(monkeypatch, tmp_path, marker, passes):
+    status = tmp_path/'status'
+    status.touch()
+    monkeypatch.setenv('RVPORT_AGENT_STATUS_PATH', str(status))
+    monkeypatch.setenv('RVPORT_AGENT_MANAGED_BRIDGE', marker)
+    monkeypatch.setenv('RVPORT_AGENT_STATUS_FD', '999')
+    monkeypatch.delenv('RVPORT_REPORT_REVIEW_SANDBOX', raising=False)
+    monkeypatch.setattr(supervisor.ctypes, 'CDLL', lambda *a, **k: SimpleNamespace(prctl=lambda *a: 0))
+    captured = []
+    monkeypatch.setattr(supervisor.subprocess, 'Popen', lambda *a, **k: captured.append(k) or SimpleNamespace(pid=1))
+    monkeypatch.setattr(supervisor, 'supervise', lambda *a, **k: 0)
+    assert supervisor.main(['managed-fixture']) == 0
+    assert bool(captured[0]['pass_fds']) == passes
+    assert ('RVPORT_AGENT_STATUS_FD' in captured[0]['env']) == passes
+    assert captured[0]['env'].get('RVPORT_AGENT_STATUS_FD') != '999'
+    assert 'RVPORT_AGENT_STATUS_PATH' not in captured[0]['env']
+    assert 'RVPORT_AGENT_MANAGED_BRIDGE' not in captured[0]['env']

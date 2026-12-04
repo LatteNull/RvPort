@@ -32,6 +32,8 @@ def test_invalid_profile(url, model, key):
 def test_configuration_and_command():
     cfg = profile()
     assert cfg['providers']['rvport']['apiKey'] == 'private-key'
+    assert cfg['providers']['rvport']['preserveReasoningContentModels'] == ['model']
+    assert cfg['providers']['rvport']['requiresReasoningPlaceholderModels'] == []
     assert cfg['clientIntegrations'] == {'codex': False, 'grok': False, 'claude-desktop': False}
     assert cfg['fallback'] == {'model': False, 'provider': False}
     command = ['codex', '-c', 'model_providers.rvport-openai-compatible.base_url="secret"', '-']
@@ -171,6 +173,10 @@ def test_runtime_separates_credentials_and_cleans(tmp_path, monkeypatch, scenari
             runtime.run(command, env, time.monotonic()+3, cancelled)
     assert 'OPENAI_API_KEY' not in calls[0][1]['env']
     assert 'UNRELATED_SECRET' not in calls[0][1]['env']
+    for _, options in calls:
+        assert 'RVPORT_AGENT_STATUS_FD' not in options['env']
+        assert 'RVPORT_AGENT_STATUS_PATH' not in options['env']
+        assert options.get('close_fds', True) and not options.get('pass_fds')
     assert json.loads((tmp_path/'proxy/config.json').read_text())['providers']['rvport']['apiKey'] == 'private-key'
     assert (tmp_path/'proxy/config.json').stat().st_mode & 0o777 == 0o600
     if scenario != 'startup-failed':

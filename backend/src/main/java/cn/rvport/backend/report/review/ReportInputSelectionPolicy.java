@@ -47,12 +47,22 @@ public class ReportInputSelectionPolicy {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Selection current(UUID project) {
+        return select(project,true);
+    }
+
+    /** 当前输入身份不需要逐项证据；与生成使用同一来源选择及哈希规则。 */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Selection identity(UUID project) {
+        return select(project,false);
+    }
+
+    private Selection select(UUID project,boolean details) {
         var kb=contexts.current(project);
         var runtime=environments.find(project).orElseGet(()->ProjectRuntimeEnvironmentView.empty(project));
         UUID revision=kb.sourceRevisionId();
         List<Source> selected=new ArrayList<>();
         selected.add(source("KB_FINDING",revision == null ? Optional.empty() : sources.kb(project,revision,
-                kb.ready() ? kb.sourceEnvironmentId() : null, kb.runtimeEnvironmentVersion(),kb.ready() ? kb.build().id() : null)));
+                kb.ready() ? kb.sourceEnvironmentId() : null, kb.runtimeEnvironmentVersion(),kb.ready() ? kb.build().id() : null),details));
         BuildValidationRunView dependencyBuild=null, specializedBuild=null;
         if(revision!=null && runtime.sourceEnvironmentId()!=null) {
             dependencyBuild=builds.findLatest(project,revision,runtime.sourceEnvironmentId(),runtime.version(),
@@ -72,21 +82,22 @@ public class ReportInputSelectionPolicy {
             if(sourceSnapshot!=null && targetSnapshot!=null) dependency=sources.dependency(project,revision,
                     runtime.targetEnvironmentId(),runtime.version(),dependencyBuild.id(),sourceSnapshot,targetSnapshot);
         }
-        selected.add(source("DEPENDENCY_RESULT",dependency));
+        selected.add(source("DEPENDENCY_RESULT",dependency,details));
         SpecializedBitcodeCapability capability=specializedBuild==null?null:capabilities.resolve(specializedBuild.id());
         for(String analyzer:List.of("FLOATING_POINT","MEMORY_ORDER")) {
             selected.add(source(analyzer+"_FINDING",revision == null ? Optional.empty() : sources.specialized(project,revision,
                     analyzer,specializedBuild == null ? null : specializedBuild.id(),specializedBuild == null ? null : runtime.version(),
-                    capability == null ? null : capability.mode().name(),capability == null ? null : capability.artifactSetId())));
+                    capability == null ? null : capability.mode().name(),capability == null ? null : capability.artifactSetId()),details));
         }
         // 迁移结果作为第五类来源（loop change）：最新 SUCCEEDED 运行（无则 unavailable，不阻塞报告生成）
-        selected.add(source("AI_MIGRATION_RESULT",revision==null?Optional.empty():sources.migration(project,revision)));
+        selected.add(source("AI_MIGRATION_RESULT",revision==null?Optional.empty():
+                details?sources.migration(project,revision):sources.migrationIdentity(project,revision),details));
         String identity=POLICY_VERSION+"|"+project+"|"+revision;
         for(Source source:selected) identity+="|"+source.type()+":"+source.runId()+":"+source.resultVersion();
         return new Selection(project,revision,SourceSelection.hash(identity.getBytes(StandardCharsets.UTF_8)),List.copyOf(selected));
     }
 
-    private Source source(String type, Optional<Map<String,Object>> selected) {
+    private Source source(String type, Optional<Map<String,Object>> selected,boolean details) {
         if(selected.isEmpty()) return new Source(type,null,null,null,"ANALYSIS_NOT_READY",Map.of(),List.of(),List.of());
         Map<String,Object> run=selected.get();
         UUID id=UUID.fromString(run.get("id").toString());
@@ -98,6 +109,8 @@ public class ReportInputSelectionPolicy {
                     java.util.Collections.unmodifiableMap(new LinkedHashMap<>(run)),List.of(),List.of());
         }
         if("AI_MIGRATION_RESULT".equals(type))return new Source(type,id,status,string(run.get("resultSchemaVersion")),"RESULT_PROVENANCE",
+                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(run)),List.of(),List.of());
+        if(!details)return new Source(type,id,status,string(run.get("resultSchemaVersion")),"ANALYSIS_READY",
                 java.util.Collections.unmodifiableMap(new LinkedHashMap<>(run)),List.of(),List.of());
         List<Map<String,Object>> findings=sources.findings(type,id);
         List<Map<String,Object>> candidates=new ArrayList<>();

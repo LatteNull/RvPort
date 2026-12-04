@@ -36,4 +36,26 @@ class ReportAiResourceGuardTests {
         doThrow(new IllegalStateException("cancelled")).when(context).throwIfCancellationRequested();
         assertThatThrownBy(()->ReportAiResourceGuard.execute(root,budget,context,()->42)).hasMessage("cancelled");
     }
+    @Test void acceptsOnlySamePackageLinksInDshCacheWithoutFollowingOrChargingInstalledTree() throws Exception {
+        Path workspace=Files.createDirectory(root.resolve("workspace")),installed=Files.createDirectory(root.resolve("installed"));
+        Path cache=Files.createDirectories(workspace.resolve(".runtime/.dsh/profiles/node_modules"));
+        Path pkg=Files.createDirectory(installed.resolve("yaml"));Files.writeString(pkg.resolve("large"),"x".repeat(20000));
+        Path link=Files.createSymbolicLink(cache.resolve("yaml"),pkg);
+        ReportAiResourceGuard.check(workspace,budget,installed);
+        Path optional=Files.createSymbolicLink(cache.resolve("optional"),installed.resolve("optional"));
+        Path nested=Files.createDirectories(installed.resolve("parent/node_modules/nested"));
+        Files.createSymbolicLink(cache.resolve("nested"),nested);
+        ReportAiResourceGuard.check(workspace,budget,installed);
+        Files.delete(optional);
+        assertThat(ReportAiResourceGuard.trustedDependencyLink(workspace,cache,installed)).isFalse();
+        assertThat(ReportAiResourceGuard.trustedDependencyLink(workspace,pkg,installed)).isFalse();
+        Files.delete(link);Files.createSymbolicLink(link,root.resolve("missing"));
+        assertThatThrownBy(()->ReportAiResourceGuard.check(workspace,budget,installed)).hasMessage("REPORT_AI_INPUT_MODIFIED");
+        Files.delete(link);Files.createSymbolicLink(link,root);
+        assertThatThrownBy(()->ReportAiResourceGuard.check(workspace,budget,installed)).hasMessage("REPORT_AI_INPUT_MODIFIED");
+        Files.delete(link);Path other=Files.createDirectory(installed.resolve("other"));Files.createSymbolicLink(link,other);
+        assertThatThrownBy(()->ReportAiResourceGuard.check(workspace,budget,installed)).hasMessage("REPORT_AI_INPUT_MODIFIED");
+        Files.delete(link);Files.createSymbolicLink(workspace.resolve("output"),pkg);
+        assertThatThrownBy(()->ReportAiResourceGuard.check(workspace,budget,installed)).hasMessage("REPORT_AI_INPUT_MODIFIED");
+    }
 }

@@ -85,6 +85,7 @@ public class CodexAgentRuntimeAdapter implements AgentRuntimeAdapter {
             command.addAll(CodexAgentCommandFactory.command(request.runtime().getExecutablePath(), request.model(), request.workspace(), true));
             var environment = new HashMap<>(CodexAgentCommandFactory.environment(request.model()));
             environment.put("RVPORT_OCX_HOME", home.toString());
+            environment.put("RVPORT_AGENT_MANAGED_BRIDGE", "OPENCODEX_V1");
             environment.put("RVPORT_OCX_EXECUTABLE", proxyExecutable);
             environment.put("RVPORT_OCX_TIMEOUT_SECONDS", Double.toString(budget.remaining().toNanos() / 1_000_000_000.0));
             // 代理监管器须读取自己的监听状态；仅实际读取源码的 CLI 进入报告沙箱。

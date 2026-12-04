@@ -48,23 +48,27 @@
 - **AND** 后端 MUST NOT 尝试执行任意外部命令
 
 ### Requirement: Agent 输出必须保留合并输出
-后端 SHALL 为所有 agent adapter 生成统一执行结果，其中 `mergedOutput` 必须表达 stdout 和 stderr 按真实产生顺序交织后的完整输出。
+后端 SHALL 为所有 agent adapter 生成统一执行结果，分别有界保留 stdout 和 stderr，并生成携带流来源标签的 `mergedOutput`。合并顺序 SHALL 采用读取器观察到的全局片段顺序，不承诺两个独立 pipe 的实际物理写入顺序；超出限额 MUST 明确标注截断，不能称为完整原始输出。
 
 #### Scenario: 记录 stdout stderr 顺序
 - **WHEN** agent 进程同时产生 stdout 和 stderr
-- **THEN** 后端 SHALL 分别保存 stdout 和 stderr
-- **AND** 后端 SHALL 生成 `mergedOutput`
-- **AND** `mergedOutput` SHALL 保留输出事件顺序和流来源标签
+- **THEN** 后端 SHALL 分流保留输出，按观察序号合并保留片段，并保留流来源标签
+- **AND** 未超限时 SHALL 保留完整文本，不重复头尾重叠内容；超限时保留头尾并说明缺失部分。
 
 #### Scenario: agent 执行失败
 - **WHEN** agent 进程退出码非 0、超时或被中断
-- **THEN** 后端 SHALL 使用脱敏后的 `mergedOutput` 生成失败摘要
-- **AND** 错误响应和任务事件 MUST NOT 泄漏 API key、授权头、完整 prompt 或服务器真实敏感路径
+- **THEN** 后端 SHALL 从执行事实及有界保留输出中提取可信安全信号，生成脱敏失败摘要；无法识别时明确 UNKNOWN
+- **AND** 错误响应和任务事件 MUST NOT 泄漏 API key、授权头、完整 prompt、源码或服务器真实敏感路径。
 
 #### Scenario: agent 输出保存
-- **WHEN** 业务需要保存原始 agent 输出 artifact
-- **THEN** 后端 SHALL 优先保存包含 `stdout`、`stderr`、`mergedOutput`、`exitCode` 和 `timedOut` 的结构化输出
-- **AND** 保存前 SHALL 对密钥和授权头做脱敏处理
+- **WHEN** 业务需要保存 agent 输出 artifact
+- **THEN** 后端 SHALL 优先使用包含安全 `stdout`、`stderr`、`mergedOutput`、`exitCode`、`timedOut` 及截断元数据的结构化输出
+- **AND** 保存前 SHALL 完成凭据和授权头脱敏及业务敏感内容过滤，不能先保存原始输出再过滤展示摘要；报告诊断不得额外保存原始输出制品。
+
+#### Scenario: 正常输出不能挤掉后续错误
+- **WHEN** stdout 超过保留限额后 stderr 出现错误或 stderr 自身持续增长
+- **THEN** SHALL 各自保留最多 64 KiB 的 UTF-8 文本，默认头部 16 KiB、尾部 48 KiB，并持续排空管道
+- **AND** SHALL 记录每流观察、保留、丢弃字节和截断/采集完成状态；合并文本最多 128 KiB、保留片段最多 4096，不能出现无界内存或阻塞进程。
 
 ### Requirement: Agent Runtime 选择必须仅用于受控阶段
 后端 SHALL 只允许已声明阶段使用 agent runtime，当前允许 `TEST_LOG_COMPARE` 和 `KB_AI_EXTENSION` 阶段绑定 agent runtime。
@@ -150,39 +154,39 @@
 #### Scenario: Codex 接收中文提示词
 - **WHEN** 业务阶段通过 Codex Adapter 提交包含中文的 prompt
 - **THEN** Adapter SHALL 通过 Codex 支持的非交互输入协议以 UTF-8 提交完整 prompt
-- **AND** 完整 prompt MUST NOT 作为依赖平台默认原生编码的命令行参数传递
-- **AND** Codex 接收到的 Unicode 内容 SHALL 与业务阶段生成的内容一致
+- **AND** 完整 prompt MUST NOT 作为依赖平台默认原生编码的命令行参数传递。
+- **AND** Codex 接收到的 Unicode 内容 SHALL 与业务阶段生成的内容一致。
 
 #### Scenario: 其他 Agent 接收中文提示词
 - **WHEN** 业务阶段通过 DeepSeek Harness、OpenCode 或后续受支持 Adapter 提交包含中文的 prompt
 - **THEN** Adapter SHALL 优先通过该 CLI 支持的非交互 stdin 协议以 UTF-8 传递 prompt
 - **AND** 固定 CLI 版本不支持 stdin 时，Adapter SHALL 仅在已验证的 UTF-8 原生编码环境中通过受控参数传递
-- **AND** Agent 接收到的 Unicode 内容 SHALL 与业务阶段生成的内容一致
+- **AND** Agent 接收到的 Unicode 内容 SHALL 与业务阶段生成的内容一致。
 
 #### Scenario: prompt 为空或仅包含 ASCII
 - **WHEN** Agent 执行请求不包含 stdin 内容或 prompt 仅包含 ASCII
 - **THEN** 统一进程执行器 SHALL 正确关闭 stdin 并保持非交互执行
-- **AND** 现有 ASCII Agent 调用行为 SHALL NOT 因 UTF-8 支持而改变
+- **AND** 现有 ASCII Agent 调用行为 SHALL NOT 因 UTF-8 支持而改变。
 
 #### Scenario: 中文输出跨读取缓冲区边界
 - **WHEN** Agent stdout 或 stderr 中的 UTF-8 多字节字符跨越底层读取缓冲区边界
 - **THEN** 后端 SHALL 使用有状态 UTF-8 解码保留完整字符
-- **AND** stdout、stderr 与 `mergedOutput` MUST NOT 因分块解码产生替换字符或问号
+- **AND** stdout、stderr 与 `mergedOutput` MUST NOT 因分块解码产生替换字符或问号。
 
 #### Scenario: 达到 Agent 输出上限
-- **WHEN** Agent 输出达到统一收集大小上限
-- **THEN** 后端 SHALL 在完整 UTF-8 字符边界停止收集
-- **AND** 已收集的 stdout、stderr 与 `mergedOutput` SHALL 保持可解码
+- **WHEN** Agent 输出达到分流保留限额或尾部环形窗口移动
+- **THEN** 后端 SHALL 在完整 UTF-8 字符边界选择保留片段，并标注缺失范围与截断
+- **AND** 已保留 stdout、stderr、合并文本和脱敏摘要 SHALL 可解码；不能因保留限额停止排空进程管道。
 
 #### Scenario: stdin 写入期间 Agent 提前退出
 - **WHEN** Agent 在 UTF-8 prompt 写入完成前退出或关闭 stdin
-- **THEN** 后端 SHALL 返回受控执行失败并保留已产生的脱敏输出
-- **AND** 错误信息 MUST NOT 包含完整 prompt、API key 或授权头
+- **THEN** 后端 SHALL 返回受控执行失败，分别保留输入写入失败事实、观察到的进程退出事实及已有安全输出
+- **AND** 合成错误码 MUST NOT 冒充真实退出码，错误信息 MUST NOT 包含完整 prompt、API key 或授权头。
 
 #### Scenario: Workspace 文本文件读写
 - **WHEN** Agent 业务阶段生成输入 JSON、读取结果 JSON 或写入 Agent 文本配置
 - **THEN** 后端 SHALL 显式使用 UTF-8 编码
-- **AND** 文件读写 MUST NOT 依赖宿主机或容器的平台默认编码
+- **AND** 文件读写 MUST NOT 依赖宿主机或容器的平台默认编码。
 
 ### Requirement: Agent CLI 安装必须锁定完整依赖树
 后端运行镜像 SHALL 使用已提交的精确版本清单和完整依赖锁文件安装受管 Agent CLI 及 OpenCodex/Bun，覆盖传递、peer、optional 与目标平台依赖；MUST NOT 在常规构建中浮动解析 latest 或仅固定主包。
@@ -315,3 +319,60 @@ DSH 的安装可用性 SHALL 由固定版本的真实非交互执行证明；`--
 - **AND** SHALL 验证无新增代理 Compose 服务/主机端口、仅 worker 启动代理、动态 profile、三项 probe、旧兼容入口、原生直连与 DSH/OpenCode 回归
 - **AND** SHALL 记录完整命令、测试结果、源码/镜像/lock 标识、覆盖率 covered/total 和清理证据；未执行或失败不得沿用历史勾选
 - **AND** 全部安装、测试和验收 SHALL 只在本地 Docker，远程 dev/test 只允许只读排查且不得执行测试
+
+### Requirement: Agent 执行事实必须可安全关联且不伪造根因
+统一执行边界 SHALL 提供独立于业务阶段的退出来源、启动/I/O/超时事实、采集元数据、耗时及清理状态，基于可信来源生成有界安全分类与双语摘要。未知字段 SHALL 为空或 UNKNOWN，不通过可执行文件名字硬编码已安装版本。
+
+#### Scenario: 启动异常与退出分离
+- **WHEN** 进程尚未启动即抛错，或 supervisor 返回启动失败标记
+- **THEN** SHALL 分别表达未观察到退出和实际观察到 supervisor 退出，记录 exitCodeOrigin；不得伪造 DSH 本身退出码。
+
+#### Scenario: 不可信文本不能影响重试
+- **WHEN** 工具输出、源码、提示词或任意上游正文包含类似 401、429、HMR、沙箱错误的文本
+- **THEN** SHALL 不仅凭 substring 判定根因或重试策略；只有受管组件事实或固定 CLI 已验证错误结构可产生明确分类，其余为 UNKNOWN。
+
+#### Scenario: 诊断先安全化再持久化
+- **WHEN** 输出含明文/跨块/裁切边界的凭据、Bearer、URL 参数、ANSI、源码、路径或超长文本
+- **THEN** SHALL 在写入日志、数据库、SSE 或制品前生成白名单诊断，清洗后限长，不能持久化原始自由文本后再脱敏
+- **AND** 摘要最多 2048 UTF-8 bytes、单诊断最多 16 KiB；无法安全处理时仅输出结构化事实和 UNKNOWN 模板。
+
+#### Scenario: DSH 与代理路由区分
+- **WHEN** 报告使用受管 DSH 或 CODEX CHAT
+- **THEN** SHALL 分别记录 NATIVE_ADAPTER 或实际代理路由；DSH 故障不得标为 OpenCodex 代理故障，共享改动须保持各 Adapter 的执行和超时边界。
+
+#### Scenario: DSH 只读安装依赖的缓存链接
+- **WHEN** 固定 DSH 在 `.runtime/.dsh/profiles/node_modules` 创建指向镜像安装依赖树中同名包的链接，包括嵌套版本或缺省可选依赖
+- **THEN** 报告资源守护及后续沙箱准备 SHALL 允许这些受限链接而不修改目标或授予写权限，链接本身计入工作区额度
+- **AND** 指向安装依赖树之外、不同名称或位于 input/source/output 的链接 SHALL 仍被拒绝。
+
+#### Scenario: 截断或歧义终态
+- **WHEN** DSH stderr 被截断或含多个终态前缀，不能确认正文与终态边界
+- **THEN** SHALL 保留退出及采集事实并使用 UNKNOWN，不根据疑似末行改变永久失败重试策略。
+
+### Requirement: 受管 OpenCodex 准入故障必须由独立控制事实分类
+统一执行边界 SHALL 识别受管 guard 的版本化白名单事件，保留实际退出码、来源、耗时、采集和清理事实，并输出稳定原因和双语安全摘要；MUST NOT 从 stderr 的关键词或 Agent 回显决定可信原因。
+
+#### Scenario: 确定性准入拒绝
+- **WHEN** 有合法可信控制事件证明当前请求被 guard 拒绝
+- **THEN** SHALL 分类为 BRIDGE_ADMISSION/INVALID_REQUEST，保留具体 reasonCode、OPENCODEX 路由和 REQUEST_ADMISSION 阶段，设置 retryable=false
+- **AND** SHALL 将模型锁定、路由或本地 token 违规与上游认证错误区分，不把所有非零退出都映射为此分类
+
+#### Scenario: 可信通道继承控制
+- **WHEN** supervisor 启动受管 CHAT 监管层
+- **THEN** SHALL 仅由后端明确选择该通道，向监管层传递受限写端，监管层以进程内回调接收 guard 白名单事件
+- **AND** SHALL 验证 FD、路径、环境和后代继承边界，不把控制写端、状态路径或监管凭据交给 Codex/OpenCodex/工具；必要模型凭据沿用既有执行级代理配置，不扩大暴露范围；报告 Agent 保持既有降权及只读输入边界
+
+#### Scenario: 伪造与畸形事件
+- **WHEN** stdout/stderr/模型/源码回显合法诊断字样，或控制记录缺失、版本未知、畸形、截断、超限
+- **THEN** SHALL 不从这些文本推断不可重试根因；无法确认时保留 UNKNOWN 和可观察执行事实
+- **AND** SHALL 控制每条事件最多 1 KiB、每执行最多 16 KiB，固定主要原因且有界记录次要故障
+
+#### Scenario: 跨出口安全摘要
+- **WHEN** 生成公共诊断并写入日志、数据库、SSE 或下载
+- **THEN** SHALL 先根据白名单模板构造双语说明，摘要最多 2048 UTF-8 bytes、单诊断最多 16 KiB，输出可选 reasonCode 并保留既有 v1 字段
+- **AND** SHALL 不保存原始自由文本、密钥、授权头、推理内容、源码、真实 URL 或路径，历史缺失字段保持为空
+
+#### Scenario: 共享边界回归
+- **WHEN** 扩展 supervisor、进程结果或故障分类
+- **THEN** SHALL 保持原生 Responses、DSH、OpenCode 和 probe 的路径、预算、取消及清理语义，取消/失去 attempt 不被转换为普通失败
+- **AND** 已确认主要故障 SHALL 不被诊断/清理/落库次要异常覆盖，实际超时和清理事实仍可见

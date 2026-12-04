@@ -6,5 +6,15 @@ public record ProcessExecutionDiagnostics(
         long executionMs,
         long cleanupMs,
         long totalMs,
-        boolean cleanupComplete
-) { }
+        boolean cleanupComplete,
+        Integer processExitCode,
+        String exitCodeOrigin,
+        boolean stdinFailed,
+        OutputCapture stdout,
+        OutputCapture stderr,
+        String controlledSignal
+) {
+    public ProcessExecutionDiagnostics(long budgetMs, long executionMs, long cleanupMs, long totalMs, boolean cleanupComplete) {
+        this(budgetMs, executionMs, cleanupMs, totalMs, cleanupComplete, null, "UNKNOWN", false, null, null, "UNKNOWN");
+    }
+}

@@ -60,6 +60,24 @@ def test_passthrough_bytes_and_no_credentials(servers):
     assert not gate.active
 
 
+def test_reasoning_raw_bytes_and_safe_rejection_callback(servers):
+    import base64
+    gate, upstream, seen = servers
+    events = []
+    gate.rejection = lambda reason, status: events.append((reason, status))
+    envelope = 'ocxr1:' + base64.b64encode(b'{"txt":"fixture"}').decode()
+    raw = json.dumps({'model': 'model', 'input': [{'type': 'reasoning', 'summary': [],
+                     'content': [], 'encrypted_content': envelope}]}, indent=3).encode()
+    assert request(gate, raw)[0] == 200
+    assert seen[0][2] == raw and events == []
+    rejected = raw.replace(envelope.encode(), b'native-PRIVATE_SENTINEL')
+    code, body, _ = request(gate, rejected)
+    assert code == 400 and len(seen) == 1
+    assert events == [('REASONING_ENVELOPE_UNSUPPORTED', 400)]
+    assert json.loads(body)['error']['reasonCode'] == 'REASONING_ENVELOPE_UNSUPPORTED'
+    assert b'PRIVATE_SENTINEL' not in body
+
+
 @pytest.mark.parametrize('kwargs,code', [
     ({'headers':{'Authorization':'Bearer wrong'}},401),
     ({'headers':{'Host':'other'}},404), ({'path':'/api/providers'},404),
