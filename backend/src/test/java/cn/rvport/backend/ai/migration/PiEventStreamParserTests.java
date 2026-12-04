@@ -33,6 +33,22 @@ class PiEventStreamParserTests {
     }
 
     @Test
+    void toolcallStartBecomesModelActionLine() {
+        var parsed = PiEventStreamParser.parse(
+                "{\"type\":\"toolcall_start\",\"partial\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Now I will fix the CRC32 implementation\"}]}}");
+        assertThat(parsed).isNotNull();
+        assertThat(parsed.lines().get(0)).startsWith("🤖 ");
+        assertThat(parsed.lines().get(0)).contains("CRC32");
+    }
+
+    @Test
+    void toolcallStartWithBlankTextIsSkipped() {
+        assertThat(PiEventStreamParser.parse(
+                "{\"type\":\"toolcall_start\",\"partial\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\"]}}"))
+                .isNull();
+    }
+
+    @Test
     void toolExecutionErrorBecomesWarningLine() {
         var parsed = PiEventStreamParser.parse(
                 "{\"type\":\"tool_execution_end\",\"toolCallId\":\"t3\",\"toolName\":\"bash\",\"result\":\"boom\",\"isError\":true}");

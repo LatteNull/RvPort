@@ -57,11 +57,21 @@ public final class PiEventStreamParser {
         String type = node.path("type").asText("");
         return switch (type) {
             case "message_update" -> parseMessageUpdate(node);
+            case "toolcall_start" -> parseToolcallStart(node);
             case "tool_execution_start" -> parseToolStart(node);
             case "tool_execution_end" -> parseToolEnd(node);
             case "agent_end" -> Parsed.of("agent_end", "🤖 迁移执行收尾");
             default -> null;
         };
+    }
+
+    /** 模型发起工具调用：转为可读动作行（toolcall_delta 碎片不转发，落全量日志）。 */
+    private static Parsed parseToolcallStart(JsonNode node) {
+        JsonNode partial = node.path("partial");
+        JsonNode firstContent = partial.path("content").path(0);
+        String text = firstContent.path("text").asText("");
+        if (text.isBlank()) return null;
+        return Parsed.of("toolcall_start", "🤖 " + truncate(text, 120));
     }
 
     /** token 流：text_delta 事件逐 token 输出（打字机数据源）。 */
