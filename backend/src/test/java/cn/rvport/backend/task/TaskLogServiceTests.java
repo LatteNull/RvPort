@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -397,5 +398,93 @@ class TaskLogServiceTests {
         record.setExcerpt("hello");
         record.setCreatedAt(OffsetDateTime.now());
         return record;
+    }
+
+    @Test
+    void mergedFallsBackToPrefixedStreamTailsWhenCombinedRecordMissing() throws Exception {
+        TaskLogRepository repository = org.mockito.Mockito.mock(TaskLogRepository.class);
+        TaskLogService service = new TaskLogService(repository, properties(tempDir));
+        UUID taskId = UUID.randomUUID();
+        var stdoutRecord = record("11111111-1111-1111-1111-111111111111", 4L, taskId + "/stdout.log");
+        var stderrRecord = record("22222222-2222-2222-2222-222222222222", 3L, taskId + "/stderr.log");
+        Files.createDirectories(tempDir.resolve(taskId.toString()));
+        when(repository.findLatestRecord(taskId, TaskLogType.COMBINED)).thenReturn(Optional.empty());
+        when(repository.findLatestRecord(taskId, TaskLogType.STDOUT)).thenReturn(Optional.of(stdoutRecord));
+        when(repository.findLatestRecord(taskId, TaskLogType.STDERR)).thenReturn(Optional.of(stderrRecord));
+        Files.writeString(tempDir.resolve(taskId.toString() + "/stdout.log"), "line1\nline2\nline3\nline4\n");
+        Files.writeString(tempDir.resolve(taskId.toString() + "/stderr.log"), "err1\nerr2\nerr3\n");
+
+        var response = service.content(taskId, new TaskLogContentRequest(List.of(
+                new TaskLogContentRequest.Entry("merged", TaskLogType.COMBINED, 0L, 6))));
+
+        var merged = response.logs().get("merged");
+        // 尾部快照语义：stdout 4 行取尾部 3 行（lines/2=3），stderr 3 行取尾部 2 行（lines/2=3 但 stderr 只有 3 行）
+        assertThat(merged.content()).contains("[STDOUT] line2").contains("[STDOUT] line4").contains("[STDERR] err1");
+        assertThat(merged.content()).doesNotContain("[STDOUT] line1");
+        assertThat(merged.totalLines()).isEqualTo(7L);
+    }
+
+    @Test
+    void mergedFallsBackToStdoutOnlyWhenStderrRecordMissing() throws Exception {
+        TaskLogRepository repository = org.mockito.Mockito.mock(TaskLogRepository.class);
+        TaskLogService service = new TaskLogService(repository, properties(tempDir));
+        UUID taskId = UUID.randomUUID();
+        var stdoutRecord = record("33333333-3333-3333-3333-333333333333", 2L, taskId + "/stdout.log");
+        Files.createDirectories(tempDir.resolve(taskId.toString()));
+        when(repository.findLatestRecord(taskId, TaskLogType.COMBINED)).thenReturn(Optional.empty());
+        when(repository.findLatestRecord(taskId, TaskLogType.STDOUT)).thenReturn(Optional.of(stdoutRecord));
+        when(repository.findLatestRecord(taskId, TaskLogType.STDERR)).thenReturn(Optional.empty());
+        Files.writeString(tempDir.resolve(taskId.toString() + "/stdout.log"), "only-out\n");
+
+        var response = service.content(taskId, new TaskLogContentRequest(List.of(
+                new TaskLogContentRequest.Entry("merged", TaskLogType.COMBINED, 0L, 10))));
+
+        assertThat(response.logs().get("merged").content()).contains("[STDOUT] only-out");
+        assertThat(response.logs().get("merged").totalLines()).isEqualTo(2L);
+    }
+
+    @Test
+    void mergedStaysEmptyWhenBothStreamRecordsMissing() {
+        TaskLogRepository repository = org.mockito.Mockito.mock(TaskLogRepository.class);
+        TaskLogService service = new TaskLogService(repository, properties(tempDir));
+        UUID taskId = UUID.randomUUID();
+        when(repository.findLatestRecord(taskId, TaskLogType.COMBINED)).thenReturn(Optional.empty());
+        when(repository.findLatestRecord(taskId, TaskLogType.STDOUT)).thenReturn(Optional.empty());
+        when(repository.findLatestRecord(taskId, TaskLogType.STDERR)).thenReturn(Optional.empty());
+
+        var response = service.content(taskId, new TaskLogContentRequest(List.of(
+                new TaskLogContentRequest.Entry("merged", TaskLogType.COMBINED, 0L, 10))));
+
+        assertThat(response.logs().get("merged").content()).isEmpty();
+        assertThat(response.logs().get("merged").logId()).isNull();
+    }
+
+    @Test
+    void mergedFallsBackGracefullyWhenStreamFilesDeleted() throws Exception {
+        TaskLogRepository repository = org.mockito.Mockito.mock(TaskLogRepository.class);
+        TaskLogService service = new TaskLogService(repository, properties(tempDir));
+        UUID taskId = UUID.randomUUID();
+        var stdoutRecord = record("44444444-4444-4444-4444-444444444444", 5L, taskId + "/stdout.log");
+        var stderrRecord = record("55555555-5555-5555-5555-555555555555", 2L, taskId + "/stderr.log");
+        Files.createDirectories(tempDir.resolve(taskId.toString()));
+        // 记录存在但物理文件已删（日志清理场景）：回退应优雅处理缺失文件
+        when(repository.findLatestRecord(taskId, TaskLogType.COMBINED)).thenReturn(Optional.empty());
+        when(repository.findLatestRecord(taskId, TaskLogType.STDOUT)).thenReturn(Optional.of(stdoutRecord));
+        when(repository.findLatestRecord(taskId, TaskLogType.STDERR)).thenReturn(Optional.of(stderrRecord));
+
+        var response = service.content(taskId, new TaskLogContentRequest(List.of(
+                new TaskLogContentRequest.Entry("merged", TaskLogType.COMBINED, 0L, 10))));
+
+        var merged = response.logs().get("merged");
+        assertThat(merged).isNotNull();
+        assertThat(merged.logId()).isEqualTo(stdoutRecord.getId());
+    }
+
+    private TaskLogsRecord record(String logId, Long lineCount, String filePath) {
+        TaskLogsRecord r = new TaskLogsRecord();
+        r.setId(UUID.fromString(logId));
+        r.setLineCount(lineCount);
+        r.setFilePath(filePath);
+        return r;
     }
 }
