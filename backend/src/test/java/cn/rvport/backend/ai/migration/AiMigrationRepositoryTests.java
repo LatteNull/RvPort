@@ -7,6 +7,7 @@ import cn.rvport.backend.jooq.tables.AiMigrationRuns;
 import cn.rvport.backend.jooq.tables.KbScanRuns;
 import cn.rvport.backend.testfixture.JooqMockDatabase;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.jooq.Field;
@@ -57,6 +58,25 @@ class AiMigrationRepositoryTests {
 
             assertThat(created).isEqualTo(runId);
             assertThat(db.lastExecution().bindings()).contains(runId);
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void freezeProjectedItemsWritesSummaryJsonAndEnforcesRunningGuard() throws Exception {
+        // freezeProjectedItems：成功路径（execute 返回 1）绑定 ids 与 runId；返回 0 → SOURCE_INPUT_SUPERSEDED
+        try (var db = new JooqMockDatabase()) {
+            db.enqueueRows(1);
+            var repository = new AiMigrationRepository(db.dsl(), mapper);
+            repository.freezeProjectedItems(runId, List.of("finding:1", "finding:2"));
+            var execution = db.lastExecution();
+            assertThat(execution.normalizedSql()).contains("update ai_migration_runs", "projectedItemIds");
+            assertThat(execution.bindings()).contains(runId, "[\"finding:1\",\"finding:2\"]");
+
+            db.enqueueRows(0);
+            assertThatThrownBy(() -> repository.freezeProjectedItems(runId, List.of("x")))
+                    .isInstanceOfSatisfying(cn.rvport.backend.common.error.ApiException.class,
+                            ex -> assertThat(ex.code()).isEqualTo("SOURCE_INPUT_SUPERSEDED"));
             db.verifyComplete();
         }
     }

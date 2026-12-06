@@ -46,6 +46,22 @@ class AiMigrationAgentRuntimeTests {
         assertThat(AiMigrationAgentRuntime.excerptOf("x".repeat(2001))).hasSize(2003).endsWith("...");
     }
 
+    @Test
+    void patchSeriesAndGitDiffPatchDefendAgainstNullRepoOrBaseline() throws Exception {
+        // 测试构造器（process 模式）→ repo 字段为 null：两个补丁派生方法的防御分支半边（355/370 行）
+        var repoNullField = org.springframework.test.util.ReflectionTestUtils.getField(service, "repo");
+        org.assertj.core.api.Assertions.assertThat(repoNullField).isNull();
+        Object series = (Object) org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(service, "patchSeries", sourceRoot, (String) null);
+        org.assertj.core.api.Assertions.assertThat(series).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "gitDiffPatch",
+                                sourceRoot, (String) null, context))
+                .isInstanceOf(java.lang.reflect.UndeclaredThrowableException.class)
+                .hasCauseInstanceOf(java.io.IOException.class)
+                .hasRootCauseMessage("AI_MIGRATION_DIFF_FAILED");
+    }
+
     final UUID project = UUID.randomUUID();
     final UUID actor = UUID.randomUUID();
     final UUID profileId = UUID.randomUUID();

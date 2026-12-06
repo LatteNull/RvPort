@@ -330,6 +330,51 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
+    void rollbackSkipsStatusResetWhenRepoHasNoBaselineOrNothingToReset() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
+        // 187 半边：仓库缺 first-init 基线（直接手工 init 出 HEAD）→ 重算静默跳过
+        UUID runNoBase = UUID.randomUUID();
+        when(repository.findRun(runNoBase)).thenReturn(java.util.Optional.of(new AiMigrationRunView(runNoBase, project,
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "SUCCEEDED", Map.of(), 2, 2, 0, 0,
+                UUID.randomUUID(), UUID.randomUUID(), null, null, null)));
+        when(repository.reportIdOf(runNoBase)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
+        when(repository.reportItemsFor(org.mockito.ArgumentMatchers.any(UUID.class))).thenReturn(List.of());
+        Path noBaseRepo = workspaceRoot.resolve("runs").resolve(runNoBase.toString());
+        Files.createDirectories(noBaseRepo.resolve("source"));
+        Files.writeString(noBaseRepo.resolve("source/a.c"), "int a;\n");
+        repo.initialize(noBaseRepo);
+        // 手工建 HEAD 但不留 first-init 提交 → firstInitHash 为 null（187 半边）
+        repo.commit(noBaseRepo, "manual", "end", "rvport-agent", "stage-end-success", true);
+        service.rollback(runNoBase, new AiMigrationHistoryService.RollbackRequest("hard",
+                repo.headHashOrThrow(noBaseRepo)), actor, false);
+        org.mockito.Mockito.verify(statusWriter, org.mockito.Mockito.never())
+                .resetToBaseline(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        // 215 半边：有基线有报告，但所有条目都落在已变更文件（无 NOT_MIGRATED 可重置）→ resetIds 空
+        UUID runNoReset = UUID.randomUUID();
+        when(repository.findRun(runNoReset)).thenReturn(java.util.Optional.of(new AiMigrationRunView(runNoReset, project,
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "SUCCEEDED", Map.of(), 2, 2, 0, 0,
+                UUID.randomUUID(), UUID.randomUUID(), null, null, null)));
+        UUID reportNoReset = UUID.randomUUID();
+        when(repository.reportIdOf(runNoReset)).thenReturn(java.util.Optional.of(reportNoReset));
+        Path noResetRepo = workspaceRoot.resolve("runs").resolve(runNoReset.toString());
+        Files.createDirectories(noResetRepo.resolve("source/src"));
+        Files.writeString(noResetRepo.resolve("source/src/a.c"), "int a;\n");
+        repo.initialize(noResetRepo);
+        repo.commitFirstInit(noResetRepo);
+        // agent 改写 a.c（基线→HEAD 有 diff），报告条目恰好都在 a.c → 无可重置条目
+        Files.writeString(noResetRepo.resolve("source/src/a.c"), "int a2;\n");
+        repo.commitAgentFinish(noResetRepo);
+        when(repository.reportItemsFor(reportNoReset)).thenReturn(List.of(
+                Map.of("originalSnapshot", Map.of("filePath", "src/a.c", "evidence", Map.of("scannerFindingId", "f-all")))));
+        service.rollback(runNoReset, new AiMigrationHistoryService.RollbackRequest("hard",
+                repo.headHashOrThrow(noResetRepo)), actor, false);
+        // resetIds 为空 → resetToBaseline 一次都不被调用（两个场景合计）
+        org.mockito.Mockito.verify(statusWriter, org.mockito.Mockito.times(0))
+                .resetToBaseline(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void remainingEdgeCasesForRollbackParamsAndBaselineReads() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();

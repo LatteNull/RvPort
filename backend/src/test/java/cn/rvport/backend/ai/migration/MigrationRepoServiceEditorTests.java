@@ -104,4 +104,46 @@ class MigrationRepoServiceEditorTests {
         assertThat(repo.aiCommitHash(repoPath)).isNull();
     }
 
+    @Test
+    void requireSafePathRejectsNullBlankAndTraversalVariants() {
+        // requireSafePath 全半边：blank 与 null（133 行未覆盖分支）；已覆盖的 ..、绝对路径形态作为回归保留
+        assertThatThrownBy(() -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "requireSafePath", "  "))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "requireSafePath", (String) null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "requireSafePath", "a\\b.c"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void commitSkipsEmptyWorktreeWithoutForce() throws Exception {
+        // 非 force + 无改动 → 跳过提交（212 行 status blank 半边），HEAD 不变
+        var before = repo.headHashOrThrow(repoPath);
+        var commit = repo.commit(repoPath, "manual", "end", "rvport-agent", "editor-save", false);
+        assertThat(commit).isEqualTo(before);
+    }
+
+    @Test
+    void commitLabelValidationRejectsUnknownStageSrcAndReason() {
+        // validate 白名单半边：stage/src 不在白名单、migration-rollback 的 marker 约束（192 行半边）
+        var badStage = org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "validate", "ai", "bogus-stage", "rvport-agent", "agent-finish");
+        var badSrc = org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "validate", "ai", "end", "bogus-src", "agent-finish");
+        var rollbackWrongType = org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "validate", "ai", "marker", "rvport-boundary", "migration-rollback");
+        var rollbackOk = org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "validate", "marker", "marker", "rvport-boundary", "migration-rollback");
+        assertThat((String) badStage).contains("stage");
+        assertThat((String) badSrc).contains("src");
+        assertThat((String) rollbackWrongType).contains("migration-rollback");
+        assertThat((String) rollbackOk).isNull();
+    }
+
+    @Test
+    void reasonDisplayCoversEveryWhitelistedReason() {
+        // reasonDisplay switch 全臂（441 行部分半边）
+        for (String reason : new String[]{"first-init", "agent-start", "agent-finish", "intermediate-user-stop",
+                "intermediate-error", "stage-end-success", "stage-end-error", "stage-end-cancel", "migration-rollback"}) {
+            var display = org.springframework.test.util.ReflectionTestUtils.invokeMethod(repo, "reasonDisplay", reason);
+            assertThat((String) display).isNotBlank();
+        }
+    }
+
 }

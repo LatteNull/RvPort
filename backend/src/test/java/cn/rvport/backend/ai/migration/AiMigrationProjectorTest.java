@@ -3,6 +3,7 @@ package cn.rvport.backend.ai.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cn.rvport.backend.kb.FindingView;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -360,6 +361,26 @@ class AiMigrationProjectorTest {
         assertThat(AiMigrationProjector.fileNameOf("  ")).isNull();
         assertThat(AiMigrationProjector.fileNameOf("a/b/")).isNull();
         assertThat(AiMigrationProjector.fileNameOf("a\\b.c")).isEqualTo("b.c");
+        // normalizeRoot(String) 的 null 半边（335 行）
+        assertThat(AiMigrationProjector.normalizeRoot((String) null))
+                .isEqualTo(AiMigrationProjector.normalizeRoot(""));
+    }
+
+    @Test
+    void itemIdFallsBackToHashWhenEvidenceNullOrScannerIdBlank() throws Exception {
+        // itemId 的 evidence==null 半边（379 行）：FindingView evidence 传 null → Map.of() → 走哈希回退
+        FindingView nullEvidence = new FindingView(
+                UUID.nameUUIDFromBytes((SCAN_RUN + ":fn-evidence").getBytes()),
+                UUID.randomUUID(), SCAN_RUN, UUID.randomUUID(),
+                "rule-fn", "category-fn", "high", "标题", "描述", "src/fn.c", 3, 3, "sym-fn",
+                null, "建议", "fp-fn", "DETECTED", OffsetDateTime.now());
+        String hashed = org.springframework.test.util.ReflectionTestUtils.invokeMethod(AiMigrationProjector.class,
+                "itemId", nullEvidence);
+        assertThat(hashed).startsWith("finding:");
+        // description 的 title 兜底半边已在投影链路覆盖；此处校验 title+description 拼接仍成立
+        String joined = org.springframework.test.util.ReflectionTestUtils.invokeMethod(AiMigrationProjector.class,
+                "description", finding("fd1", evidence(Map.of("scannerFindingId", "finding:fd1")), "src/fd.c", 3, "high"));
+        assertThat(joined).contains("标题").contains("原因");
     }
 
     @Test

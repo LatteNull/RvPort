@@ -142,4 +142,35 @@ class AiMigrationEditorHistoryServiceTests {
                 .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
                 .hasMessageContaining("编辑路径非法");
     }
+
+    @Test
+    void saveEditsRejectsNullBaseCommit() {
+        // baseCommit == null 半边（340 行）→ 乐观锁冲突
+        assertThatThrownBy(() -> service.saveEdits(runId, actor, false, null,
+                List.of(Map.of("path", "source/a.c", "content", "x"))))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .hasMessageContaining("工作区已变化");
+    }
+
+    @Test
+    void saveEditsRejectsChangeMissingPathOrContent() {
+        // change 缺 path / 缺 content 半边（373 行 2 条）
+        assertThatThrownBy(() -> service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("content", "only-content"))))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .hasMessageContaining("缺少 path 或 content");
+        assertThatThrownBy(() -> service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", "source/a.c"))))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .hasMessageContaining("缺少 path 或 content");
+    }
+
+    @Test
+    void saveEditsRejectsPathResolvingToRepoRootItself() {
+        // target.equals(repoRoot) 半边（364 行）：path 为 "." → 归一化后等于仓库根
+        assertThatThrownBy(() -> service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", ".", "content", "x"))))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .hasMessageContaining("编辑路径非法");
+    }
 }

@@ -18,6 +18,21 @@ class PiEventStreamParserTests {
     }
 
     @Test
+    void emptyTextDeltaAndNonDeltaEventsAreNull() {
+        // text_delta 但 delta 为空 → null（81 行半边）
+        assertThat(PiEventStreamParser.parse(
+                "{\"type\":\"message_update\",\"message\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"\"}}"))
+                .isNull();
+        // assistantMessageEvent 存在但 type 不是 text_delta → null（83 行半边）
+        assertThat(PiEventStreamParser.parse(
+                "{\"type\":\"message_update\",\"message\":{},\"assistantMessageEvent\":{\"type\":\"toolcall_end\"}}"))
+                .isNull();
+        // message_update 无 assistantMessageEvent 字段 → null
+        assertThat(PiEventStreamParser.parse("{\"type\":\"message_update\",\"message\":{}}"))
+                .isNull();
+    }
+
+    @Test
     void toolExecutionStartBecomesFriendlyActionLine() {
         var parsed = PiEventStreamParser.parse(
                 "{\"type\":\"tool_execution_start\",\"toolCallId\":\"t1\",\"toolName\":\"read\",\"args\":{\"path\":\"/app/source/src/a.c\"}}");
