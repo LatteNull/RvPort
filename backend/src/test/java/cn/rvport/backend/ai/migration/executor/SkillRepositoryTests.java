@@ -258,8 +258,20 @@ class SkillRepositoryTests {
         // 失败：非法子命令 → GIT_FAILED（短输出不裁剪）
         assertThatThrownBy(() -> cli.read(work, "no-such-subcommand"))
                 .hasMessageContaining("GIT_FAILED");
-        // 超时：1ms 预算下任何真实 git 调用都超时
-        assertThatThrownBy(() -> cli.run(work, java.time.Duration.ofMillis(0), "status"))
+        // 超时：pre-commit hook 睡 70 秒，任何调度下都远超 200ms 预算
+        // （纯 Duration.ofMillis(0)+status 在快机器上可能时钟粒度内完成，属时序 flaky）
+        Path hooks = temp.resolve("slow-hooks");
+        Files.createDirectories(hooks);
+        Path hook = hooks.resolve("pre-commit");
+        Files.writeString(hook, "#!/bin/sh\nsleep 70\n");
+        java.nio.file.attribute.PosixFileAttributeView attrs = Files.getFileAttributeView(
+                hook, java.nio.file.attribute.PosixFileAttributeView.class);
+        if (attrs != null) {
+            attrs.setPermissions(java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        runGit(work, "config", "core.hooksPath", hooks.toAbsolutePath().toString());
+        assertThatThrownBy(() -> cli.run(work, java.time.Duration.ofMillis(200),
+                "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "slow"))
                 .hasMessageContaining("GIT_TIMEOUT");
     }
 
