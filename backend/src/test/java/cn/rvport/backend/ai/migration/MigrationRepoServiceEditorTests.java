@@ -80,4 +80,28 @@ class MigrationRepoServiceEditorTests {
     private String firstBaseline(Path repoPath) throws Exception {
         return repo.firstInitHash(repoPath);
     }
+
+    @Test
+    void showFileRejectsNullRef() {
+        assertThatThrownBy(() -> repo.showFile(repoPath, null, "source/a.c"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void changedFilesReturnsEmptyWhenNoChanges() throws Exception {
+        var files = repo.changedFiles(repoPath, repo.headHashOrThrow(repoPath));
+        assertThat(files).isEmpty();
+    }
+
+    @Test
+    void commitPatchRejectsUnsafeRef() {
+        assertThatThrownBy(() -> repo.commitPatch(repoPath, "malicious;rm"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aiCommitHashReturnsNullWhenNoAgentCommits() throws Exception {
+        assertThat(repo.aiCommitHash(repoPath)).isNull();
+    }
+
 }
