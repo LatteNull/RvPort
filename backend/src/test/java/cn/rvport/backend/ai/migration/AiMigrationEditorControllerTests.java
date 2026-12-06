@@ -31,8 +31,6 @@ class AiMigrationEditorControllerTests {
         var run = new AiMigrationRunView(runId, UUID.randomUUID(), null, null, null, status,
                 Map.of(), 0, 0, 0, 0, null, null, null, null, null);
         when(repository.findRun(runId)).thenReturn(java.util.Optional.of(run));
-        // stubRun 里只 stub findRun（saveEdits 的 stub 由各用例自行决定）
-        when(repository.findRun(runId)).thenReturn(java.util.Optional.of(run));
     }
 
     @Test
