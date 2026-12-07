@@ -21,8 +21,10 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ghcr.io/rvport/rvport-backend
-  FRONTEND_IMAGE: ghcr.io/rvport/rvport-frontend
+  # 仓库名故意不与 compose 插值的 BACKEND_IMAGE/FRONTEND_IMAGE 同名：
+  # shell 环境变量优先级高于 .env，同名会让 compose 忽略 .env 里的带 tag 引用。
+  BACKEND_REPO: ghcr.io/rvport/rvport-backend
+  FRONTEND_REPO: ghcr.io/rvport/rvport-frontend
 
 jobs:
   # ==========================================================================
@@ -401,8 +403,8 @@ jobs:
           file: backend/Dockerfile
           push: ${{ steps.pushflag.outputs.PUSH }}
           tags: |
-            ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.TAG }}
-            ${{ env.BACKEND_IMAGE }}:latest
+            ${{ env.BACKEND_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.BACKEND_REPO }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -413,8 +415,8 @@ jobs:
           file: frontend/deploy/docker/Dockerfile
           push: ${{ steps.pushflag.outputs.PUSH }}
           tags: |
-            ${{ env.FRONTEND_IMAGE }}:${{ steps.tags.outputs.TAG }}
-            ${{ env.FRONTEND_IMAGE }}:latest
+            ${{ env.FRONTEND_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.FRONTEND_REPO }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -427,8 +429,8 @@ jobs:
             echo "  镜像构建校验完成（PR 事件，未推送）"
           fi
           echo "  Tag: ${{ steps.tags.outputs.TAG }}"
-          echo "  后端: ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.TAG }}"
-          echo "  前端: ${{ env.FRONTEND_IMAGE }}:${{ steps.tags.outputs.TAG }}"
+          echo "  后端: ${{ env.BACKEND_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  前端: ${{ env.FRONTEND_REPO }}:${{ steps.tags.outputs.TAG }}"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
   # ==========================================================================
@@ -509,8 +511,8 @@ jobs:
       - name: Write .env (from repository env file + image tag)
         run: |
           cp .github/env/dev.env "${DEPLOY_DIR}/.env"
-          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
-          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -522,8 +524,8 @@ jobs:
 
       - name: Pull images (verify tag exists)
         run: |
-          docker pull "${BACKEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
-          docker pull "${FRONTEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
+          docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -532,6 +534,31 @@ jobs:
           docker compose -f docker-compose.yml --project-name "${PROJECT}" \
             up -d --wait --wait-timeout 120 --no-build
           docker compose -f docker-compose.yml --project-name "${PROJECT}" ps
+
+      # 旧容器健康检查通过不代表本次镜像已生效，必须断言运行镜像就是本次 tag。
+      - name: Verify running images match release tag
+        run: |
+          cd "${DEPLOY_DIR}"
+          tag="${{ needs.build.outputs.tag }}"
+          expected_backend_id=$(docker image inspect "${BACKEND_REPO}:${tag}" --format '{{.Id}}')
+          expected_frontend_id=$(docker image inspect "${FRONTEND_REPO}:${tag}" --format '{{.Id}}')
+          for entry in "backend:${expected_backend_id}" \
+                       "backend-worker:${expected_backend_id}" \
+                       "frontend:${expected_frontend_id}"; do
+            svc="${entry%%:*}"
+            want="${entry#*:}"
+            cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q "${svc}")
+            if [ -z "${cid}" ]; then
+              echo "::error:: 服务 ${svc} 没有运行中的容器"
+              exit 1
+            fi
+            got=$(docker inspect --format '{{.Image}}' "${cid}")
+            if [ "${got}" != "${want}" ]; then
+              echo "::error:: 服务 ${svc} 未使用本次镜像 tag=${tag}（want=${want} got=${got}）"
+              exit 1
+            fi
+            echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
+          done
 
       - name: Health check backend
         run: |
@@ -629,8 +656,8 @@ jobs:
       - name: Write .env (from repository env file + image tag)
         run: |
           cp .github/env/test.env "${DEPLOY_DIR}/.env"
-          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
-          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -642,8 +669,8 @@ jobs:
 
       - name: Pull images (verify tag exists)
         run: |
-          docker pull "${BACKEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
-          docker pull "${FRONTEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
+          docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -652,6 +679,31 @@ jobs:
           docker compose -f docker-compose.yml --project-name "${PROJECT}" \
             up -d --wait --wait-timeout 120 --no-build
           docker compose -f docker-compose.yml --project-name "${PROJECT}" ps
+
+      # 旧容器健康检查通过不代表本次镜像已生效，必须断言运行镜像就是本次 tag。
+      - name: Verify running images match release tag
+        run: |
+          cd "${DEPLOY_DIR}"
+          tag="${{ needs.build.outputs.tag }}"
+          expected_backend_id=$(docker image inspect "${BACKEND_REPO}:${tag}" --format '{{.Id}}')
+          expected_frontend_id=$(docker image inspect "${FRONTEND_REPO}:${tag}" --format '{{.Id}}')
+          for entry in "backend:${expected_backend_id}" \
+                       "backend-worker:${expected_backend_id}" \
+                       "frontend:${expected_frontend_id}"; do
+            svc="${entry%%:*}"
+            want="${entry#*:}"
+            cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q "${svc}")
+            if [ -z "${cid}" ]; then
+              echo "::error:: 服务 ${svc} 没有运行中的容器"
+              exit 1
+            fi
+            got=$(docker inspect --format '{{.Image}}' "${cid}")
+            if [ "${got}" != "${want}" ]; then
+              echo "::error:: 服务 ${svc} 未使用本次镜像 tag=${tag}（want=${want} got=${got}）"
+              exit 1
+            fi
+            echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
+          done
 
       - name: Health check backend
         run: |
