@@ -43,12 +43,15 @@ public class AiMigrationService {
     private final StoredArtifactRepository storedArtifactRepository;
     private final StoredArtifactService storedArtifactService;
     private final AiMigrationReportSource reportSource;
+    private final AiMigrationVerifyRepository verifyRepository;
+    private final AiMigrationWorkspaceGateway workspaceGateway;
 
     public AiMigrationService(AiMigrationRepository repository, KbScanRepository kbScanRepository,
             SourceRepository sourceRepository, ProjectAccessService projectAccessService, TaskService taskService,
             ModelProfileService models, AuditLogService auditLogService,
             StoredArtifactRepository storedArtifactRepository, StoredArtifactService storedArtifactService,
-            AiMigrationReportSource reportSource) {
+            AiMigrationReportSource reportSource, AiMigrationVerifyRepository verifyRepository,
+            AiMigrationWorkspaceGateway workspaceGateway) {
         this.repository = repository;
         this.kbScanRepository = kbScanRepository;
         this.sourceRepository = sourceRepository;
@@ -59,6 +62,8 @@ public class AiMigrationService {
         this.storedArtifactRepository = storedArtifactRepository;
         this.storedArtifactService = storedArtifactService;
         this.reportSource = reportSource;
+        this.verifyRepository = verifyRepository;
+        this.workspaceGateway = workspaceGateway;
     }
 
     @Transactional
@@ -262,6 +267,70 @@ public class AiMigrationService {
                         "迁移产物不存在 / Migration artifact not found"));
         return new DownloadableArtifact(kind.filename(), kind.contentType(),
                 storedArtifactService.download(artifact.id()).resource());
+    }
+
+    /**
+     * 发起构建验证（change add-ai-migration-verification）：仅对 SUCCEEDED 且有 git 工作区的
+     * 迁移运行放行；verifyRunId 先于任务创建生成并写入任务输入（TaskMetadataResolver 据此填
+     * tasks.resource_id），同源写入 ai_migration_verify_runs。
+     */
+    @Transactional
+    public TaskResponse createVerification(UUID projectId, UUID migrationRunId, UUID actorUserId, boolean superAdmin,
+            HttpServletRequest httpRequest) {
+        projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        AiMigrationRunView run = repository.findRun(migrationRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                        "迁移运行不存在 / Migration run not found"));
+        if (!run.projectId().equals(projectId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                    "迁移运行不存在 / Migration run not found");
+        }
+        if (!"SUCCEEDED".equals(run.status())) {
+            throw badRequest("AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED",
+                    "仅对已成功的迁移运行发起构建验证 / Verification requires a succeeded migration run");
+        }
+        if (!workspaceGateway.gitRepoAvailable(migrationRunId)) {
+            throw badRequest("AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE",
+                    "该迁移运行无可用工作区（仅支持 git 模式运行）/ Migration workspace unavailable");
+        }
+        if (verifyRepository.hasActiveByMigrationRun(migrationRunId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "AI_MIGRATION_VERIFY_ALREADY_RUNNING",
+                    "该迁移运行已有进行中的构建验证 / Verification already in progress");
+        }
+        UUID verifyRunId = UUID.randomUUID();
+        Map<String, Object> inputSnapshot = new LinkedHashMap<>();
+        inputSnapshot.put("projectId", projectId);
+        inputSnapshot.put("verifyRunId", verifyRunId.toString());
+        inputSnapshot.put("migrationRunId", migrationRunId.toString());
+        inputSnapshot.put("sourceRevisionId",
+                run.sourceRevisionId() == null ? null : run.sourceRevisionId().toString());
+        TaskResponse task = taskService.create(new TaskCreateCommand(
+                projectId, RvPortTaskTypes.AI_MIGRATION_VERIFY, inputSnapshot, actorUserId, null,
+                "构建验证任务已创建"));
+        verifyRepository.createRun(verifyRunId, projectId, migrationRunId, task.id());
+        auditLogService.record(projectId, actorUserId, "ai.migration.verify.create", "ai_migration_verify_run",
+                verifyRunId, Map.of("taskId", task.id(), "migrationRunId", migrationRunId), httpRequest);
+        return task;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AiMigrationVerifyResponse> listVerifications(UUID projectId, UUID migrationRunId, UUID actorUserId,
+            boolean superAdmin) {
+        projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        return verifyRepository.listByMigrationRun(migrationRunId).stream()
+                .map(run -> AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
+                        StoredArtifactOwnerType.AI_MIGRATION, run.id())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AiMigrationVerifyResponse getVerification(UUID verifyRunId, UUID actorUserId, boolean superAdmin) {
+        AiMigrationVerifyRunView run = verifyRepository.findRun(verifyRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_VERIFY_RUN_NOT_FOUND",
+                        "构建验证运行不存在 / Verification run not found"));
+        projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
+        return AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
+                StoredArtifactOwnerType.AI_MIGRATION, run.id()));
     }
 
     AgentModelRuntimeConfig resolveStageBinding(UUID actorUserId) {

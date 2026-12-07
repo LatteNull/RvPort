@@ -1,0 +1,124 @@
+package cn.rvport.backend.ai.migration;
+
+import cn.rvport.backend.jooq.tables.AiMigrationVerifyRuns;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.jooq.DSLContext;
+import org.jooq.exception.DataAccessException;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class AiMigrationVerifyRepository {
+
+    private final DSLContext dsl;
+    private final ObjectMapper mapper;
+
+    public AiMigrationVerifyRepository(DSLContext dsl, ObjectMapper mapper) {
+        this.dsl = dsl;
+        this.mapper = mapper;
+    }
+
+    /** 以调用方预先生成的 verifyRunId 创建运行记录（verifyRunId 先于任务创建生成并写入任务输入）。 */
+    public UUID createRun(UUID verifyRunId, UUID projectId, UUID migrationRunId, UUID taskId) {
+        var record = dsl.insertInto(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID, verifyRunId)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.PROJECT_ID, projectId)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.TASK_ID, taskId)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.MIGRATION_RUN_ID, migrationRunId)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS, "PENDING")
+                .returning(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID)
+                .fetchOne();
+        if (record == null) {
+            throw new DataAccessException("AI_MIGRATION_VERIFY_RUN_CREATE_FAILED");
+        }
+        return record.getId();
+    }
+
+    public void markRunning(UUID verifyRunId) {
+        dsl.update(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS, "RUNNING")
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STARTED_AT,
+                        org.jooq.impl.DSL.currentOffsetDateTime())
+                .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID.eq(verifyRunId)
+                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.eq("PENDING")))
+                .execute();
+    }
+
+    public void finish(UUID verifyRunId, String status, Map<String, Object> summary) {
+        dsl.update(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS, status)
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.SUMMARY, toJsonb(summary))
+                .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.FINISHED_AT,
+                        org.jooq.impl.DSL.currentOffsetDateTime())
+                .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID.eq(verifyRunId)
+                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.eq("RUNNING")))
+                .execute();
+    }
+
+    public Optional<AiMigrationVerifyRunView> findRun(UUID verifyRunId) {
+        return dsl.selectFrom(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID.eq(verifyRunId))
+                .fetch()
+                .stream().findFirst()
+                .map(this::toView);
+    }
+
+    public Optional<AiMigrationVerifyRunView> findByTaskId(UUID taskId) {
+        return dsl.selectFrom(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.TASK_ID.eq(taskId))
+                .fetch()
+                .stream().findFirst()
+                .map(this::toView);
+    }
+
+    public List<AiMigrationVerifyRunView> listByMigrationRun(UUID migrationRunId) {
+        return dsl.selectFrom(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
+                .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.MIGRATION_RUN_ID.eq(migrationRunId))
+                .orderBy(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.CREATED_AT.desc())
+                .fetch()
+                .map(this::toView);
+    }
+
+    /** 同一迁移 run 是否已有进行中的验证（PENDING/RUNNING 视为进行中）。 */
+    public boolean hasActiveByMigrationRun(UUID migrationRunId) {
+        return dsl.fetchCount(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS,
+                AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.MIGRATION_RUN_ID.eq(migrationRunId)
+                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.in("PENDING", "RUNNING"))) > 0;
+    }
+
+    private AiMigrationVerifyRunView toView(cn.rvport.backend.jooq.tables.records.AiMigrationVerifyRunsRecord record) {
+        return new AiMigrationVerifyRunView(
+                record.getId(),
+                record.getProjectId(),
+                record.getTaskId(),
+                record.getMigrationRunId(),
+                record.getStatus(),
+                fromJsonb(record.getSummary()),
+                record.getCreatedAt(),
+                record.getStartedAt(),
+                record.getFinishedAt());
+    }
+
+    private org.jooq.JSONB toJsonb(Map<String, Object> summary) {
+        try {
+            return org.jooq.JSONB.jsonb(mapper.writeValueAsString(summary == null ? Map.of() : summary));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalArgumentException("AI_MIGRATION_VERIFY_SUMMARY_INVALID", ex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> fromJsonb(org.jooq.JSONB value) {
+        if (value == null || value.data() == null || value.data().isBlank()) {
+            return Map.of();
+        }
+        try {
+            return mapper.readValue(value.data(), Map.class);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return Map.of();
+        }
+    }
+}

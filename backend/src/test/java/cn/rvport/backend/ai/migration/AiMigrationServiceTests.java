@@ -62,7 +62,7 @@ class AiMigrationServiceTests {
     final AiMigrationReportSource reportSource = mock(AiMigrationReportSource.class);
     final AiMigrationService service = new AiMigrationService(repository, kbScanRepository, sourceRepository,
             projectAccessService, taskService, models, auditLogService, storedArtifactRepository, storedArtifactService,
-            reportSource);
+            reportSource, null, null);
 
     @BeforeEach
     void setup() {

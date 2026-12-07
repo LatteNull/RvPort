@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class SourceTaskGate {
     private static final Set<String> TYPES=Set.of(RvPortTaskTypes.KB_SCAN,RvPortTaskTypes.DEPENDENCY_ANALYSIS,
-            RvPortTaskTypes.MEMORY_ORDER_ANALYSIS,RvPortTaskTypes.FLOATING_POINT_ANALYSIS,RvPortTaskTypes.REPORT_GENERATE,RvPortTaskTypes.AI_MIGRATION);
+            RvPortTaskTypes.MEMORY_ORDER_ANALYSIS,RvPortTaskTypes.FLOATING_POINT_ANALYSIS,RvPortTaskTypes.REPORT_GENERATE,
+            RvPortTaskTypes.AI_MIGRATION,RvPortTaskTypes.AI_MIGRATION_VERIFY);
     private static final Set<String> VALIDATIONS=Set.of(RvPortTaskTypes.SOURCE_DEPLOY,RvPortTaskTypes.BUILD_VALIDATION,RvPortTaskTypes.AUTOMATED_TEST);
     private final SourceBaselineEligibility eligibility;
     private final ObjectMapper mapper;
