@@ -114,7 +114,9 @@ public class AiMigrationVerifyRuntime {
         // 3. 模型解析：与迁移同链（AI_MIGRATION 阶段绑定），用户中途换模型以执行时为准。
         //    创建时已解析过一次（快速失败在起任务之前）；这里缺配置同样快速失败，不起容器。
         AgentModelRuntimeConfig config = resolveModel(context);
-        // 4. 标记运行进入 RUNNING（DB 有 PENDING 守卫，事务发布由任务框架承担）
+        // 4. 标记运行进入 RUNNING（DB 有 PENDING 守卫，事务发布由任务框架承担）。
+        //    markRunning 前的状态=本次 attempt 的语义：FAILED 即复活重试，入库前需清旧 _V1 行。
+        String attemptStartStatus = run.status();
         context.publish(() -> {
             verifyRepository.markRunning(run.id());
             return null;
@@ -132,8 +134,8 @@ public class AiMigrationVerifyRuntime {
             if (verdict.success()) {
                 // 产物入库在 finish 之前：summary 需要携带 reportSkipped，且入库失败让任务走
                 // 统一失败链（run 尚未 finish，不会产生无产物的成功态）。
-                AiMigrationVerifyArtifacts.StoredResult stored = storeArtifacts(run.id(), run.projectId(),
-                        run.taskId(), workspace, context);
+                AiMigrationVerifyArtifacts.StoredResult stored = storeArtifacts(run, attemptStartStatus,
+                        workspace, context);
                 context.publish(() -> {
                     verifyRepository.finish(run.id(), "SUCCEEDED", summaryOf(verdict, stored.reportSkipped()));
                     return null;
@@ -260,13 +262,21 @@ public class AiMigrationVerifyRuntime {
      * 产物入库（计划 Task 5）：VERIFY_RESULT / VERIFY_SCAN_RESULT / VERIFY_REPORT 三类
      * storeImmutable 入库（owner=AI_MIGRATION、owner_id=verifyRunId）；入库失败按 IOException
      * 传播走统一失败链（run 尚未 finish，SUCCEEDED 不会在无产物时落库）。
+     *
+     * <p>复活重试（attemptStartStatus=FAILED，上次 attempt 部分入库后任务可重试失败）先清旧
+     * _V1 行再重存：容器重写 output 使字节必变，不清则 storeImmutable 的 sha256 同名校验
+     * 每次 ARTIFACT_VERSION_CONFLICT，attempts 耗尽终态失败（review fix round 1）。
      */
-    private AiMigrationVerifyArtifacts.StoredResult storeArtifacts(UUID verifyRunId, UUID projectId, UUID taskId,
-            Path workspace, TaskExecutionContext context) throws IOException {
-        AiMigrationVerifyRunView runView = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, null,
-                "RUNNING", Map.of(), null, null, null);
-        return verifyArtifacts.store(runView, workspace, context);
+    private AiMigrationVerifyArtifacts.StoredResult storeArtifacts(AiMigrationVerifyRunView run,
+            String attemptStartStatus, Path workspace, TaskExecutionContext context) throws IOException {
+        if ("FAILED".equals(attemptStartStatus)) {
+            verifyArtifacts.purgeForRetry(run);
+        }
+        return verifyArtifacts.store(run, workspace, context);
     }
+
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(AiMigrationVerifyRuntime.class);
 
     /** 失败路径结论入库：best-effort——入库失败不改变 FAILED 判定与异常传播（诊断行落任务日志）。 */
     private void storeResultArtifactQuietly(AiMigrationVerifyRunView run, Path workspace,
@@ -274,7 +284,10 @@ public class AiMigrationVerifyRuntime {
         try {
             verifyArtifacts.storeResultIfPresent(run, workspace, context);
         } catch (IOException | RuntimeException failure) {
-            context.log(TaskLogType.STDERR, "VERIFY_RESULT_STORE_FAILURE " + failure.getMessage());
+            // slf4j 留堆栈便于排障；任务日志行在 getMessage 为 null（如 NPE）时用类名兜底
+            log.warn("VERIFY_RESULT_STORE_FAILURE verifyRunId={}", run.id(), failure);
+            String detail = failure.getMessage() == null ? failure.getClass().getName() : failure.getMessage();
+            context.log(TaskLogType.STDERR, "VERIFY_RESULT_STORE_FAILURE " + detail);
         }
     }
 

@@ -87,7 +87,9 @@ class AiMigrationVerifyArtifactsTests {
     Path workspaceRoot;
 
     final StoredArtifactService storage = org.mockito.Mockito.mock(StoredArtifactService.class);
-    final AiMigrationVerifyArtifacts artifacts = new AiMigrationVerifyArtifacts(storage);
+    final cn.rvport.backend.artifact.StoredArtifactRepository artifactRepository =
+            org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactRepository.class);
+    final AiMigrationVerifyArtifacts artifacts = new AiMigrationVerifyArtifacts(storage, artifactRepository);
     final List<StoredArtifactCreateCommand> commands = new ArrayList<>();
 
     final ObjectMapper mapper = new ObjectMapper();
@@ -215,6 +217,40 @@ class AiMigrationVerifyArtifactsTests {
             assertThat(entryNames).anyMatch(name -> name.equals("rc_mix") || name.equals("rc_mix/"));
             assertThat(entryNames).contains("rc_mix/report.md", "rc_mix/coverage.txt");
         }
+    }
+
+    @Test
+    void reportPackagingSkipsSymbolicLinkEntries() throws Exception {
+        // review Minor 1：test/ 目录里的软链接不进包——TarArchiveEntry 读 link size 与
+        // NOFOLLOW 写数据不一致会让 closeArchiveEntry 必炸；打包成功且不含该条目
+        Path repo = runWorkspace();
+        Files.createDirectories(repo.resolve("output/verify/test/rc_mix"));
+        Files.writeString(repo.resolve("output/verify/test/rc_mix/report.md"), "# report\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(repo.resolve("output/verify/test/real.txt"), "payload\n", StandardCharsets.UTF_8);
+        Files.createSymbolicLink(repo.resolve("output/verify/test/rc_mix/link.md"),
+                Path.of("../real.txt"));
+
+        AiMigrationVerifyArtifacts.StoredResult stored = artifacts.store(verifyRun, repo, null);
+
+        assertThat(stored.reportSkipped()).isFalse();
+        try (var archive = new TarArchiveInputStream(
+                new java.util.zip.GZIPInputStream(new ByteArrayInputStream(commands.get(0).content())))) {
+            List<String> entryNames = new ArrayList<>();
+            TarArchiveEntry entry;
+            while ((entry = archive.getNextTarEntry()) != null) {
+                entryNames.add(entry.getName());
+            }
+            assertThat(entryNames).contains("rc_mix/report.md");
+            assertThat(entryNames).noneMatch(name -> name.contains("link"));
+        }
+    }
+
+    @Test
+    void purgeForRetryDeletesExistingRowsForVerifyRun() {
+        // review Important：复活重试清旧产物（owner=AI_MIGRATION + owner_id=verifyRunId）
+        artifacts.purgeForRetry(verifyRun);
+        verify(artifactRepository).deleteByOwner(StoredArtifactOwnerType.AI_MIGRATION, verifyRunId);
     }
 
     @Test

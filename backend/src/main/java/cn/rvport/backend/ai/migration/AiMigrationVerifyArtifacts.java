@@ -39,10 +39,29 @@ public class AiMigrationVerifyArtifacts {
     /** 报告包体积护栏（防 test/ 目录失控写入无界 tar.gz）。 */
     private static final long MAX_REPORT_BYTES = 512L * 1024 * 1024;
 
-    private final StoredArtifactService storedArtifactService;
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(AiMigrationVerifyArtifacts.class);
 
-    public AiMigrationVerifyArtifacts(StoredArtifactService storedArtifactService) {
+    private final StoredArtifactService storedArtifactService;
+    private final cn.rvport.backend.artifact.StoredArtifactRepository storedArtifactRepository;
+
+    public AiMigrationVerifyArtifacts(StoredArtifactService storedArtifactService,
+            cn.rvport.backend.artifact.StoredArtifactRepository storedArtifactRepository) {
         this.storedArtifactService = storedArtifactService;
+        this.storedArtifactRepository = storedArtifactRepository;
+    }
+
+    /**
+     * 复活重试清旧产物：上次 attempt 部分入库（如 VERIFY_REPORT_V1 已存而 VERIFY_RESULT 入库失败
+     * → 任务可重试失败）后重跑，容器重写 output 使 tar 字节必变，旧 _V1 行会让 storeImmutable 的
+     * requireSame sha256 校验抛 ARTIFACT_VERSION_CONFLICT 且每次重试同样冲突——复活路径被入库层
+     * 废掉。清行后重存全部产物，语义=验证重跑产物以最后一次为准（旧对象存储对象成孤儿无害）。
+     */
+    public void purgeForRetry(AiMigrationVerifyRunView run) {
+        int removed = storedArtifactRepository.deleteByOwner(StoredArtifactOwnerType.AI_MIGRATION, run.id());
+        if (removed > 0) {
+            log.info("Verify retry purged stale artifacts verifyRunId={} removed={}", run.id(), removed);
+        }
     }
 
     /** 入库结果：artifacts 为实际入库清单，reportSkipped 表示报告产物被跳过。 */
@@ -151,6 +170,11 @@ public class AiMigrationVerifyArtifacts {
             archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
             for (Path path : paths.sorted().toList()) {
                 if (path.equals(sourceRoot)) {
+                    continue;
+                }
+                // 软链接跳过：TarArchiveEntry(path.toFile(),...) 读 link 目标 size 与 NOFOLLOW
+                // 判定写数据不一致，closeArchiveEntry 必炸；验证报告以容器实产文件为准
+                if (Files.isSymbolicLink(path)) {
                     continue;
                 }
                 String entryName = sourceRoot.relativize(path).toString().replace('\\', '/');

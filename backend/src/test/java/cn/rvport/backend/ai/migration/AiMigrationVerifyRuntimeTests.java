@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -87,6 +88,8 @@ class AiMigrationVerifyRuntimeTests {
     /** 产物入库 mock：Runtime 层只钉接线与终态次序，入库参数断言由 AiMigrationVerifyArtifactsTests 承担。 */
     final cn.rvport.backend.artifact.StoredArtifactService artifactStorage =
             org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactService.class);
+    final cn.rvport.backend.artifact.StoredArtifactRepository artifactRepository =
+            org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactRepository.class);
 
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     final UUID projectId = UUID.randomUUID();
@@ -113,7 +116,7 @@ class AiMigrationVerifyRuntimeTests {
         var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
         runtime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
                 new AiMigrationWorkspaceGateway(props), models, props, containers,
-                new AiMigrationVerifyArtifacts(artifactStorage), mapper);
+                new AiMigrationVerifyArtifacts(artifactStorage, artifactRepository), mapper);
         verifyRun = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, migrationRunId, "PENDING",
                 Map.of(), OffsetDateTime.now(), null, null);
         succeededRun = new AiMigrationRunView(migrationRunId, projectId, UUID.randomUUID(), null,
@@ -305,6 +308,48 @@ class AiMigrationVerifyRuntimeTests {
     }
 
     @Test
+    void verifyRetryPurgesStaleArtifactsBeforeRestoringOnRevival() throws Exception {
+        // review Important：attempt1 部分入库（VERIFY_REPORT_V1 残留）→ run FAILED → 复活重跑；
+        // 入库前必须清旧行，否则重写后的 tar 字节变化让 storeImmutable 每次抛
+        // ARTIFACT_VERSION_CONFLICT，复活路径被入库层废掉。
+        var failedRun = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, migrationRunId, "FAILED",
+                new java.util.LinkedHashMap<>(Map.of("failureReason", "AI_MIGRATION_VERIFY_INTERRUPTED")),
+                OffsetDateTime.now(), OffsetDateTime.now(), OffsetDateTime.now());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(failedRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        // 残留产物：上次 attempt 已存 VERIFY_REPORT_V1（sha256 与本次将存的不同）
+        org.mockito.Mockito.when(artifactRepository.listByOwner(
+                cn.rvport.backend.artifact.StoredArtifactOwnerType.AI_MIGRATION, verifyRunId))
+                .thenReturn(List.of(new cn.rvport.backend.artifact.StoredArtifactView(UUID.randomUUID(),
+                        projectId, taskId, cn.rvport.backend.artifact.StoredArtifactOwnerType.AI_MIGRATION,
+                        verifyRunId, "VERIFY_REPORT_V1", "bucket", "old-object", "application/gzip",
+                        1, "stale-sha", Map.of(), null)));
+        stubContainerSuccess();
+        // 容器剧本补齐三产物（同 verifyStoresAllThreeArtifacts 用例）
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT,
+                StandardCharsets.UTF_8);
+        Files.writeString(repo.resolve("output/verify/scan_result.json"), "{\"status\":\"DONE\"}",
+                StandardCharsets.UTF_8);
+        Files.createDirectories(repo.resolve("output/verify/test/t1"));
+        Files.writeString(repo.resolve("output/verify/test/t1/report.md"), "# t1\n", StandardCharsets.UTF_8);
+
+        runtime.verify(input(), context);
+
+        // 复活链：purge（清 VERIFY_REPORT_V1 旧行）在 storeImmutable 之前 → 无内容冲突，三产物齐
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(artifactRepository, artifactStorage);
+        inOrder.verify(artifactRepository).deleteByOwner(
+                cn.rvport.backend.artifact.StoredArtifactOwnerType.AI_MIGRATION, verifyRunId);
+        inOrder.verify(artifactStorage, org.mockito.Mockito.times(3)).storeImmutable(any(), any());
+        verify(verifyRepository).markRunning(verifyRunId);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), summaryCaptor.capture());
+        assertThat(summaryCaptor.getValue()).containsEntry("verifyStatus", "PASS");
+    }
+
+    @Test
     void verifyFailsWhenArtifactStorageFails() throws Exception {
         // 产物入库失败 → SUCCEEDED 不落库（先入库后 finish），异常经统一失败链落 FAILED 再抛
         var failingStorage = org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactService.class);
@@ -316,7 +361,7 @@ class AiMigrationVerifyRuntimeTests {
         var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
         var failingRuntime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
                 new AiMigrationWorkspaceGateway(props), models, props, containers,
-                new AiMigrationVerifyArtifacts(failingStorage), mapper);
+                new AiMigrationVerifyArtifacts(failingStorage, artifactRepository), mapper);
         Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
         Files.createDirectories(repo.resolve("output").resolve("verify"));
         Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
