@@ -60,6 +60,8 @@ class LiquibaseMigrationTests {
                 "model_stage_assignments",
                 "report_review_runs","report_review_items","report_review_drafts","report_review_events","report_review_operations",
                 "report_fix_list_confirmations","report_fix_list_items","report_ai_review_results","source_revision_manifests",
+                "ai_migration_runs",
+                "ai_migration_verify_runs",
                 "archives",
                 "archive_items",
                 "audit_logs"));
@@ -107,6 +109,12 @@ class LiquibaseMigrationTests {
         assertIndexExists(jdbcTemplate, "idx_task_runtime_handles_worker_non_terminal");
         assertCheckConstraintExists(jdbcTemplate, "stored_artifacts", "stored_artifacts_owner_type_chk");
         assertCheckConstraintContains(jdbcTemplate, "stored_artifacts", "stored_artifacts_owner_type_chk", "BUILD_VALIDATION");
+        assertCheckConstraintExists(jdbcTemplate, "ai_migration_verify_runs", "ai_migration_verify_runs_status_chk");
+        assertCheckConstraintContains(jdbcTemplate, "ai_migration_verify_runs", "ai_migration_verify_runs_status_chk", "TIMEOUT");
+        assertCheckConstraintContains(jdbcTemplate, "tasks", "tasks_type_chk", "AI_MIGRATION_VERIFY");
+        assertIndexExists(jdbcTemplate, "ai_migration_verify_runs_migration_run_idx");
+        assertIndexExists(jdbcTemplate, "ai_migration_verify_runs_project_created_idx");
+        assertUniqueIndexExists(jdbcTemplate, "ai_migration_verify_runs_task_id_key");
 
         Integer adminCount = jdbcTemplate.queryForObject(
                 "select count(*) from users where username = 'admin'",

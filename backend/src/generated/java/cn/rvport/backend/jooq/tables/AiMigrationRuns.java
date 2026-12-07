@@ -8,10 +8,16 @@ import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
 import cn.rvport.backend.jooq.tables.AgentRuntimes.AgentRuntimesPath;
+import cn.rvport.backend.jooq.tables.AiMigrationVerifyRuns.AiMigrationVerifyRunsPath;
 import cn.rvport.backend.jooq.tables.KbScanRuns.KbScanRunsPath;
+import cn.rvport.backend.jooq.tables.MigrationRollbackOperations.MigrationRollbackOperationsPath;
 import cn.rvport.backend.jooq.tables.ModelProfiles.ModelProfilesPath;
 import cn.rvport.backend.jooq.tables.Projects.ProjectsPath;
+import cn.rvport.backend.jooq.tables.ReportMigrationProjectionJobs.ReportMigrationProjectionJobsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
+import cn.rvport.backend.jooq.tables.SourceAiValidatedResults.SourceAiValidatedResultsPath;
+import cn.rvport.backend.jooq.tables.SourceMigrationPublications.SourceMigrationPublicationsPath;
+import cn.rvport.backend.jooq.tables.SourceRevisions.SourceRevisionsPath;
 import cn.rvport.backend.jooq.tables.Tasks.TasksPath;
 import cn.rvport.backend.jooq.tables.records.AiMigrationRunsRecord;
 
@@ -86,7 +92,7 @@ public class AiMigrationRuns extends TableImpl<AiMigrationRunsRecord> {
     /**
      * The column <code>public.ai_migration_runs.scan_run_id</code>.
      */
-    public final TableField<AiMigrationRunsRecord, UUID> SCAN_RUN_ID = createField(DSL.name("scan_run_id"), SQLDataType.UUID.nullable(false), this, "");
+    public final TableField<AiMigrationRunsRecord, UUID> SCAN_RUN_ID = createField(DSL.name("scan_run_id"), SQLDataType.UUID, this, "");
 
     /**
      * The column <code>public.ai_migration_runs.status</code>.
@@ -152,6 +158,11 @@ public class AiMigrationRuns extends TableImpl<AiMigrationRunsRecord> {
      * The column <code>public.ai_migration_runs.report_context_hash</code>.
      */
     public final TableField<AiMigrationRunsRecord, String> REPORT_CONTEXT_HASH = createField(DSL.name("report_context_hash"), SQLDataType.CLOB, this, "");
+
+    /**
+     * The column <code>public.ai_migration_runs.source_revision_id</code>.
+     */
+    public final TableField<AiMigrationRunsRecord, UUID> SOURCE_REVISION_ID = createField(DSL.name("source_revision_id"), SQLDataType.UUID, this, "");
 
     private AiMigrationRuns(Name alias, Table<AiMigrationRunsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -237,7 +248,7 @@ public class AiMigrationRuns extends TableImpl<AiMigrationRunsRecord> {
 
     @Override
     public List<ForeignKey<AiMigrationRunsRecord, ?>> getReferences() {
-        return Arrays.asList(Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_AGENT_RUNTIME_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_MODEL_PROFILE_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_PROJECT_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_REPORT_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SCAN_RUN_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_TASK_ID_FKEY);
+        return Arrays.asList(Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_AGENT_RUNTIME_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_MODEL_PROFILE_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_PROJECT_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_REPORT_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SCAN_RUN_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SOURCE_REVISION_ID_FKEY, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_TASK_ID_FKEY);
     }
 
     private transient AgentRuntimesPath _agentRuntimes;
@@ -303,6 +314,19 @@ public class AiMigrationRuns extends TableImpl<AiMigrationRunsRecord> {
         return _kbScanRuns;
     }
 
+    private transient SourceRevisionsPath _sourceRevisions;
+
+    /**
+     * Get the implicit join path to the <code>public.source_revisions</code>
+     * table.
+     */
+    public SourceRevisionsPath sourceRevisions() {
+        if (_sourceRevisions == null)
+            _sourceRevisions = new SourceRevisionsPath(this, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SOURCE_REVISION_ID_FKEY, null);
+
+        return _sourceRevisions;
+    }
+
     private transient TasksPath _tasks;
 
     /**
@@ -313,6 +337,71 @@ public class AiMigrationRuns extends TableImpl<AiMigrationRunsRecord> {
             _tasks = new TasksPath(this, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_TASK_ID_FKEY, null);
 
         return _tasks;
+    }
+
+    private transient AiMigrationVerifyRunsPath _aiMigrationVerifyRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_verify_runs</code> table
+     */
+    public AiMigrationVerifyRunsPath aiMigrationVerifyRuns() {
+        if (_aiMigrationVerifyRuns == null)
+            _aiMigrationVerifyRuns = new AiMigrationVerifyRunsPath(this, null, Keys.AI_MIGRATION_VERIFY_RUNS__AI_MIGRATION_VERIFY_RUNS_MIGRATION_RUN_ID_FKEY.getInverseKey());
+
+        return _aiMigrationVerifyRuns;
+    }
+
+    private transient MigrationRollbackOperationsPath _migrationRollbackOperations;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.migration_rollback_operations</code> table
+     */
+    public MigrationRollbackOperationsPath migrationRollbackOperations() {
+        if (_migrationRollbackOperations == null)
+            _migrationRollbackOperations = new MigrationRollbackOperationsPath(this, null, Keys.MIGRATION_ROLLBACK_OPERATIONS__MIGRATION_ROLLBACK_OPERATIONS_RUN_ID_FKEY.getInverseKey());
+
+        return _migrationRollbackOperations;
+    }
+
+    private transient ReportMigrationProjectionJobsPath _reportMigrationProjectionJobs;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.report_migration_projection_jobs</code> table
+     */
+    public ReportMigrationProjectionJobsPath reportMigrationProjectionJobs() {
+        if (_reportMigrationProjectionJobs == null)
+            _reportMigrationProjectionJobs = new ReportMigrationProjectionJobsPath(this, null, Keys.REPORT_MIGRATION_PROJECTION_JOBS__REPORT_MIGRATION_PROJECTION_JOBS_RUN_ID_FKEY.getInverseKey());
+
+        return _reportMigrationProjectionJobs;
+    }
+
+    private transient SourceAiValidatedResultsPath _sourceAiValidatedResults;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_ai_validated_results</code> table
+     */
+    public SourceAiValidatedResultsPath sourceAiValidatedResults() {
+        if (_sourceAiValidatedResults == null)
+            _sourceAiValidatedResults = new SourceAiValidatedResultsPath(this, null, Keys.SOURCE_AI_VALIDATED_RESULTS__SOURCE_AI_VALIDATED_RESULTS_RUN_ID_FKEY.getInverseKey());
+
+        return _sourceAiValidatedResults;
+    }
+
+    private transient SourceMigrationPublicationsPath _sourceMigrationPublications;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_migration_publications</code> table
+     */
+    public SourceMigrationPublicationsPath sourceMigrationPublications() {
+        if (_sourceMigrationPublications == null)
+            _sourceMigrationPublications = new SourceMigrationPublicationsPath(this, null, Keys.SOURCE_MIGRATION_PUBLICATIONS__SOURCE_MIGRATION_PUBLICATIONS_RUN_ID_FKEY.getInverseKey());
+
+        return _sourceMigrationPublications;
     }
 
     @Override

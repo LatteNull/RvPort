@@ -7,6 +7,7 @@ package cn.rvport.backend.jooq.tables;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
 import cn.rvport.backend.jooq.tables.ReportFixListConfirmations.ReportFixListConfirmationsPath;
+import cn.rvport.backend.jooq.tables.ReportQueryProjectionState.ReportQueryProjectionStatePath;
 import cn.rvport.backend.jooq.tables.ReportReviewEvents.ReportReviewEventsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewItems.ReportReviewItemsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
@@ -99,6 +100,12 @@ public class ReportReviewDrafts extends TableImpl<ReportReviewDraftsRecord> {
      * The column <code>public.report_review_drafts.updated_at</code>.
      */
     public final TableField<ReportReviewDraftsRecord, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
+
+    /**
+     * The column
+     * <code>public.report_review_drafts.migration_projection_version</code>.
+     */
+    public final TableField<ReportReviewDraftsRecord, Long> MIGRATION_PROJECTION_VERSION = createField(DSL.name("migration_projection_version"), SQLDataType.BIGINT.nullable(false).defaultValue(DSL.field(DSL.raw("0"), SQLDataType.BIGINT)), this, "");
 
     private ReportReviewDrafts(Name alias, Table<ReportReviewDraftsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -233,6 +240,19 @@ public class ReportReviewDrafts extends TableImpl<ReportReviewDraftsRecord> {
         return _reportFixListConfirmations;
     }
 
+    private transient ReportQueryProjectionStatePath _reportQueryProjectionState;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.report_query_projection_state</code> table
+     */
+    public ReportQueryProjectionStatePath reportQueryProjectionState() {
+        if (_reportQueryProjectionState == null)
+            _reportQueryProjectionState = new ReportQueryProjectionStatePath(this, null, Keys.REPORT_QUERY_PROJECTION_STATE__REPORT_QUERY_PROJECTION_STATE_REPORT_ID_FKEY.getInverseKey());
+
+        return _reportQueryProjectionState;
+    }
+
     private transient ReportReviewEventsPath _reportReviewEvents;
 
     /**
@@ -263,6 +283,7 @@ public class ReportReviewDrafts extends TableImpl<ReportReviewDraftsRecord> {
     public List<Check<ReportReviewDraftsRecord>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("report_review_drafts_check"), "((review_revision >= version))", true),
+            Internal.createCheck(this, DSL.name("report_review_drafts_migration_projection_version_check"), "((migration_projection_version >= 0))", true),
             Internal.createCheck(this, DSL.name("report_review_drafts_version_check"), "((version >= 0))", true)
         );
     }

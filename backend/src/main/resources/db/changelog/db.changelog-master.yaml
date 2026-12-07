@@ -200,3 +200,6 @@ databaseChangeLog:
   - include:
       file: changes/0143-report-query-projection.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0144-ai-migration-verify.sql
+      relativeToChangelogFile: true
