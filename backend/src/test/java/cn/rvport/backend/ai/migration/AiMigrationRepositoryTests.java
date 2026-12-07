@@ -7,6 +7,7 @@ import cn.rvport.backend.jooq.tables.AiMigrationRuns;
 import cn.rvport.backend.jooq.tables.KbScanRuns;
 import cn.rvport.backend.testfixture.JooqMockDatabase;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.jooq.Field;
@@ -27,7 +28,7 @@ class AiMigrationRepositoryTests {
     final UUID runId = UUID.randomUUID();
 
     @Test
-    void 创建运行写入必填列并返回生成id() throws Exception {
+    void createRunWritesRequiredColumnsAndReturnsGeneratedId() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var record = new cn.rvport.backend.jooq.tables.records.AiMigrationRunsRecord();
             record.setId(runId);
@@ -45,7 +46,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 以预生成id创建运行时写入该id() throws Exception {
+    void createRunWithPregeneratedIdWritesThatId() throws Exception {
         // 任务创建需要先拿到运行 ID（写入任务输入），因此运行必须能以指定 ID 创建。
         try (var db = new JooqMockDatabase()) {
             var record = new cn.rvport.backend.jooq.tables.records.AiMigrationRunsRecord();
@@ -62,7 +63,26 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 状态推进写入计数与摘要() throws Exception {
+    void freezeProjectedItemsWritesSummaryJsonAndEnforcesRunningGuard() throws Exception {
+        // freezeProjectedItems：成功路径（execute 返回 1）绑定 ids 与 runId；返回 0 → SOURCE_INPUT_SUPERSEDED
+        try (var db = new JooqMockDatabase()) {
+            db.enqueueRows(1);
+            var repository = new AiMigrationRepository(db.dsl(), mapper);
+            repository.freezeProjectedItems(runId, List.of("finding:1", "finding:2"));
+            var execution = db.lastExecution();
+            assertThat(execution.normalizedSql()).contains("update ai_migration_runs", "projectedItemIds");
+            assertThat(execution.bindings()).contains(runId, "[\"finding:1\",\"finding:2\"]");
+
+            db.enqueueRows(0);
+            assertThatThrownBy(() -> repository.freezeProjectedItems(runId, List.of("x")))
+                    .isInstanceOfSatisfying(cn.rvport.backend.common.error.ApiException.class,
+                            ex -> assertThat(ex.code()).isEqualTo("SOURCE_INPUT_SUPERSEDED"));
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void statusTransitionsWriteCountsAndSummary() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             db.enqueueRows(1);
@@ -79,7 +99,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 单条与列表查询映射视图() throws Exception {
+    void mapsRunViewsForSingleAndListQueries() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             var allFields = new org.jooq.Field<?>[AiMigrationRuns.AI_MIGRATION_RUNS.fields().length + 1];
@@ -124,7 +144,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 空计数与空摘要映射为默认值() throws Exception {
+    void mapsEmptyCountsAndEmptySummaryToDefaults() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             var fields = AiMigrationRuns.AI_MIGRATION_RUNS.fields();
@@ -157,7 +177,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 摘要序列化失败与非法摘要容错() throws Exception {
+    void toleratesSummarySerializationFailureAndInvalidSummary() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             var unserializable = Map.of("bad", new Object());
@@ -192,7 +212,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 查询无结果返回空() throws Exception {
+    void returnsEmptyWhenFindRunHasNoResult() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             db.enqueueResult(db.result(AiMigrationRuns.AI_MIGRATION_RUNS.fields()));
@@ -202,7 +222,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 按任务查询映射视图() throws Exception {
+    void mapsRunViewWhenQueryingByTaskId() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             var fields = AiMigrationRuns.AI_MIGRATION_RUNS.fields();
@@ -230,7 +250,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 按任务查询无结果返回空() throws Exception {
+    void returnsEmptyWhenFindByTaskIdHasNoResult() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             db.enqueueResult(db.result(AiMigrationRuns.AI_MIGRATION_RUNS.fields()));
@@ -240,7 +260,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 报告绑定反查命中与未命中() throws Exception {
+    void reportIdOfReturnsEmptyOnMissAndValueOnHit() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             UUID reportId = UUID.randomUUID();
@@ -254,7 +274,7 @@ class AiMigrationRepositoryTests {
     }
 
     @Test
-    void 报告条目读取解析jsonb并容错() throws Exception {
+    void reportItemsParseJsonbAndTolerateNonJsonb() throws Exception {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationRepository(db.dsl(), mapper);
             UUID reportId = UUID.randomUUID();
@@ -270,12 +290,14 @@ class AiMigrationRepositoryTests {
             var plain = org.jooq.impl.DSL.field("original_snapshot", String.class);
             db.enqueueResult(db.result(new Field<?>[]{plain}, new Object[][]{{"not-jsonb"}}));
             assertThat(repository.reportItemsFor(reportId)).hasSize(1);
+            // 回滚重算扫描全部 origin（MANUAL 条目也参与），条目 id 由 SQL 内嵌
+            assertThat(db.lastExecution().sql()).doesNotContain("origin='SCANNER'");
             db.verifyComplete();
         }
     }
 
     @Test
-    void 视图工厂对空计数与空摘要的兜底() {
+    void viewFactoryDefaultsEmptyCountsAndEmptySummary() {
         var record = new cn.rvport.backend.jooq.tables.records.AiMigrationRunsRecord();
         record.setId(runId); record.setProjectId(project); record.setTaskId(taskId);
         record.setScanRunId(scanRun); record.setStatus("PENDING");

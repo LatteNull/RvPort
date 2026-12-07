@@ -157,4 +157,26 @@ class TaskLogTailReaderTests {
         assertThat(result.content()).isEqualTo(first + "\nlast");
         assertThat(result.hasMore()).isFalse();
     }
+
+    @Test
+    void stripsTrailingCarriageReturnOfFinalNewlineTerminatedLine() throws Exception {
+        // ReverseLineCursor.open 的 last=='\n' 且倒数第二字节为 '\r' 分支：CRLF 结尾文件
+        Path file = tempDir.resolve("crlf.log");
+        Files.writeString(file, "alpha\r\nbeta\r\n");
+        TaskLogTailReader.TailResult result = TaskLogTailReader.read(file, 0, 2);
+        assertThat(result.content()).isEqualTo("alpha\nbeta");
+        assertThat(result.returnedLines()).isEqualTo(2);
+        assertThat(result.hasMore()).isFalse();
+    }
+
+    @Test
+    void readsLinesSpanningMultipleSearchBuffersFromTheFront() throws Exception {
+        // findPreviousSeparator 的 searchEnd 跨多个 8KiB 缓冲回退分支：单行 >16KiB
+        Path file = tempDir.resolve("huge.log");
+        String head = "a".repeat(17_000);
+        Files.writeString(file, head + "\nmid\nlast\n");
+        TaskLogTailReader.TailResult result = TaskLogTailReader.read(file, 0, 3);
+        assertThat(result.content()).isEqualTo(head + "\nmid\nlast");
+        assertThat(result.hasMore()).isFalse();
+    }
 }

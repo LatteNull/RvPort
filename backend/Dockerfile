@@ -15,6 +15,8 @@ COPY backend/agent-cli ./agent-cli
 ENV MAVEN_OPTS=-Xmx1536m
 
 # 可通过构建参数切换 Maven 下载入口，默认使用官方仓库。
+# Maven Central（Fastly CDN）对 CI 出口 IP 会返回 429 限流，parent POM 解析即失败；
+# 对整包下载做指数退避重试（缓存 mount 保留已下载工件，重试只补缺口）。
 ARG MAVEN_MIRROR_URL=https://repo.maven.apache.org/maven2
 # 受限网络：Maven(JVM) 不读 http_proxy 环境变量，经 MAVEN_OPTS 显式注入代理；
 # 代理可用时也可将 MAVEN_MIRROR_URL 指向可达镜像源。两者都无则直连。
@@ -22,7 +24,7 @@ ARG MAVEN_OPTS=
 RUN --mount=type=cache,target=/root/.m2 \
     mkdir -p /root/.m2 && \
     printf '<settings><mirrors><mirror><id>build-mirror</id><mirrorOf>central</mirrorOf><url>%s</url></mirror></mirrors></settings>\n' "${MAVEN_MIRROR_URL}" > /root/.m2/settings.xml && \
-    mvn -B -DskipTests package
+    mvn -B -DskipTests package || (sleep 20 && mvn -B -DskipTests package) || (sleep 60 && mvn -B -DskipTests package)
 
 FROM build-base AS unit-deps
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python-is-python3 \

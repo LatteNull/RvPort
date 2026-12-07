@@ -84,7 +84,9 @@ class TaskMetadataResolverTests {
                 expected(RvPortTaskTypes.RECHECK_DIFF, "evaluation-report", "recheck_run", "recheckRunId"),
                 expected(RvPortTaskTypes.AUTOMATED_TEST, "automated-test", "test_run", "testRunId"),
                 expected(RvPortTaskTypes.TEST_LOG_COMPARE, "automated-test", "test_comparison_run", "comparisonRunId"),
-                expected(RvPortTaskTypes.ARCHIVE_PROJECT, "archive", "project_archive", null)
+                expected(RvPortTaskTypes.ARCHIVE_PROJECT, "archive", "project_archive", null),
+                expected(RvPortTaskTypes.FLOATING_POINT_ANALYSIS, "floating-point-analysis", "specialized_analysis_run", "runId"),
+                expected(RvPortTaskTypes.MEMORY_ORDER_ANALYSIS, "memory-order-analysis", "specialized_analysis_run", "runId")
         );
 
         for (ExpectedMetadata item : cases) {

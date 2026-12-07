@@ -3,6 +3,7 @@ package cn.rvport.backend.ai.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cn.rvport.backend.kb.FindingView;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +16,7 @@ class AiMigrationProjectorTest {
     private static final UUID SCAN_RUN = UUID.randomUUID();
 
     @Test
-    void 投影基础映射与条目身份双轨() {
+    void projectsBaseMappingAndItemIdentityTrack() {
         FindingView finding = finding("f1", evidence(Map.of(
                 "scannerFindingId", "finding:abc",
                 "factKind", "intrinsic_call",
@@ -48,7 +49,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 白名单判定的分支覆盖() {
+    void coversUncertainFindingTypeWhitelistBranches() {
         assertThat(AiMigrationProjector.UNCERTAIN_FINDING_TYPES).contains("x86_intrinsic_reference",
                 "x86_builtin_reference", "x86_vector_type_reference", "x86_header_reference",
                 "x86_assembly_instruction", "x86_register_reference", "x86_cpu_platform_api",
@@ -59,7 +60,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 架构相关不确定类放行并标注uncertain() {
+    void passesArchUncertainTypesAndMarksUncertain() {
         FindingView uncertainIntrinsic = finding("u1", evidence(Map.of(
                 "scannerFindingId", "finding:ui",
                 "factKind", "intrinsic_call",
@@ -81,7 +82,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 注释提示与非架构类仍被过滤() {
+    void stillFiltersCommentHintsAndNonArchitecturalTypes() {
         FindingView commentHint = finding("h1", evidence(Map.of(
                 "scannerFindingId", "finding:ch",
                 "factKind", "macro_invocation",
@@ -98,7 +99,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 过滤不可迁移条目() {
+    void filtersOutNonActionableItems() {
         FindingView notActionable = finding("f1", evidence(Map.of(
                 "scannerFindingId", "finding:na",
                 "factKind", "intrinsic_call",
@@ -123,7 +124,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 同scannerFindingId去重并合并sourceFindingIds() {
+    void deduplicatesByScannerFindingIdAndMergesSourceFindingIds() {
         FindingView first = finding("f1", evidence(Map.of(
                 "scannerFindingId", "finding:dup",
                 "factKind", "macro_invocation",
@@ -141,7 +142,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void solverType按技能协议输出整数() {
+    void solverTypeOutputsIntegerPerSkillProtocol() {
         // 1 内联函数 / 3 宏 / 4 内联汇编 / 5 汇编文件 / 0 Makefile / 10 构建脚本
         assertThat(solverFor("vector_type", "src/v.c", "high")).isEqualTo(1);
         assertThat(solverFor("intrinsic_call", "src/i.c", "high")).isEqualTo(1);
@@ -161,7 +162,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 探测类的汇编文件按后缀分流() {
+    void routesProbeAsmFilesBySuffix() {
         assertThat(solverFor("architecture_probe", "src/kern.S", "high")).isEqualTo(5);
         assertThat(solverFor("architecture_probe", "src/kern.asm", "high")).isEqualTo(5);
         // 非汇编后缀的探测类当前归内联汇编（factKind 粒度，findingType 细分待技能协议确认后跟进）
@@ -169,7 +170,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void solver名称与说明跟整数一致且未知值回落到宏() {
+    void solverNamesAndDescriptionsMatchIntegersAndUnknownFallsBackToMacros() {
         assertThat(AiMigrationProjector.Solver.values()).anyMatch(e -> e.type == 0 && e.solverName.equals("MakefileSolver"));
         assertThat(AiMigrationProjector.Solver.values()).anyMatch(e -> e.type == 1 && e.solverName.equals("IntrinsicsSolver"));
         assertThat(AiMigrationProjector.Solver.values()).anyMatch(e -> e.type == 3 && e.solverName.equals("MacrosSolver"));
@@ -186,7 +187,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 缺失scannerFindingId时合成确定性id() {
+    void synthesizesDeterministicIdWhenScannerFindingIdMissing() {
         FindingView finding = finding("f1", evidence(Map.of(
                 "factKind", "intrinsic_call",
                 "actionable", true)), "src/a.c", 7, "high");
@@ -200,7 +201,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 投影条目数与去重后actionable一致且id不重复() {
+    void projectsUniqueActionableItemsAfterDeduplication() {
         List<FindingView> findings = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
             findings.add(finding("f" + i, evidence(Map.of(
@@ -226,7 +227,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 边界分支覆盖() {
+    void coversBoundaryBranches() {
         Map<String, Object> evidence = new HashMap<>();
         evidence.put("scannerFindingId", "   ");
         evidence.put("factKind", "compiler_flag");
@@ -264,7 +265,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void null证据与空白描述分支() {
+    void handlesNullEvidenceAndBlankDescriptionBranches() {
         FindingView nullEvidence = new FindingView(
                 UUID.randomUUID(), UUID.randomUUID(), SCAN_RUN, UUID.randomUUID(),
                 "r3", "c3", "high", "无证据", "  ", "src/x.c", 9, 9, "sym-x",
@@ -334,7 +335,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void 源根与文件路径归一的静态边界() {
+    void normalizesSourceRootAndFilePathBoundariesStatically() {
         assertThat(AiMigrationProjector.normalizeRoot((java.nio.file.Path) null))
                 .isEqualTo(AiMigrationProjector.normalizeRoot("  "));
         assertThat(AiMigrationProjector.normalizeRoot("/ws/root/")).isEqualTo("/ws/root");
@@ -345,7 +346,7 @@ class AiMigrationProjectorTest {
     }
 
     @Test
-    void Item构造退化与静态文件名归一() {
+    void coversItemConstructorDegenerateAndStaticFileNameNormalization() {
         var degenerate = new AiMigrationProjector.Item("intrinsic", "a.c", "src/a.c", "solver", 1, "desc",
                 3, null, "suggestion", "PENDING", "", "id", null, "sym", "mt", "high", true, false, "d",
                 java.util.List.of(), "src/a.c", "/app/source");
@@ -360,10 +361,30 @@ class AiMigrationProjectorTest {
         assertThat(AiMigrationProjector.fileNameOf("  ")).isNull();
         assertThat(AiMigrationProjector.fileNameOf("a/b/")).isNull();
         assertThat(AiMigrationProjector.fileNameOf("a\\b.c")).isEqualTo("b.c");
+        // normalizeRoot(String) 的 null 半边（335 行）
+        assertThat(AiMigrationProjector.normalizeRoot((String) null))
+                .isEqualTo(AiMigrationProjector.normalizeRoot(""));
     }
 
     @Test
-    void 不确定类非法结论状态回退普通投影() {
+    void itemIdFallsBackToHashWhenEvidenceNullOrScannerIdBlank() throws Exception {
+        // itemId 的 evidence==null 半边（379 行）：FindingView evidence 传 null → Map.of() → 走哈希回退
+        FindingView nullEvidence = new FindingView(
+                UUID.nameUUIDFromBytes((SCAN_RUN + ":fn-evidence").getBytes()),
+                UUID.randomUUID(), SCAN_RUN, UUID.randomUUID(),
+                "rule-fn", "category-fn", "high", "标题", "描述", "src/fn.c", 3, 3, "sym-fn",
+                null, "建议", "fp-fn", "DETECTED", OffsetDateTime.now());
+        String hashed = org.springframework.test.util.ReflectionTestUtils.invokeMethod(AiMigrationProjector.class,
+                "itemId", nullEvidence);
+        assertThat(hashed).startsWith("finding:");
+        // description 的 title 兜底半边已在投影链路覆盖；此处校验 title+description 拼接仍成立
+        String joined = org.springframework.test.util.ReflectionTestUtils.invokeMethod(AiMigrationProjector.class,
+                "description", finding("fd1", evidence(Map.of("scannerFindingId", "finding:fd1")), "src/fd.c", 3, "high"));
+        assertThat(joined).contains("标题").contains("原因");
+    }
+
+    @Test
+    void fallsBackToPlainProjectionForInvalidConclusionStatusOnUncertainType() {
         FindingView invalid = finding("u3", evidence(Map.of(
                 "scannerFindingId", "finding:ub",
                 "factKind", "intrinsic_call",
@@ -374,5 +395,82 @@ class AiMigrationProjectorTest {
         var projection = AiMigrationProjector.project(SCAN_RUN, List.of(invalid));
         assertThat(projection.suggestionClass()).hasSize(1);
         assertThat(projection.suggestionClass().getFirst().uncertain()).isFalse();
+    }
+
+    @Test
+    void projectsEveryFindingExactlyOnceWithoutFilteringOrMerging() {
+        List<FindingView> findings = List.of(
+                finding("f1", evidence(Map.of("scannerFindingId", "uuid-1", "factKind", "macro_invocation",
+                        "actionable", true)), "src/a.c", 3, "high"),
+                // 旧 skipped() 规则在这里全部失效：test_asset / inactive / actionable=false / info
+                finding("f2", evidence(Map.of("scannerFindingId", "uuid-2", "factKind", "test_asset",
+                        "actionable", true)), "tests/b.c", 5, "medium"),
+                finding("f3", evidence(Map.of("scannerFindingId", "uuid-3", "factKind", "macro_invocation",
+                        "actionable", true, "conclusionStatus", "inactive")), "src/c.c", 7, "high"),
+                finding("f4", evidence(Map.of("scannerFindingId", "uuid-4", "factKind", "macro_invocation",
+                        "actionable", false)), "src/d.c", 9, "high"),
+                finding("f5", evidence(Map.of("scannerFindingId", "uuid-5", "factKind", "macro_invocation")),
+                        "src/e.c", 11, "info"),
+                // 同 scannerFindingId 两条：一比一不去重（uuid 与 sha256 回退各一）
+                finding("f6", evidence(Map.of("scannerFindingId", "uuid-1", "factKind", "macro_invocation",
+                        "actionable", true)), "src/a.c", 4, "high"),
+                finding("f7", evidence(Map.of("factKind", "macro_invocation", "actionable", true)),
+                        "src/f.c", 13, "medium"));
+
+        AiMigrationProjector.Projection projection =
+                AiMigrationProjector.projectReportEntries(SCAN_RUN, findings);
+
+        // 7 进 7 出：无过滤、无合并、missing_class 恒空
+        assertThat(projection.suggestionClass()).hasSize(7);
+        assertThat(projection.suggestionClassCount()).isEqualTo(7);
+        assertThat(projection.missingClassCount()).isZero();
+        assertThat(projection.missingClass()).isEmpty();
+        // id 即 evidence.scannerFindingId（uuid-*），缺失者（f7）回退 finding: 前缀确定性键
+        var ids = projection.suggestionClass().stream()
+                .map(AiMigrationProjector.Item::id).toList();
+        assertThat(ids.subList(0, 6)).containsExactly("uuid-1", "uuid-2", "uuid-3", "uuid-4",
+                "uuid-5", "uuid-1");
+        assertThat(ids.get(6)).startsWith("finding:");
+        // 全部 TODO、sourceFindingIds 恒单元素
+        assertThat(projection.suggestionClass()).allSatisfy(item -> {
+            assertThat(item.status()).isEqualTo("TODO");
+            assertThat(item.sourceFindingIds()).hasSize(1);
+        });
+    }
+
+    @Test
+    void marksNonKbSourceTypesUncertainRegardlessOfEvidence() {
+        FindingView dependency = finding("d1", evidence(Map.of("scannerFindingId", "uuid-d",
+                "sourceType", "DEPENDENCY_RESULT", "factKind", "macro_invocation", "actionable", true)),
+                "lib/x.jar", 1, "medium");
+        FindingView memoryOrder = finding("d2", evidence(Map.of("scannerFindingId", "uuid-m",
+                "sourceType", "MEMORY_ORDER_FINDING")), "docs/m.md", 1, "low");
+        FindingView kb = finding("d3", evidence(Map.of("scannerFindingId", "uuid-k",
+                "sourceType", "KB_FINDING", "factKind", "macro_invocation", "actionable", true)),
+                "src/k.c", 1, "high");
+        FindingView legacyNoSource = finding("d4", evidence(Map.of("scannerFindingId", "uuid-l",
+                "factKind", "macro_invocation", "actionable", true)), "src/l.c", 1, "high");
+
+        var projection = AiMigrationProjector.projectReportEntries(SCAN_RUN,
+                List.of(dependency, memoryOrder, kb, legacyNoSource));
+
+        assertThat(projection.suggestionClass()).extracting(AiMigrationProjector.Item::uncertain)
+                .containsExactly(true, true, false, false);
+        // legacy project() 的过滤语义零变化：无白名单类型 + actionable=false 的条目仍被 skipped() 丢弃
+        //（生产中 legacy 输入来自 listAllFindingViews，不带 sourceType；合成输入的标记不在此钉住范围）
+        FindingView legacyFiltered = finding("lf", evidence(Map.of("scannerFindingId", "uuid-lf",
+                "factKind", "macro_invocation", "actionable", false)), "src/lf.c", 1, "high");
+        var legacy = AiMigrationProjector.project(SCAN_RUN, List.of(legacyFiltered));
+        assertThat(legacy.suggestionClass()).isEmpty();
+    }
+
+    @Test
+    void keepsNullPathEntriesWithoutFailure() {
+        FindingView noPath = finding("np", evidence(Map.of("scannerFindingId", "uuid-np")), null, 1, "high");
+        var projection = AiMigrationProjector.projectReportEntries(SCAN_RUN, List.of(noPath));
+        assertThat(projection.suggestionClass()).hasSize(1);
+        assertThat(projection.suggestionClass().get(0).file()).isNull();
+        assertThat(projection.suggestionClass().get(0).filePath()).isNull();
+        assertThat(projection.suggestionClass().get(0).fileName()).isNull();
     }
 }

@@ -75,7 +75,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 不存在的运行返回NOT_FOUND() {
+    void returnsNotFoundForMissingRun() {
         when(repository.findRun(runId)).thenReturn(java.util.Optional.empty());
         assertThatThrownBy(() -> service.history(runId, actor, false))
                 .isInstanceOf(ApiException.class)
@@ -83,14 +83,14 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 无仓库的旧运行返回冲突() {
+    void returnsConflictForLegacyRunWithoutRepo() {
         assertThatThrownBy(() -> service.history(runId, actor, false))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("AI_MIGRATION_REPO_UNAVAILABLE");
     }
 
     @Test
-    void 历史返回解析后的标签与当前位() throws Exception {
+    void historyReturnsParsedLabelsAndCurrentHead() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         var history = service.history(runId, actor, false);
@@ -105,7 +105,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 仓库外路径与非法ref拒绝() throws Exception {
+    void rejectsUnsafePathsAndInvalidRefs() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         assertThatThrownBy(() -> service.repoFile(runId, "../outside.txt", null, actor, false))
@@ -121,7 +121,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 按提交读文件返回历史内容() throws Exception {
+    void readsFileAtCommitReturningHistoricalContent() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         String base = repo.firstInitHash(runRepo);
@@ -131,7 +131,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 运行工作区及soft回滚不改写已发布条目状态() throws Exception {
+    void runWorkspaceAndSoftRollbackKeepPublishedEntryStates() throws Exception {
         seedRepo();String base=repo.firstInitHash(runRepo);
         when(repository.reportIdOf(runId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
         service.rollback(runId,new AiMigrationHistoryService.RollbackRequest("working-tree",null),actor,false);
@@ -142,7 +142,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 回滚三原语与marker() throws Exception {
+    void rollbackThreePrimitivesAndMarker() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         String base = repo.firstInitHash(runRepo);
@@ -174,7 +174,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 回滚后历史去重保留结构化条目() throws Exception {
+    void historyAfterRollbackDeduplicatesAndKeepsStructuredEntries() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         String base = repo.firstInitHash(runRepo);
@@ -245,7 +245,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 仓库文件读取的参数与安全分支() throws Exception {
+    void repoFileValidationAndSafetyBranches() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         // 空/缺失路径必填
@@ -267,7 +267,7 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 回滚联动重算未变更文件的条目状态() throws Exception {
+    void rollbackRecomputesEntryStatesForUnchangedFiles() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         UUID reportId = UUID.randomUUID();
@@ -315,7 +315,67 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 回滚参数与基线读取的剩余边界() throws Exception {
+    void rollbackStatusResetFallsBackToItemIdWhenScannerIdAbsent() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
+        seedRepo();
+        UUID reportId = UUID.randomUUID();
+        when(repository.reportIdOf(runId)).thenReturn(java.util.Optional.of(reportId));
+        // 快照缺 scannerFindingId（一比一覆写前的脏形态/新形态兜底）：条目 id 兜底参与重算
+        when(repository.reportItemsFor(reportId)).thenReturn(List.of(
+                Map.of("originalSnapshot", Map.of("id", "uuid-r1", "filePath", "src/b.c")),
+                Map.of("originalSnapshot", Map.of("filePath", "src/a.c"))));  // 无任何键 → 跳过
+        service.rollback(runId, new AiMigrationHistoryService.RollbackRequest("hard", repo.headHash(runRepo).orElseThrow()), actor, false);
+        // b.c 未变更 → 按条目 id 重算；a.c 已变更且无键 → 不出现
+        org.mockito.Mockito.verify(statusWriter).resetToBaseline(reportId, List.of("uuid-r1"));
+    }
+
+    @Test
+    void rollbackSkipsStatusResetWhenRepoHasNoBaselineOrNothingToReset() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
+        // 187 半边：仓库缺 first-init 基线（直接手工 init 出 HEAD）→ 重算静默跳过
+        UUID runNoBase = UUID.randomUUID();
+        when(repository.findRun(runNoBase)).thenReturn(java.util.Optional.of(new AiMigrationRunView(runNoBase, project,
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "SUCCEEDED", Map.of(), 2, 2, 0, 0,
+                UUID.randomUUID(), UUID.randomUUID(), null, null, null)));
+        when(repository.reportIdOf(runNoBase)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
+        when(repository.reportItemsFor(org.mockito.ArgumentMatchers.any(UUID.class))).thenReturn(List.of());
+        Path noBaseRepo = workspaceRoot.resolve("runs").resolve(runNoBase.toString());
+        Files.createDirectories(noBaseRepo.resolve("source"));
+        Files.writeString(noBaseRepo.resolve("source/a.c"), "int a;\n");
+        repo.initialize(noBaseRepo);
+        // 手工建 HEAD 但不留 first-init 提交 → firstInitHash 为 null（187 半边）
+        repo.commit(noBaseRepo, "manual", "end", "rvport-agent", "stage-end-success", true);
+        service.rollback(runNoBase, new AiMigrationHistoryService.RollbackRequest("hard",
+                repo.headHashOrThrow(noBaseRepo)), actor, false);
+        org.mockito.Mockito.verify(statusWriter, org.mockito.Mockito.never())
+                .resetToBaseline(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        // 215 半边：有基线有报告，但所有条目都落在已变更文件（无 NOT_MIGRATED 可重置）→ resetIds 空
+        UUID runNoReset = UUID.randomUUID();
+        when(repository.findRun(runNoReset)).thenReturn(java.util.Optional.of(new AiMigrationRunView(runNoReset, project,
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "SUCCEEDED", Map.of(), 2, 2, 0, 0,
+                UUID.randomUUID(), UUID.randomUUID(), null, null, null)));
+        UUID reportNoReset = UUID.randomUUID();
+        when(repository.reportIdOf(runNoReset)).thenReturn(java.util.Optional.of(reportNoReset));
+        Path noResetRepo = workspaceRoot.resolve("runs").resolve(runNoReset.toString());
+        Files.createDirectories(noResetRepo.resolve("source/src"));
+        Files.writeString(noResetRepo.resolve("source/src/a.c"), "int a;\n");
+        repo.initialize(noResetRepo);
+        repo.commitFirstInit(noResetRepo);
+        // agent 改写 a.c（基线→HEAD 有 diff），报告条目恰好都在 a.c → 无可重置条目
+        Files.writeString(noResetRepo.resolve("source/src/a.c"), "int a2;\n");
+        repo.commitAgentFinish(noResetRepo);
+        when(repository.reportItemsFor(reportNoReset)).thenReturn(List.of(
+                Map.of("originalSnapshot", Map.of("filePath", "src/a.c", "evidence", Map.of("scannerFindingId", "f-all")))));
+        service.rollback(runNoReset, new AiMigrationHistoryService.RollbackRequest("hard",
+                repo.headHashOrThrow(noResetRepo)), actor, false);
+        // resetIds 为空 → resetToBaseline 一次都不被调用（两个场景合计）
+        org.mockito.Mockito.verify(statusWriter, org.mockito.Mockito.times(0))
+                .resetToBaseline(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void remainingEdgeCasesForRollbackParamsAndBaselineReads() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(realGitAvailable(), "unit-test 镜像无 git");
         seedRepo();
         // baseline/ 前缀放行（读取不存在文件 → NOT_FOUND 而非 UNSAFE）
@@ -338,13 +398,13 @@ class AiMigrationHistoryServiceTests {
     }
 
     @Test
-    void 仓库文件名归一静态边界() {
+    void normalizesRepoFileNamesStaticBoundaries() {
         assertThat(AiMigrationHistoryService.safeRepoFileName(null)).isEmpty();
         assertThat(AiMigrationHistoryService.safeRepoFileName("src\\a.c")).isEqualTo("src/a.c");
     }
 
     @Test
-    void 空diff回滚重算全部条目() throws Exception {
+    void emptyDiffRollbackRecomputesAllEntries() throws Exception {
         // HEAD 树回到基线（空 diff）→ 该报告全部条目重算
         UUID runD = UUID.randomUUID();
         when(repository.findRun(runD)).thenReturn(java.util.Optional.of(new AiMigrationRunView(runD, project,

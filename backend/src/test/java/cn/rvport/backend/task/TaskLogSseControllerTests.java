@@ -61,6 +61,72 @@ class TaskLogSseControllerTests {
     }
 
     @Test
+    void completesEmitterWithTerminalEventWhenTaskAlreadyFinished() throws Exception {
+        // 终态任务：回放后发 terminal 事件并 complete
+        UUID taskId = UUID.randomUUID();
+        TaskView finished = task(taskId, TaskStatus.SUCCEEDED);
+        SseEmitter emitter = org.mockito.Mockito.mock(SseEmitter.class);
+        when(projectAccessService.requireTaskAccess(eq(taskId), any(), eq(false))).thenReturn(finished);
+        when(taskLogSseBroker.subscribe(taskId)).thenReturn(emitter);
+        when(taskLogEventService.listAfter(taskId, 0L, 1000)).thenReturn(List.of());
+        when(taskRepository.findById(taskId)).thenReturn(java.util.Optional.of(finished));
+        when(taskRepository.isTerminal(TaskStatus.SUCCEEDED)).thenReturn(true);
+        when(taskLogSseBroker.toTerminalEvent(finished))
+                .thenReturn(SseEmitter.event().name("terminal").data("{}", org.springframework.http.MediaType.APPLICATION_JSON));
+
+        MvcResult result = mockMvc.perform(get("/api/tasks/{taskId}/log-events", taskId))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isBetween(200, 299);
+        verify(emitter).send(any(SseEmitter.SseEventBuilder.class));
+        verify(emitter).complete();
+    }
+
+    @Test
+    void completesEmitterWithErrorWhenReplaySendFails() throws Exception {
+        // 回放发送 IOException → completeWithError 分支
+        UUID taskId = UUID.randomUUID();
+        TaskView task = task(taskId, TaskStatus.RUNNING);
+        SseEmitter emitter = org.mockito.Mockito.mock(SseEmitter.class);
+        TaskLogEventView event = new TaskLogEventView(3L, UUID.randomUUID(), taskId, TaskLogType.STDOUT, 1L, "line",
+                OffsetDateTime.now());
+        when(projectAccessService.requireTaskAccess(eq(taskId), any(), eq(false))).thenReturn(task);
+        when(taskLogSseBroker.subscribe(taskId)).thenReturn(emitter);
+        when(taskLogEventService.listAfter(taskId, 0L, 1000)).thenReturn(List.of(event));
+        when(taskLogSseBroker.toSseEvent(event))
+                .thenReturn(SseEmitter.event().name("stdout").data("{}", org.springframework.http.MediaType.APPLICATION_JSON));
+        org.mockito.Mockito.doThrow(new java.io.IOException("client gone"))
+                .when(emitter).send(org.mockito.ArgumentMatchers.<SseEmitter.SseEventBuilder>any());
+
+        MvcResult result = mockMvc.perform(get("/api/tasks/{taskId}/log-events", taskId))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isBetween(200, 299);
+        verify(emitter).completeWithError(org.mockito.ArgumentMatchers.any(java.io.IOException.class));
+        verify(taskRepository, never()).findById(taskId);
+    }
+
+    @Test
+    void treatsMissingTaskRowAsSubscribeTimeSnapshot() throws Exception {
+        // findById 返回 empty → orElse(task) 半边；非终态 → 不发 terminal
+        UUID taskId = UUID.randomUUID();
+        TaskView task = task(taskId, TaskStatus.RUNNING);
+        SseEmitter emitter = org.mockito.Mockito.mock(SseEmitter.class);
+        when(projectAccessService.requireTaskAccess(eq(taskId), any(), eq(false))).thenReturn(task);
+        when(taskLogSseBroker.subscribe(taskId)).thenReturn(emitter);
+        when(taskLogEventService.listAfter(taskId, 0L, 1000)).thenReturn(List.of());
+        when(taskRepository.findById(taskId)).thenReturn(java.util.Optional.empty());
+        when(taskRepository.isTerminal(TaskStatus.RUNNING)).thenReturn(false);
+
+        MvcResult result = mockMvc.perform(get("/api/tasks/{taskId}/log-events", taskId))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isBetween(200, 299);
+        verify(emitter, never()).send(org.mockito.ArgumentMatchers.<SseEmitter.SseEventBuilder>any());
+        verify(emitter, never()).complete();
+    }
+
+    @Test
     void rejectsInvalidCursorAndUnauthorizedBeforeSubscribe() throws Exception {
         UUID taskId = UUID.randomUUID();
 

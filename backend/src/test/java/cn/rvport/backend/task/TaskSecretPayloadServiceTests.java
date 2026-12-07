@@ -161,6 +161,14 @@ class TaskSecretPayloadServiceTests {
         assertThatThrownBy(() -> service.requireSshPrecheckCredential(payloadId, projectId, taskId, null))
                 .isInstanceOfSatisfying(TaskExecutionException.class, ex ->
                         assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.CREDENTIAL_DECRYPT_FAILED));
+
+        // expectedSha256 为 null → 跳过校验（短路分支的另一半边）
+        when(repository.findByIdAndTask(payloadId, projectId, taskId, TaskSecretPayloadService.SSH_PRECHECK_CREDENTIAL))
+                .thenReturn(Optional.of(view(prepared, projectId, taskId)));
+        when(credentialCipher.decrypt(encrypted)).thenReturn(plain);
+        var credential = service.requireSshPrecheckCredential(payloadId, projectId, taskId, null);
+        assertThat(credential.kind()).isEqualTo(CredentialKind.SSH_KEY);
+        assertThat(credential.privateKey()).isEqualTo("key");
     }
 
     @Test

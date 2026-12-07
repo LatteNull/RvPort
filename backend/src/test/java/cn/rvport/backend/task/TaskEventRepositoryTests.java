@@ -160,6 +160,36 @@ class TaskEventRepositoryTests {
     }
 
     @Test
+    void mapsSourceColumnPresentButNullWithoutSourceFields() throws Exception {
+        // mapEvent 的 record.field(SOURCE)!=null 但 record.get(SOURCE)==null 半边：joined 行含 SOURCE 列但值为 null
+        try (JooqMockDatabase database = new JooqMockDatabase()) {
+            TaskEventsRecord event = eventRecord(JSONB.valueOf("{}"), JSONB.valueOf("[]"));
+            database.enqueueResult(joinedEvent(database, event, new Object[]{null, null, null, null, null, null}));
+            TaskEventView view = new TaskEventRepository(database.dsl(), new ObjectMapper())
+                    .listAfter(TestDataFixtures.PROJECT_ID, 0, 10).getFirst();
+            assertThat(view.source()).isNull();
+            assertThat(view.messageEn()).isNull();
+            database.verifyComplete();
+        }
+    }
+
+    @Test
+    void resourceParseFailureFallsBackToTaskMetadata() throws Exception {
+        // resource() 的 JsonProcessingException 分支 → 回退为 joined 行的 task 元数据
+        try (JooqMockDatabase database = new JooqMockDatabase()) {
+            ObjectMapper mapper = Mockito.mock(ObjectMapper.class);
+            Mockito.when(mapper.readValue(Mockito.anyString(), Mockito.eq(TaskEventResource.class)))
+                    .thenThrow(new JsonProcessingException("bad resource") { });
+            TaskEventsRecord event = eventRecord(JSONB.valueOf("{invalid}"), JSONB.valueOf("[]"));
+            database.enqueueResult(joinedEvent(database, event));
+            TaskEventView view = new TaskEventRepository(database.dsl(), mapper)
+                    .listAfter(TestDataFixtures.PROJECT_ID, 0, 10).getFirst();
+            assertThat(view.resource().type()).isEqualTo("KB_SCAN_RUN");
+            database.verifyComplete();
+        }
+    }
+
+    @Test
     void keepsPartiallySpecifiedEventResourceInsteadOfReplacingIt() throws Exception {
         try (JooqMockDatabase database = new JooqMockDatabase()) {
             TaskEventsRecord event = eventRecord(JSONB.valueOf("{\"id\":\"" + TestDataFixtures.TASK_ID + "\"}"),

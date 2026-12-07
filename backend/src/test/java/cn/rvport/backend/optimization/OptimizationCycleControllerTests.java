@@ -102,6 +102,7 @@ class OptimizationCycleControllerTests {
 
     private void withMockMvc(MockMvcAction action) throws Exception {
         SecurityContextHolder.clearContext();
+        org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
         AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.register(TestSecurityConfig.class);
@@ -113,6 +114,8 @@ class OptimizationCycleControllerTests {
             action.run(mockMvc);
         } finally {
             SecurityContextHolder.clearContext();
+            org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
+        org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
             context.close();
         }
     }
