@@ -42,7 +42,6 @@ public class AiMigrationHistoryService {
         this(repository,repo,access,statusWriter,null,null,null,null,null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public AiMigrationHistoryService(AiMigrationRepository repository,MigrationRepoService repo,ProjectAccessService access,
             MigrationStatusWriter statusWriter,MigrationRollbackService rollbacks) {
         this(repository,repo,access,statusWriter,rollbacks,null,null,null,null);
