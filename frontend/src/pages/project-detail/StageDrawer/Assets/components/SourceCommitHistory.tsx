@@ -19,6 +19,37 @@ const origins: Record<string, string> = {
   AI_REVERT: 'AI 修复回滚'
 }
 
+export function CommitSummary({
+  commit,
+  baseline,
+  head,
+  pending
+}: {
+  commit: SourceCommit
+  baseline: boolean
+  head: boolean
+  pending: boolean
+}) {
+  return (
+    <>
+      <span className={styles.rowTitle}>
+        <strong>v{commit.sequence}</strong> {commit.summary}
+      </span>
+      <span className={styles.badges}>
+        {baseline ? <Tag color="blue">当前基线</Tag> : null}
+        {head ? <Tag>最新提交</Tag> : null}
+        {pending ? <Tag color="gold">待确认</Tag> : null}
+        {commit.isInitial ? <Tag>初始提交</Tag> : null}
+      </span>
+      <span className={styles.meta}>
+        {origins[commit.origin] ?? commit.origin}{' '}
+        <code>{commit.commit.slice(0, 7)}</code>
+        <time dateTime={commit.createdAt}>{formatDateTime(commit.createdAt)}</time>
+      </span>
+    </>
+  )
+}
+
 export function SourceCommitHistory({
   projectId,
   workspace,
@@ -80,20 +111,12 @@ export function SourceCommitHistory({
                   type="button"
                   onClick={() => select(commit)}
                 >
-                  <span className={styles.rowTitle}>
-                    <strong>v{commit.sequence}</strong> {commit.summary}
-                  </span>
-                  <span className={styles.badges}>
-                    {baseline ? <Tag color="blue">当前基线</Tag> : null}
-                    {head ? <Tag>最新提交</Tag> : null}
-                    {commit.sequence > pendingSequence ? <Tag color="gold">待确认</Tag> : null}
-                    {commit.isInitial ? <Tag>初始提交</Tag> : null}
-                  </span>
-                  <span className={styles.meta}>
-                    {origins[commit.origin] ?? commit.origin}{' '}
-                    <code>{commit.commit.slice(0, 7)}</code>
-                    <time dateTime={commit.createdAt}>{formatDateTime(commit.createdAt)}</time>
-                  </span>
+                  <CommitSummary
+                    commit={commit}
+                    baseline={baseline}
+                    head={head}
+                    pending={commit.sequence > pendingSequence}
+                  />
                 </button>
               </li>
             )

@@ -254,7 +254,7 @@ function ArtifactInfo({ artifact }: { artifact: ProjectSourceArtifact }) {
   )
 }
 
-function UploadSourceFields() {
+export function UploadSourceFields() {
   return (
     <Form.Item
       label="源码压缩包"
@@ -283,7 +283,7 @@ function UploadSourceFields() {
   )
 }
 
-function GitSourceFields() {
+export function GitSourceFields() {
   return (
     <Fragment>
       <Form.Item label="仓库地址" name="repositoryUrl" rules={gitRepositoryUrlRules}>

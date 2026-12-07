@@ -41,6 +41,7 @@ interface WorkflowProps {
   onStageClick?: (stageId: string) => void
   onResubmitSource?: () => void
   focusedStageId?: string
+  onStagePositioned?: (node: HTMLElement) => void
   focusRequest?: number
   focusEnabled?: boolean
   selectedStageId?: string
@@ -60,6 +61,7 @@ function Workflow({
   onStageClick,
   onResubmitSource,
   focusedStageId,
+  onStagePositioned,
   focusRequest,
   focusEnabled = true,
   selectedStageId
@@ -100,6 +102,14 @@ function Workflow({
             getWorkflowGroupCenter(
               focusedStageId === 'optimize' ? 'optimization-test' : workflowStatus?.focusGroupId
             ))
+      const notifyPositioned = () => {
+        if (!onStagePositioned || !focusedStageId || appliedFocusRequest.current !== focusRequest)
+          return
+        const node = flowSurfaceRef.current?.querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${CSS.escape(focusedStageId)}"]`
+        )
+        if (node) onStagePositioned(node)
+      }
       if (!initialViewportApplied.current) {
         const width = flowSurfaceRef.current?.clientWidth ?? 0
         const height = flowSurfaceRef.current?.clientHeight ?? 0
@@ -109,17 +119,22 @@ function Workflow({
           getWorkflowStageCenter(selectedStageId ?? workflowStatus?.currentStageId)
         initialViewportApplied.current = true
         if (requestedCenter) appliedFocusRequest.current = focusRequest
-        void instance.setViewport(getWorkflowInitialViewport(width, height, focus))
+        void instance
+          .setViewport(getWorkflowInitialViewport(width, height, focus))
+          .then(notifyPositioned)
       } else if (requestedCenter && appliedFocusRequest.current !== focusRequest) {
         appliedFocusRequest.current = focusRequest
-        void instance.setCenter(requestedCenter.x, requestedCenter.y, {
-          zoom: instance.getViewport().zoom,
-          duration: workflowFocusDuration()
-        })
+        void instance
+          .setCenter(requestedCenter.x, requestedCenter.y, {
+            zoom: instance.getViewport().zoom,
+            duration: workflowFocusDuration()
+          })
+          .then(notifyPositioned)
       }
     },
     [
       focusEnabled,
+      onStagePositioned,
       focusRequest,
       focusedStageId,
       selectedStageId,

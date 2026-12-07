@@ -75,7 +75,7 @@ export default function FileReview({
   wide: boolean
   resultAvailable: boolean
   diffAvailable: boolean
-  returnAction: ReactNode
+  returnAction?: ReactNode
   filePicker?: ReactNode
   notice?: ReactNode
 }) {

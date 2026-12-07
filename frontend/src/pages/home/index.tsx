@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useRef, useState } from 'react'
+import { Fragment, lazy, type ReactNode, Suspense, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ReloadOutlined } from '@ant-design/icons'
 import { useQueryClient } from '@tanstack/react-query'
@@ -6,10 +6,12 @@ import { Button, Input, Segmented, Select } from 'antd'
 
 import ContentState from '@/components/ContentState'
 import { projectViewPath } from '@/pages/project-detail/projectView'
+import { useAuthStore } from '@/store/authStore'
 import type { ProjectListItem, ProjectStage } from '@/types/project'
 
 import type { CreateProjectAction } from './components/CreateProjectModal'
 import ProjectCard, { ProjectCardSkeleton } from './components/ProjectCard'
+import ProjectActions from './components/ProjectOnboarding/ProjectActions'
 import { type ProjectListFilters, PROJECTS_QUERY_KEY, useProjectList } from './useProjectList'
 
 import styles from './home.module.scss'
@@ -50,6 +52,9 @@ function ProjectSkeletonList() {
 export default function HomePage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const onboardingUserId = useAuthStore(({ user, sessionCheckedAt }) =>
+    sessionCheckedAt !== null && user?.mustChangePassword === false ? user.id : undefined
+  )
   const listTopRef = useRef<HTMLDivElement>(null)
   const [createModalVisible, setCreateModalVisible] = useState(false)
   const [keywordInput, setKeywordInput] = useState('')
@@ -59,6 +64,7 @@ export default function HomePage() {
     isFetchNextPageError,
     isFetchingNextPage,
     isLoading,
+    isSuccess,
     fetchNextPage,
     hasNextPage,
     projects,
@@ -88,20 +94,14 @@ export default function HomePage() {
     )
   }
 
-  return (
+  const renderProjects = (actions: ReactNode) => (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.heading}>
           <h2 className={styles.title}>项目列表</h2>
           <p className={styles.description}>创建项目或进入已有迁移流水线</p>
         </div>
-        <Button
-          type="primary"
-          className={styles.createButton}
-          onClick={() => setCreateModalVisible(true)}
-        >
-          + 新建
-        </Button>
+        {actions}
       </header>
 
       <section className={styles.filterBar} aria-label="项目筛选">
@@ -232,5 +232,15 @@ export default function HomePage() {
         </Suspense>
       ) : null}
     </div>
+  )
+
+  return (
+    <ProjectActions
+      key={onboardingUserId}
+      userId={onboardingUserId}
+      emptyAccount={!hasActiveFilters && isSuccess && total === 0}
+      onCreate={() => setCreateModalVisible(true)}
+      renderProjects={renderProjects}
+    />
   )
 }

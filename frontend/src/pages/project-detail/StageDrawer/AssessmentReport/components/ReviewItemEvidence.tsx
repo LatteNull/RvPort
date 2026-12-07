@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
   snippet: '源码片段',
   message: '说明'
 }
-function EvidenceText({ value }: { value: Record<string, unknown> | null | undefined }) {
+export function EvidenceText({ value }: { value: Record<string, unknown> | null | undefined }) {
   if (!value || !Object.keys(value).length)
     return <p className={browserStyles.evidenceEmpty}>暂无补充依据</p>
   const entries = Object.entries(labels).filter(
