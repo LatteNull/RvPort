@@ -38,13 +38,25 @@ public class AiMigrationVerifyRepository {
         return record.getId();
     }
 
+    /**
+     * PENDING→RUNNING 首次启动；FAILED→RUNNING 重试复活（Task 3 fix：可重试失败后任务重试
+     * 再入 verify 时，run 已被上次 attempt 落 FAILED——守卫不放行 FAILED 则 run 永久停在
+     * FAILED 而任务终态 SUCCEEDED，domain 行与任务状态矛盾）。
+     *
+     * <p>与终态收敛（TaskDomainFinalization）的交互：finalize 只把 PENDING/QUEUED/RUNNING 行
+     * 写成任务终态，永不触碰 FAILED 行，故放宽不会把 finalize 的终态拉回 RUNNING；反向竞态
+     * （旧 attempt 的 finalize 把重试新起的 RUNNING 行改回终态）被任务行状态机关闭——
+     * reconcile 先 candidates（只取 FAILED/CANCELLED/TIMEOUT/SUCCEEDED 任务）后 lockById
+     * （forUpdate 重读当前行），retryOrFail 的 markRetry 已把任务置回 QUEUED，锁定的 task
+     * 视图即 QUEUED，finish(task) 的终态门槛直接返回 0。
+     */
     public void markRunning(UUID verifyRunId) {
         dsl.update(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)
                 .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS, "RUNNING")
                 .set(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STARTED_AT,
                         org.jooq.impl.DSL.currentOffsetDateTime())
                 .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID.eq(verifyRunId)
-                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.eq("PENDING")))
+                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.in("PENDING", "FAILED")))
                 .execute();
     }
 

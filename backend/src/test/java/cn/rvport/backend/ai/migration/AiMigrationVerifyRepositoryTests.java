@@ -81,13 +81,15 @@ class AiMigrationVerifyRepositoryTests {
             repository.markRunning(verifyRunId);
             var running = db.lastExecution();
             assertThat(running.normalizedSql()).contains("update", "ai_migration_verify_runs")
-                    .contains("started_at");
-            assertThat(running.bindings()).contains("RUNNING", verifyRunId, "PENDING");
+                    .contains("started_at").contains("in (?, ?)");
+            // 首次 PENDING→RUNNING + 重试复活 FAILED→RUNNING（Task 3 fix round 1）
+            assertThat(running.bindings()).contains("RUNNING", verifyRunId, "PENDING", "FAILED");
 
             db.enqueueRows(1);
             repository.finish(verifyRunId, "SUCCEEDED", java.util.Map.of("rounds", 1));
             var finish = db.lastExecution();
             assertThat(finish.normalizedSql()).contains("finished_at", "summary");
+            // finish 的 RUNNING 守卫保留不动：只收敛 RUNNING，不竞写其他状态
             assertThat(finish.bindings()).contains("SUCCEEDED", verifyRunId, "RUNNING");
             db.verifyComplete();
         }

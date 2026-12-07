@@ -262,6 +262,27 @@ class AiMigrationVerifyRuntimeTests {
         verify(verifyRepository, never()).finish(eq(verifyRunId), eq("SUCCEEDED"), any());
     }
 
+    @Test
+    void verifyRetryRevivesFailedRunAndFinishesSucceeded() throws Exception {
+        // 上次 attempt 可重试失败（如 INTERRUPTED）已把 run 落 FAILED；任务重试再入 verify。
+        // Runtime 不按 run.status() 拒斥（守卫语义在 repository：markRunning FAILED→RUNNING 复活，
+        // finish 的 RUNNING 守卫保持生效）——本用例钉住 Runtime 侧不额外过滤，复活链路畅通。
+        var failedRun = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, migrationRunId, "FAILED",
+                new java.util.LinkedHashMap<>(Map.of("failureReason", "AI_MIGRATION_VERIFY_INTERRUPTED")),
+                OffsetDateTime.now(), OffsetDateTime.now(), OffsetDateTime.now());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(failedRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        stubContainerSuccess();
+
+        runtime.verify(input(), context);
+
+        verify(verifyRepository).markRunning(verifyRunId);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), summaryCaptor.capture());
+        assertThat(summaryCaptor.getValue()).containsEntry("verifyStatus", "PASS");
+    }
+
     private AiMigrationRunView runWithStatus(String status) {
         return new AiMigrationRunView(migrationRunId, projectId, UUID.randomUUID(), null,
                 UUID.randomUUID(), status, Map.of(), 0, 0, 0, 0, null, null,
