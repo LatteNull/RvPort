@@ -9,7 +9,8 @@ import type {
   AiMigrationRollbackRequest,
   AiMigrationRollbackResponse,
   AiMigrationRun,
-  AiMigrationSavedCommit
+  AiMigrationSavedCommit,
+  AiMigrationVerification
 } from '@/types/project/ai-migration'
 import type { ProjectTask } from '@/types/project/task'
 
@@ -33,6 +34,32 @@ export function getProjectAiMigrations(projectId: string, page = 0, signal?: Abo
 
 export function getAiMigrationRun(runId: string) {
   return request.get<AiMigrationRun>(`/ai-migrations/${runId}`, { suppressErrorToast: true })
+}
+
+export function createMigrationVerification(projectId: string, migrationRunId: string) {
+  return request.post<ProjectTask>(
+    `/projects/${projectId}/ai-migrations/${migrationRunId}/verification`,
+    {},
+    { suppressErrorToast: true }
+  )
+}
+
+export function getMigrationVerifications(
+  projectId: string,
+  migrationRunId: string,
+  signal?: AbortSignal
+) {
+  return request.get<AiMigrationVerification[]>(
+    `/projects/${projectId}/ai-migrations/${migrationRunId}/verifications`,
+    { signal, suppressErrorToast: true }
+  )
+}
+
+export function getMigrationVerification(verifyRunId: string, signal?: AbortSignal) {
+  return request.get<AiMigrationVerification>(`/ai-migrations/verifications/${verifyRunId}`, {
+    signal,
+    suppressErrorToast: true
+  })
 }
 
 export function getAiMigrationArtifactContent(

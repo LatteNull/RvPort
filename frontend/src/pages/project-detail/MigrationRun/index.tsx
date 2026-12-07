@@ -14,6 +14,7 @@ import FileTree, { UNLINKED } from './components/FileTree'
 import { RunActivity } from './components/RunActivity'
 import RunHistory from './components/RunHistory'
 import RunOverview from './components/RunOverview'
+import VerificationPanel from './components/VerificationPanel'
 import { migrationIssueLink } from './issues'
 import { groupMigrationFiles, parseMigrationPatch, summarizeMigrationPatch } from './patch'
 import { parseAiMigrationResult } from './result'
@@ -198,6 +199,7 @@ export default function MigrationRun({
         cancelling={cancelling}
       />
       <RunHistory key={run.id} projectId={projectId} run={run} initialPath={file?.path} />
+      {ready ? <VerificationPanel projectId={projectId} migrationRun={run} /> : null}
       {cancelError ? <Alert type="error" title={cancelError} showIcon /> : null}
       {runQuery.isRefetchError ? (
         <Alert

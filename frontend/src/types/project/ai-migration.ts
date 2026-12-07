@@ -67,6 +67,48 @@ export interface AiMigrationArtifactContent {
   truncated: boolean
 }
 
+/** 构建验证运行（后端 AiMigrationVerifyResponse）：summary 键由后端 Verdict/Runtime 写入。 */
+export type AiMigrationVerificationStatus =
+  | 'PENDING'
+  | 'RUNNING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'TIMEOUT'
+
+export interface AiMigrationVerificationArtifact {
+  id: string
+  artifactType: string
+  contentType?: string | null
+  sizeBytes: number
+  summary: { artifactVersion?: number } | null
+  createdAt: string
+}
+
+export interface AiMigrationVerification {
+  id: string
+  projectId: string
+  taskId: string | null
+  migrationRunId: string
+  status: AiMigrationVerificationStatus
+  summary: {
+    verifyStatus?: 'PASS' | 'PARTIAL' | 'FAIL'
+    verifyPartial?: boolean
+    finalLine?: string | null
+    failureReason?: string | null
+    targetCount?: number
+    passedCases?: number
+    failedCases?: number
+    skippedCases?: number
+    roundsExceeded?: boolean
+    reportSkipped?: boolean
+  } | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  artifacts: AiMigrationVerificationArtifact[]
+}
+
 export type AiMigrationResultStatus = 'DONE' | 'NO_WORK_NEEDED' | 'PENDING'
 
 export interface AiMigrationResultEntry {

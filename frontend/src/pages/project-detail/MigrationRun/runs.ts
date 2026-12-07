@@ -2,13 +2,26 @@ import { useQuery } from '@tanstack/react-query'
 
 import { getProjectAiMigrations } from '@/api/project/ai-migration'
 import type { PageResponse } from '@/types'
-import type { AiMigrationDownloadKind, AiMigrationRun } from '@/types/project/ai-migration'
+import type {
+  AiMigrationDownloadKind,
+  AiMigrationRun,
+  AiMigrationVerification
+} from '@/types/project/ai-migration'
 import type { ProjectTask } from '@/types/project/task'
 
 import { projectQueryKeys as keys } from '../queryKeys'
 
 export function isActiveMigration(status?: string) {
   return status === 'PENDING' || status === 'QUEUED' || status === 'RUNNING'
+}
+
+const ACTIVE_VERIFY_STATUSES = new Set(['PENDING', 'RUNNING'])
+
+/** 最新一条进行中的构建验证；列表按 createdAt 倒序返回，首个命中即为 active。 */
+export function findActiveVerification(
+  verifications: AiMigrationVerification[] | undefined
+): AiMigrationVerification | undefined {
+  return verifications?.find(({ status }) => ACTIVE_VERIFY_STATUSES.has(status))
 }
 
 const migrationArtifactTypes = {
