@@ -161,7 +161,7 @@ class AiMigrationEditorHistoryServiceTests {
     void editorPatchReturnsCommitDiff() throws Exception {
         var save = service.saveEdits(runId, actor, false, aiCommit,
                 List.of(Map.of("path", "source/a.c", "content", "patched content")));
-        var patch = service.editorPatch(runId, actor, false, save.get("commit"));
+        var patch = service.editorPatch(runId, actor, false, String.valueOf(save.get("commit")));
         assertThat(patch).contains("a/source/a.c").contains("patched content");
     }
 

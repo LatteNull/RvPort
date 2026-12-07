@@ -373,7 +373,7 @@ public class AiMigrationHistoryService {
      * 冲突抛 409 AI_MIGRATION_EDITOR_CONFLICT；路径非法抛 400；提交产生 type=manual stage=end；
      * 项目工作区 head 与运行仓库编辑后树不一致时拒绝发布（published=false + runHead 续传），运行仓库提交保留。
      */
-    public Map<String, String> saveEdits(UUID runId, UUID actorUserId, boolean superAdmin,
+    public Map<String, Object> saveEdits(UUID runId, UUID actorUserId, boolean superAdmin,
             String baseCommit, List<Map<String, String>> changes)
             throws IOException, InterruptedException {
         Located located = locate(runId, actorUserId, superAdmin);
@@ -439,7 +439,7 @@ public class AiMigrationHistoryService {
                         java.nio.file.Path.of(workspace.repositoryPath()), workspace.headCommit());
                 if (!prepared.tree().equals(projectHeadTree)) {
                     // 分叉：项目 head 已被推进（spec §2 仅快进）。运行仓库提交保留，runHead 供前端续传。
-                    return new java.util.LinkedHashMap<>(Map.of(
+                    return new java.util.LinkedHashMap<String, Object>(Map.of(
                             "baseCommit", head, "commit", commit,
                             "published", "false", "runHead", runHead));
                 }
@@ -457,14 +457,14 @@ public class AiMigrationHistoryService {
                 var published = publications.publish(session, null, materialized, idempotencyKey, requestHash,
                         "人工编辑迁移结果 / Editor manual save", "Editor manual save");
                 if ("PUBLISHED".equals(published.get("status"))) {
-                    var response = new java.util.LinkedHashMap<>(Map.of(
+                    var response = new java.util.LinkedHashMap<String, Object>(Map.of(
                             "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
                             "projectCommit", String.valueOf(published.get("commit")),
                             "sourceRevisionId", String.valueOf(published.get("sourceRevisionId"))));
                     return response;
                 }
                 // NO_CHANGES：编辑内容与项目 head 相同，租约已由 publish 释放
-                return new java.util.LinkedHashMap<>(Map.of(
+                return new java.util.LinkedHashMap<String, Object>(Map.of(
                         "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
                         "projectCommit", String.valueOf(published.get("commit"))));
             } finally {
