@@ -220,9 +220,15 @@ class AiMigrationVerifyRuntimeTests {
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
         verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), summaryCaptor.capture());
+        // Verdict 驱动（Task 4）：summary 承载判定结论 + 用例统计聚合
         assertThat(summaryCaptor.getValue())
                 .containsEntry("verifyStatus", "PASS")
-                .containsEntry("verifyPartial", false);
+                .containsEntry("verifyPartial", false)
+                .containsEntry("targetCount", 1)
+                .containsEntry("passedCases", 6)
+                .containsEntry("failedCases", 0)
+                .containsEntry("skippedCases", 0)
+                .doesNotContainKey("roundsExceeded");
     }
 
     @Test
@@ -236,7 +242,8 @@ class AiMigrationVerifyRuntimeTests {
 
         assertThatThrownBy(() -> runtime.verify(input(), context))
                 .isInstanceOfSatisfying(TaskExecutionException.class,
-                        ex -> assertThat(ex.errorCode()).isEqualTo("FAIL: SCAN_RESULT_MISSING"));
+                        // Verdict 驱动（Task 4）：errorCode 是规范化注册常量，合同行原文只进 summary
+                        ex -> assertThat(ex.errorCode()).isEqualTo("AI_MIGRATION_VERIFY_OUTPUT_INVALID"));
         // 失败先落 FAILED 终态：finalLine 与 failureReason 原文进 summary
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);

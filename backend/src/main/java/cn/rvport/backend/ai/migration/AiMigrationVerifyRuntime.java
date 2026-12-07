@@ -11,7 +11,6 @@ import cn.rvport.backend.task.TaskErrorCode;
 import cn.rvport.backend.task.TaskExecutionException;
 import cn.rvport.backend.task.TaskLogType;
 import cn.rvport.backend.worker.TaskExecutionContext;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -55,9 +54,11 @@ public class AiMigrationVerifyRuntime {
     /** verify 技能在执行器镜像内的固定路径（入口脚本经 AI_MIGRATION_SKILL_PATH 切换技能）。 */
     static final String VERIFY_SKILL_PATH = "/root/.pi/agent/skills/riscv-verify";
 
-    /** 判定结论：success 时 verifyStatus/verifyPartial 有效；失败时 failureReason 承载原因。 */
-    private record Verdict(boolean success, String verifyStatus, boolean verifyPartial, String failureReason) {
-    }
+    /**
+     * 构建验证结果校验器（Task 4）：判定表与错误码规范化统一收敛在 Validator，
+     * Runtime 只负责编排与终态回写。
+     */
+    private final AiMigrationVerifyResultValidator resultValidator;
 
     private final AiMigrationVerifyRepository verifyRepository;
     private final AiMigrationRepository migrationRepository;
@@ -78,11 +79,13 @@ public class AiMigrationVerifyRuntime {
         this.executorProperties = executorProperties;
         this.executorContainers = executorContainers;
         this.mapper = mapper;
+        this.resultValidator = new AiMigrationVerifyResultValidator(mapper);
     }
 
     /**
      * verify 执行主流程：资格校验 → 模型解析 → 容器执行 → 合同判定 → 状态回写。
-     * 失败抛 {@link TaskExecutionException}（错误码常量在 Task 4 统一定义，本任务用字符串形态）。
+     * 失败抛 {@link TaskExecutionException}（错误码常量：注册的 AI_MIGRATION_VERIFY_* 见
+     * {@link TaskErrorCode}，判定表错误码规范化见 {@link AiMigrationVerifyResultValidator}）。
      * IO/中断等受检异常在 markRunning 之后发生时同样先落 FAILED 终态再包装抛出，
      * 不向上层泄漏受检异常（与迁移 migrate 的收口一致，TaskHandler.handle 不声明 throws）。
      */
@@ -102,7 +105,7 @@ public class AiMigrationVerifyRuntime {
                 .orElseThrow(() -> new TaskExecutionException(TaskErrorCode.RESOURCE_NOT_FOUND,
                         "迁移运行不存在", null));
         if (!"SUCCEEDED".equals(migrationRun.status())) {
-            throw new TaskExecutionException("AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED",
+            throw new TaskExecutionException(TaskErrorCode.AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED,
                     "仅对已成功的迁移运行执行构建验证 / Verification requires a succeeded migration run", null);
         }
         // 3. 模型解析：与迁移同链（AI_MIGRATION 阶段绑定），用户中途换模型以执行时为准。
@@ -119,22 +122,20 @@ public class AiMigrationVerifyRuntime {
             Files.createDirectories(workspace.resolve("output").resolve("verify"));
             // 6-8. 平台指令落盘 + 凭据/技能环境注入 + 容器执行（日志流与取消登记同迁移）
             ExecutorContainerResult result = executeInContainer(config, workspace, context.task().id(), context);
-            // 9-10. 合同判定 + 状态回写（Task 4 把判定重构为 Validator）
-            Verdict verdict = judge(result, workspace);
+            // 9-10. 合同判定（Validator）+ 状态回写（Verdict 驱动 summary）
+            AiMigrationVerifyResultValidator.Verdict verdict =
+                    resultValidator.validate(result.exitCode(), result.timedOut(), result.mergedOutput(),
+                            workspace.resolve("output").resolve("verify").resolve("verify_result.json"));
             if (verdict.success()) {
-                Map<String, Object> summary = new LinkedHashMap<>();
-                summary.put("verifyStatus", verdict.verifyStatus());
-                summary.put("verifyPartial", verdict.verifyPartial());
-                summary.put("finalLine", finalLineOf(result));
                 context.publish(() -> {
-                    verifyRepository.finish(run.id(), "SUCCEEDED", summary);
+                    verifyRepository.finish(run.id(), "SUCCEEDED", summaryOf(verdict));
                     return null;
                 });
             } else {
-                finishFailed(run.id(), context, finalLineOf(result), verdict.failureReason());
-                // errorCode 直接用 failureReason：AI_MIGRATION_VERIFY_* 常量由 Task 4 统一进
-                // TaskErrorCode 并注册重试策略；FAIL: <原因> 合同行保持原文（技能合同出口）。
-                throw new TaskExecutionException(verdict.failureReason(),
+                finishFailed(run.id(), context, verdict);
+                // errorCode 经 Validator 规范化：AI_MIGRATION_VERIFY_* 注册常量或收敛形态
+                // （FAIL: <原因> 原文保留在 summary.failureReason，不外泄进任务 error 字段）。
+                throw new TaskExecutionException(AiMigrationVerifyResultValidator.errorCodeOf(verdict),
                         "构建验证未通过 / Verification failed: " + verdict.failureReason(), null);
             }
         } catch (TaskExecutionException failure) {
@@ -142,15 +143,15 @@ public class AiMigrationVerifyRuntime {
         } catch (IOException failure) {
             context.log(TaskLogType.STDERR,
                     "VERIFY_IO_FAILURE " + failure.getClass().getName() + ": " + failure.getMessage());
-            finishFailed(run.id(), context, null, failure.getMessage());
+            finishFailed(run.id(), context, failure.getMessage());
             throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED,
                     "构建验证执行失败 / Verification execution failed: " + failure.getMessage(), failure);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
-            finishFailed(run.id(), context, null, "构建验证被中断");
+            finishFailed(run.id(), context, "构建验证被中断");
             throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED, "构建验证被中断", failure);
         } catch (RuntimeException failure) {
-            finishFailed(run.id(), context, null, failure.getMessage());
+            finishFailed(run.id(), context, failure.getMessage());
             throw failure;
         }
     }
@@ -226,40 +227,28 @@ public class AiMigrationVerifyRuntime {
         return result;
     }
 
-    /**
-     * 合同判定（Task 4 重构为 Validator 前的先行版，独立方法便于抽取）：
-     * 容器正常退出 + 最终行 DONE + verify_result.json 存在可解析且 status ∈ {PASS, PARTIAL}
-     * → 成功；否则失败并给 failureReason。
-     */
-    private Verdict judge(ExecutorContainerResult result, Path workspace) throws IOException {
-        String finalLine = finalLineOf(result);
-        if (result.timedOut()) {
-            return new Verdict(false, null, false, "AI_MIGRATION_VERIFY_TIMED_OUT");
+    /** SUCCEEDED summary：判定结论与用例统计进库供前端摘要卡展示；roundsExceeded 为盲区告警。 */
+    private static Map<String, Object> summaryOf(AiMigrationVerifyResultValidator.Verdict verdict) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("verifyStatus", verdict.verifyStatus());
+        summary.put("verifyPartial", verdict.partial());
+        summary.put("finalLine", verdict.finalLine());
+        summary.put("targetCount", verdict.targetCount());
+        summary.put("passedCases", verdict.passedCases());
+        summary.put("failedCases", verdict.failedCases());
+        summary.put("skippedCases", verdict.skippedCases());
+        if (verdict.roundsExceeded()) {
+            summary.put("roundsExceeded", true);
         }
-        if (result.exitCode() != 0) {
-            return new Verdict(false, null, false, "AI_MIGRATION_VERIFY_AGENT_FAILED");
-        }
-        if (finalLine == null) {
-            // 容器被中途终止（429 类中断重跑场景）：无合同行不可判成功
-            return new Verdict(false, null, false, "AI_MIGRATION_VERIFY_INTERRUPTED");
-        }
-        if (!"DONE".equals(finalLine)) {
-            return new Verdict(false, null, false, finalLine); // FAIL: <原因> 原文入 summary
-        }
-        Path resultFile = workspace.resolve("output").resolve("verify").resolve("verify_result.json");
-        JsonNode verifyResult = readVerifyResult(resultFile);
-        String status = verifyResult == null ? null : textOf(verifyResult, "status");
-        if (!"PASS".equals(status) && !"PARTIAL".equals(status)) {
-            return new Verdict(false, null, false, "AI_MIGRATION_VERIFY_OUTPUT_INVALID");
-        }
-        return new Verdict(true, status, verifyResult.path("partial").asBoolean(false), null);
+        return summary;
     }
 
     /** 失败终态回写：finalLine/failureReason 进 summary 供前端展示与排障；回写失败不掩盖原始异常。 */
-    private void finishFailed(UUID verifyRunId, TaskExecutionContext context, String finalLine, String failureReason) {
+    private void finishFailed(UUID verifyRunId, TaskExecutionContext context,
+            AiMigrationVerifyResultValidator.Verdict verdict) {
         Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("finalLine", finalLine);
-        summary.put("failureReason", failureReason);
+        summary.put("finalLine", verdict.finalLine());
+        summary.put("failureReason", verdict.failureReason());
         try {
             context.publish(() -> {
                 verifyRepository.finish(verifyRunId, "FAILED", summary);
@@ -270,31 +259,18 @@ public class AiMigrationVerifyRuntime {
         }
     }
 
-    /** mergedOutput 逆序找最后一个非空行（输出合同行）。 */
-    static String finalLineOf(ExecutorContainerResult result) {
-        if (result == null || result.mergedOutput() == null) {
-            return null;
-        }
-        return result.mergedOutput().lines().filter(line -> !line.isBlank())
-                .reduce((first, second) -> second).orElse(null);
-    }
-
-    /** 读 verify_result.json；缺失/超大/坏 JSON 返回 null（调用方判 OUTPUT_INVALID）。 */
-    private JsonNode readVerifyResult(Path resultFile) throws IOException {
-        if (!Files.isRegularFile(resultFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                || Files.size(resultFile) > 32L * 1024 * 1024) {
-            return null;
-        }
+    /** 失败终态回写（无 Verdict 上下文的执行链失败）：failureReason 承载异常信息。 */
+    private void finishFailed(UUID verifyRunId, TaskExecutionContext context, String failureReason) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("failureReason", failureReason);
         try {
-            return mapper.readTree(Files.readString(resultFile, StandardCharsets.UTF_8));
-        } catch (IOException malformed) {
-            return null;
+            context.publish(() -> {
+                verifyRepository.finish(verifyRunId, "FAILED", summary);
+                return null;
+            });
+        } catch (RuntimeException writebackFailure) {
+            context.log(TaskLogType.STDERR, "AI_MIGRATION_VERIFY_FINISH_FAILED " + writebackFailure.getMessage());
         }
-    }
-
-    private static String textOf(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        return value == null || value.isNull() ? null : value.asText();
     }
 
     /** 终态统计一行（方案①退化形态，同迁移 logExecutorOutcomeToTask）。 */

@@ -49,6 +49,9 @@ public class AiMigrationVerifyRepository {
      * reconcile 先 candidates（只取 FAILED/CANCELLED/TIMEOUT/SUCCEEDED 任务）后 lockById
      * （forUpdate 重读当前行），retryOrFail 的 markRetry 已把任务置回 QUEUED，锁定的 task
      * 视图即 QUEUED，finish(task) 的终态门槛直接返回 0。
+     *
+     * <p>副作用：started_at 无条件覆写为当前时间——重试复活（FAILED→RUNNING）时 started_at
+     * 从上次 attempt 的启动时间刷新为本次的，跨 attempt 的总耗时口径因此以最后一次运行为准。
      */
     public void markRunning(UUID verifyRunId) {
         dsl.update(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS)

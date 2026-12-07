@@ -35,7 +35,13 @@ public class TaskRetryPolicy {
             TaskErrorCode.AI_MIGRATION_OUTPUT_INVALID,
             TaskErrorCode.AI_MIGRATION_NOT_RETRYABLE,
             TaskErrorCode.AI_MIGRATION_REPORT_REQUIRED,
-            TaskErrorCode.AI_MIGRATION_REPORT_STALE
+            TaskErrorCode.AI_MIGRATION_REPORT_STALE,
+            // 构建验证：判定表产生的四类不可重试失败。AI_MIGRATION_VERIFY_INTERRUPTED 刻意不进本集合——
+            // 容器中途被终止（429 类中断）无合同行，重跑可能成功（计划 Task 4 步骤 3）。
+            TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID,
+            TaskErrorCode.AI_MIGRATION_VERIFY_TIMED_OUT,
+            TaskErrorCode.AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED,
+            TaskErrorCode.AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE
     );
 
     public boolean shouldRetry(String errorCode) {

@@ -29,6 +29,14 @@ public final class TaskErrorCode {
     public static final String AI_MIGRATION_REPORT_STALE = "AI_MIGRATION_REPORT_STALE";
     /** 迁移执行遇到重试必然复现的失败（工作区被篡改、执行器配置无效、补丁生成失败等）。 */
     public static final String AI_MIGRATION_NOT_RETRYABLE = "AI_MIGRATION_NOT_RETRYABLE";
+    /** 构建验证：DONE 合同行但 verify_result.json 缺失/坏 JSON/与合同矛盾（重跑结果相同，不可重试）。 */
+    public static final String AI_MIGRATION_VERIFY_OUTPUT_INVALID = "AI_MIGRATION_VERIFY_OUTPUT_INVALID";
+    /** 构建验证：执行器容器超时（不可重试）。 */
+    public static final String AI_MIGRATION_VERIFY_TIMED_OUT = "AI_MIGRATION_VERIFY_TIMED_OUT";
+    /** 构建验证：被验证的迁移运行未处于 SUCCEEDED（不可重试）。 */
+    public static final String AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED = "AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED";
+    /** 构建验证：迁移运行无可用 git 工作区（不可重试）。 */
+    public static final String AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE = "AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE";
 
     private TaskErrorCode() {
     }

@@ -1,0 +1,277 @@
+package cn.rvport.backend.ai.migration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cn.rvport.backend.task.TaskErrorCode;
+import cn.rvport.backend.worker.TaskRetryPolicy;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 构建验证结果校验器：计划 Task 4 判定表的表格化用例——每规则一例（DONE+PASS、DONE+PARTIAL、
+ * verify_result.json 缺失/坏 JSON/FAIL 矛盾、FAIL: 前置类、FAIL: REFLOW-UNRESOLVED、
+ * 无合同行可重试、timedOut、reflow rounds 5/6 边界），并钉住错误码规范化
+ * （合同行原文不外泄为 errorCode）与重试语义（INTERRUPTED 可重试，其余不可重试）。
+ */
+class AiMigrationVerifyResultValidatorTests {
+
+    /** T1 实测产物样例（rvport-verify-e2e case-t1，status=PASS）。 */
+    private static final String T1_PASS_RESULT = """
+            {
+              "status": "PASS",
+              "partial": false,
+              "targets": [
+                {
+                  "name": "rc_mix",
+                  "pathMode": "BENCHMARK_MISS",
+                  "status": "PASS",
+                  "caseStats": { "total": 6, "passed": 6, "failed": 0, "skipped": 0 },
+                  "coverage": { "line": 100.0, "branch": 100.0 },
+                  "artifacts": ["test/rc_mix/report.md", "test/rc_mix/coverage.txt", "test/rc_mix/run.log"],
+                  "reflow": { "repaired": false, "reason": "", "files": [], "rounds": 0 }
+                }
+              ],
+              "skipped": [],
+              "scanResultUpdated": true
+            }
+            """;
+
+    /** T5 部分验证形态：只验 DONE 条目，未完成条目进 skipped（spec §5.7 / 实测 T5 案例）。 */
+    private static final String PARTIAL_RESULT = """
+            {
+              "status": "PARTIAL",
+              "partial": true,
+              "targets": [
+                {
+                  "name": "rc_mix",
+                  "pathMode": "BENCHMARK_MISS",
+                  "status": "PASS",
+                  "caseStats": { "total": 6, "passed": 6, "failed": 0, "skipped": 0 },
+                  "reflow": { "repaired": false, "reason": "", "files": [], "rounds": 0 }
+                },
+                {
+                  "name": "crc32",
+                  "pathMode": "BENCHMARK_HIT",
+                  "status": "PASS",
+                  "caseStats": { "total": 6, "passed": 3, "failed": 1, "skipped": 2 },
+                  "reflow": { "repaired": true, "reason": "循环边界差一", "files": ["src/crc32.c"], "rounds": 2 }
+                }
+              ],
+              "skipped": [ { "id": "finding:todo", "status": "TODO", "reason": "条目未完成，跳过验证" } ],
+              "scanResultUpdated": false
+            }
+            """;
+
+    /** json.status=FAIL 与 DONE 合同行矛盾（判定表：同样 OUTPUT_INVALID）。 */
+    private static final String FAIL_STATUS_RESULT = """
+            {
+              "status": "FAIL",
+              "partial": false,
+              "targets": [
+                {
+                  "name": "rc_mix",
+                  "pathMode": "BENCHMARK_MISS",
+                  "status": "FAILED",
+                  "caseStats": { "total": 6, "passed": 4, "failed": 2, "skipped": 0 },
+                  "reflow": { "repaired": false, "reason": "", "files": [], "rounds": 0 }
+                }
+              ],
+              "skipped": [],
+              "scanResultUpdated": true
+            }
+            """;
+
+    @TempDir
+    Path workspace;
+
+    final ObjectMapper mapper = new ObjectMapper();
+    final TaskRetryPolicy retryPolicy = new TaskRetryPolicy();
+    AiMigrationVerifyResultValidator validator;
+
+    @BeforeEach
+    void setUp() {
+        validator = new AiMigrationVerifyResultValidator(mapper);
+    }
+
+    private Path writeResult(String json) throws IOException {
+        Path file = workspace.resolve("verify_result.json");
+        if (json != null) {
+            Files.writeString(file, json, StandardCharsets.UTF_8);
+        }
+        return file;
+    }
+
+    private AiMigrationVerifyResultValidator.Verdict validate(boolean timedOut, String mergedOutput,
+            String resultJson) throws IOException {
+        return validator.validate(0, timedOut, mergedOutput, writeResult(resultJson));
+    }
+
+    @Test
+    void doneContractWithPassResultSucceedsAndAggregatesCaseStats() throws Exception {
+        var verdict = validate(false, "pi events...\nDONE", T1_PASS_RESULT);
+
+        assertThat(verdict.success()).isTrue();
+        assertThat(verdict.finalLine()).isEqualTo("DONE");
+        assertThat(verdict.verifyStatus()).isEqualTo("PASS");
+        assertThat(verdict.partial()).isFalse();
+        assertThat(verdict.targetCount()).isEqualTo(1);
+        assertThat(verdict.passedCases()).isEqualTo(6);
+        assertThat(verdict.failedCases()).isZero();
+        assertThat(verdict.skippedCases()).isZero();
+        assertThat(verdict.roundsExceeded()).isFalse();
+        assertThat(verdict.failureReason()).isNull();
+    }
+
+    @Test
+    void doneContractWithPartialResultCarriesPartialFlagAndSkippedCases() throws Exception {
+        var verdict = validate(false, "pi events...\nDONE", PARTIAL_RESULT);
+
+        assertThat(verdict.success()).isTrue();
+        assertThat(verdict.verifyStatus()).isEqualTo("PARTIAL");
+        assertThat(verdict.partial()).isTrue();
+        assertThat(verdict.targetCount()).isEqualTo(2);
+        assertThat(verdict.passedCases()).isEqualTo(9);
+        assertThat(verdict.failedCases()).isEqualTo(1);
+        assertThat(verdict.skippedCases()).isEqualTo(2);
+        assertThat(verdict.roundsExceeded()).isFalse();
+    }
+
+    @Test
+    void doneContractWithoutResultFileFailsAsInvalidOutput() throws Exception {
+        var verdict = validate(false, "DONE", null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.finalLine()).isEqualTo("DONE");
+        assertThat(verdict.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void doneContractWithMalformedOrNonObjectResultFailsAsInvalidOutput() throws Exception {
+        var malformed = validate(false, "DONE", "{ \"status\": \"PASS\",");
+        var nonObject = validate(false, "DONE", "[1,2]");
+
+        assertThat(malformed.success()).isFalse();
+        assertThat(malformed.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(nonObject.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID)).isFalse();
+    }
+
+    @Test
+    void doneContractWithFailStatusContradictsFinalLineAndFails() throws Exception {
+        var verdict = validate(false, "pi events...\nDONE", FAIL_STATUS_RESULT);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.finalLine()).isEqualTo("DONE");
+        assertThat(verdict.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+    }
+
+    @Test
+    void failContractLineKeepsOriginalReasonButNormalizesErrorCode() throws Exception {
+        var verdict = validate(false, "pi events...\nFAIL: SCAN_RESULT_MISSING", T1_PASS_RESULT);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.finalLine()).isEqualTo("FAIL: SCAN_RESULT_MISSING");
+        // failureReason 保留合同行原文（技能合同出口），errorCode 经规范化收敛为注册常量
+        assertThat(verdict.failureReason()).isEqualTo("FAIL: SCAN_RESULT_MISSING");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void failReflowUnresolvedNormalizesErrorCodeAndStaysNonRetryable() throws Exception {
+        var verdict = validate(false, "FAIL: REFLOW-UNRESOLVED: rc_mix,crc32", T1_PASS_RESULT);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo("FAIL: REFLOW-UNRESOLVED: rc_mix,crc32");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void missingOrBlankContractLineIsRetryableInterruption() throws Exception {
+        // 429 类中断：容器被终止无合同行 → INTERRUPTED 刻意不进 NON_RETRYABLE_CODES（保持可重试）
+        var blank = validate(false, "  \n \n", T1_PASS_RESULT);
+        var nullOutput = validator.validate(0, false, null, writeResult(T1_PASS_RESULT));
+
+        assertThat(blank.success()).isFalse();
+        assertThat(blank.finalLine()).isNull();
+        assertThat(blank.failureReason()).isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+        assertThat(nullOutput.failureReason()).isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(blank))
+                .isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(blank))).isTrue();
+    }
+
+    @Test
+    void timedOutOverridesContractLineAndIsNonRetryable() throws Exception {
+        var verdict = validate(true, "pi events...\nDONE", T1_PASS_RESULT);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_TIMED_OUT);
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_TIMED_OUT);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void reflowRoundsAboveLimitRaisesWarningWhileRunStillSucceeds() throws Exception {
+        var verdict = validate(false, "DONE", T1_PASS_RESULT.replace("\"rounds\": 0", "\"rounds\": 6"));
+
+        assertThat(verdict.success()).isTrue();
+        assertThat(verdict.roundsExceeded()).isTrue();
+    }
+
+    @Test
+    void reflowRoundsAtLimitDoesNotRaiseWarning() throws Exception {
+        var verdict = validate(false, "DONE", T1_PASS_RESULT.replace("\"rounds\": 0", "\"rounds\": 5"));
+
+        assertThat(verdict.success()).isTrue();
+        assertThat(verdict.roundsExceeded()).isFalse();
+    }
+
+    @Test
+    void trailingWhitespaceOnContractLineStillSatisfiesContract() throws Exception {
+        // Task 3 审查 F3：合同行 strip 后判定，尾随空格不算破坏合同/不算 FAIL 原文漂移
+        var done = validate(false, "pi events...\nDONE   ", T1_PASS_RESULT);
+        var fail = validate(false, "FAIL: SCAN_RESULT_MISSING  \n", T1_PASS_RESULT);
+
+        assertThat(done.success()).isTrue();
+        assertThat(done.finalLine()).isEqualTo("DONE");
+        assertThat(fail.failureReason()).isEqualTo("FAIL: SCAN_RESULT_MISSING");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(fail))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+    }
+
+    @Test
+    void unrecognizedFinalLineIsContractViolationNotRawErrorCode() throws Exception {
+        // 非 DONE/FAIL: 的杂行：破坏输出合同 → OUTPUT_INVALID；原文留 failureReason 诊断，不外泄为 errorCode
+        var verdict = validate(false, "pi events...\nI think I am done", T1_PASS_RESULT);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.finalLine()).isEqualTo("I think I am done");
+        assertThat(verdict.failureReason()).isEqualTo("I think I am done");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void exitCodeDoesNotOverrideDoneContractPerPlanTable() throws Exception {
+        // 判定表仅由 timedOut/合同行/verify_result.json 驱动：DONE + 有效产物即成功
+        //（exitCode 只作诊断上下文；无合同行的中断走 INTERRUPTED 分支）
+        var verdict = validator.validate(137, false, "pi events...\nDONE", writeResult(T1_PASS_RESULT));
+
+        assertThat(verdict.success()).isTrue();
+    }
+}
