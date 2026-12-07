@@ -40,11 +40,22 @@ public final class ExecutorContainerCommandFactory {
             Map<String, String> environment,
             Map<String, String> proxyVariables) {
         return runCommand(image, containerName, workspace, hostWorkspace, environment, proxyVariables,
-                ExecutorIsolationProperties.defaults());
+                ExecutorIsolationProperties.defaults(), null);
     }
 
     public static List<String> runCommand(String image, String containerName, Path workspace, Path hostWorkspace,
             Map<String,String> environment, Map<String,String> proxyVariables, ExecutorIsolationProperties isolation) {
+        return runCommand(image, containerName, workspace, hostWorkspace, environment, proxyVariables, isolation, null);
+    }
+
+    /**
+     * @param outputHostPath  /app/output 的 bind 源覆盖（docker daemon 可见的宿主路径）；
+     *                        null=默认挂 workspace/output（迁移语义零变化）。
+     *                        构建验证传 output/verify 子目录，使容器 /app/output 落在隔离子目录。
+     */
+    public static List<String> runCommand(String image, String containerName, Path workspace, Path hostWorkspace,
+            Map<String,String> environment, Map<String,String> proxyVariables, ExecutorIsolationProperties isolation,
+            Path outputHostPath) {
         List<String> command = new ArrayList<>();
         command.add("docker");
         command.add("run");
@@ -61,11 +72,19 @@ public final class ExecutorContainerCommandFactory {
         String host = hostWorkspace.toAbsolutePath().normalize().toString();
         if (host.contains(",") || host.contains("\n") || host.contains("\r"))
             throw new IllegalArgumentException("AI_MIGRATION_SOURCE_PATH_UNSAFE");
+        // output 的 bind 源可被 outputHostPath 覆盖（构建验证挂 output/verify 子目录）；其余四件固定
+        String outputSource = outputHostPath == null
+                ? hostWorkspace.toAbsolutePath().normalize().resolve("output").toString()
+                : outputHostPath.toAbsolutePath().normalize().toString();
+        if (outputSource.contains(",") || outputSource.contains("\n") || outputSource.contains("\r"))
+            throw new IllegalArgumentException("AI_MIGRATION_SOURCE_PATH_UNSAFE");
         for (String part : List.of("input", "baseline", "source", "output", ".prompt.txt")) {
             boolean readOnly = !part.equals("source") && !part.equals("output");
             command.add("--mount");
-            command.add("type=bind,source="+hostWorkspace.toAbsolutePath().normalize().resolve(part)
-                    +",target="+WORKSPACE_MOUNT_TARGET+"/"+part+(readOnly?",readonly":""));
+            String source = part.equals("output")
+                    ? outputSource
+                    : hostWorkspace.toAbsolutePath().normalize().resolve(part).toString();
+            command.add("type=bind,source="+source+",target="+WORKSPACE_MOUNT_TARGET+"/"+part+(readOnly?",readonly":""));
         }
         for (Map.Entry<String, String> entry : environment.entrySet()) {
             command.add("-e");

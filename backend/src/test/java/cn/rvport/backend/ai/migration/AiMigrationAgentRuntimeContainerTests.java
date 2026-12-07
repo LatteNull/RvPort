@@ -94,7 +94,7 @@ class AiMigrationAgentRuntimeContainerTests {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
         var captured = new java.util.concurrent.atomic.AtomicReference<Path>();
-        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(invocation -> {
                     Path workerWs = invocation.getArgument(1);
                     Path hostWs = invocation.getArgument(2);
@@ -140,7 +140,7 @@ class AiMigrationAgentRuntimeContainerTests {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
         var registered = new java.util.concurrent.atomic.AtomicReference<cn.rvport.backend.worker.CancellableResource>();
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             // 模拟 ExecutorContainerService：容器启动后把"杀容器"交给调用方登记
             @SuppressWarnings("unchecked")
             java.util.function.Consumer<Runnable> register = invocation.getArgument(5);
@@ -165,7 +165,7 @@ class AiMigrationAgentRuntimeContainerTests {
         // 方案①②：终态输出回写任务日志 + 全量日志落盘到 output/executor.log（8 参）
         org.mockito.ArgumentCaptor<Path> logPath = org.mockito.ArgumentCaptor.forClass(Path.class);
         org.mockito.Mockito.verify(containers, org.mockito.Mockito.atLeastOnce()).executeAttempt(
-                org.mockito.ArgumentMatchers.eq(taskId), any(), any(), any(), any(), any(), any(), logPath.capture(), org.mockito.ArgumentMatchers.any());
+                org.mockito.ArgumentMatchers.eq(taskId), any(), any(), any(), any(), any(), any(), logPath.capture(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         assertThat(logPath.getValue().toString()).contains("output").contains("executor.log");
         org.mockito.Mockito.verify(context, org.mockito.Mockito.atLeastOnce())
                 .log(org.mockito.ArgumentMatchers.eq(cn.rvport.backend.task.TaskLogType.STDOUT),
@@ -175,7 +175,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void writesBackStderrTaskLogWhenContainerTerminalOutputHasErrors() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(
                 invocation -> new ExecutorContainerResult(1, false, "",
                         "executor boom: toolchain missing", "executor boom: toolchain missing"));
         // exit=1 触发 AGENT_FAILED——方案① 要求失败终态同样回写日志后再抛
@@ -189,7 +189,7 @@ class AiMigrationAgentRuntimeContainerTests {
         // 此处验证 AgentRuntime 把 lineSink 传给容器服务（9 参），终态统计行仍写 STDOUT
         org.mockito.Mockito.verify(containers, org.mockito.Mockito.atLeastOnce()).executeAttempt(
                 org.mockito.ArgumentMatchers.eq(taskId), any(), any(), any(), any(), any(), any(), any(),
-                org.mockito.ArgumentMatchers.notNull());
+                org.mockito.ArgumentMatchers.notNull(), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verify(context, org.mockito.Mockito.atLeastOnce()).log(
                 org.mockito.ArgumentMatchers.eq(cn.rvport.backend.task.TaskLogType.STDOUT),
                 org.mockito.ArgumentMatchers.contains("[执行器输出]"));
@@ -198,7 +198,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void skipsTaskLogWritebackWhenContainerTerminalOutputIsFullyEmpty() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             // 输出全空但结果文件正常：模拟执行器无任何流输出仍成功完成的场景
             Path workerWs = invocation.getArgument(1);
             Files.writeString(workerWs.resolve("output/migration_result.json"),
@@ -215,7 +215,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void writesBackStdoutAndStderrSeparatelyWhenContainerTerminalStateHasBothStreams() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path workerWs = invocation.getArgument(1);
             Files.writeString(workerWs.resolve("output/migration_result.json"),
                     "{\"entries\":[{\"id\":\"finding:a\",\"status\":\"DONE\"}]}");
@@ -226,7 +226,7 @@ class AiMigrationAgentRuntimeContainerTests {
         // mock 模式同上：验证 lineSink 非空传递；实时流正文断言在 ExecutorContainerServiceTests
         org.mockito.Mockito.verify(containers, org.mockito.Mockito.atLeastOnce()).executeAttempt(
                 org.mockito.ArgumentMatchers.eq(taskId), any(), any(), any(), any(), any(), any(), any(),
-                org.mockito.ArgumentMatchers.notNull());
+                org.mockito.ArgumentMatchers.notNull(), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verify(context, org.mockito.Mockito.atLeastOnce()).log(
                 org.mockito.ArgumentMatchers.eq(cn.rvport.backend.task.TaskLogType.STDOUT),
                 org.mockito.ArgumentMatchers.contains("[执行器输出]"));
@@ -239,7 +239,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void propagatesContainerFailureAndTimeoutSemantics() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ExecutorContainerResult(1, false, "", "boom", "boom"));
         assertThatThrownBy(() -> service("container").run(projection(), sourceRoot, selection, context))
                 .isInstanceOf(IOException.class).hasMessage("AI_MIGRATION_AGENT_FAILED");
@@ -251,7 +251,7 @@ class AiMigrationAgentRuntimeContainerTests {
     void mapsContainerTimeout() throws Exception {
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ExecutorContainerResult(-1, true, "", "", ""));
         assertThatThrownBy(() -> service("container").run(projection(), sourceRoot, selection, context))
                 .hasMessage("AI_MIGRATION_AGENT_TIMEOUT");
@@ -262,7 +262,7 @@ class AiMigrationAgentRuntimeContainerTests {
         // 技能由宿主侧 git 卷提供（管理端更新），容器路径不得在每次运行时克隆仓库
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path workerWs = invocation.getArgument(1);
             Files.writeString(workerWs.resolve("output/migration_result.json"),
                     "{\"entries\":[{\"id\":\"finding:a\",\"status\":\"DONE\"}]}");
@@ -285,7 +285,7 @@ class AiMigrationAgentRuntimeContainerTests {
         var same = new AiMigrationAgentRuntime(models, registry, json, props, containers, skillRepository);
         Files.createDirectories(sourceRoot.resolve("src"));
         Files.writeString(sourceRoot.resolve("src/a.c"), "x");
-        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(containers.executeAttempt(eq(taskId), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             Path workerWs = invocation.getArgument(1);
             Path hostWs = invocation.getArgument(2);
             assertThat(hostWs).isEqualTo(workerWs.toAbsolutePath().normalize());
