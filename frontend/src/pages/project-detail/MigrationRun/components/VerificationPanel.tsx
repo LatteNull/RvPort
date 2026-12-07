@@ -42,7 +42,7 @@ function VerifySummary({ verification }: { verification: AiMigrationVerification
         data-status={status && !ended ? verifyStatusColors[status] : 'error'}
       >
         {ended ? '验证失败' : label}
-        {skipped > 0 ? <span>（部分验证：{skipped} 条未完成条目已跳过）</span> : null}
+        {skipped > 0 ? <span>（部分验证：{skipped} 个用例已跳过）</span> : null}
       </p>
       {!ended && summary ? (
         <p className={styles.verifyStats}>

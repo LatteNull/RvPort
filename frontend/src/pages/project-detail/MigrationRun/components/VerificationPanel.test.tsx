@@ -126,7 +126,7 @@ it('appends the skipped count for partial results', async () => {
   ])
   render()
   expect(await screen.findByText('部分通过')).toBeInTheDocument()
-  expect(screen.getByText('（部分验证：3 条未完成条目已跳过）')).toBeInTheDocument()
+  expect(screen.getByText('（部分验证：3 个用例已跳过）')).toBeInTheDocument()
 })
 
 it('shows the failure reason when a verification fails', async () => {
