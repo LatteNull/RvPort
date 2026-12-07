@@ -126,8 +126,8 @@ class AiMigrationEditorHistoryServiceTests {
 
         assertThat(result.get("baseCommit")).isEqualTo(aiCommit);
         assertThat(result.get("commit")).isNotEqualTo(aiCommit);
-        // 发布段走默认同树桩：published 占位（Task 1 语义 = false；Task 2 改 true）
-        assertThat(result.get("published")).isEqualTo("false");
+        // 发布段走默认同树桩：published=true（发布管线桩已接管）
+        assertThat(result.get("published")).isEqualTo("true");
         // 文件内容已写入
         assertThat(Files.readString(repoPath.resolve("source").resolve("a.c")))
                 .contains("manually edited a");
@@ -199,6 +199,10 @@ class AiMigrationEditorHistoryServiceTests {
                 UUID.randomUUID(), UUID.randomUUID(),
                 cn.rvport.backend.source.baseline.SourceWorkspace.State.READY, 2, 1, 0,
                 projectRepoPath.toString())));
+        // 分叉下 prepare 须报告树不匹配：覆盖默认同树桩（tree 与项目 head 树不同）
+        when(projectGit.prepare(any(), any(), any(), any()))
+                .thenReturn(new cn.rvport.backend.source.baseline.ManagedSourceGit.Prepared("3".repeat(40), "t2", true));
+        when(projectGit.tree(any(), any())).thenReturn("t1");
 
         var result = service.saveEdits(runId, actor, false, aiCommit,
                 List.of(Map.of("path", "source/a.c", "content", "edited a\n")));
@@ -218,6 +222,58 @@ class AiMigrationEditorHistoryServiceTests {
                 List.of(Map.of("path", "source/a.c", "content", "x\n"))))
                 .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
                 .extracting("code").isEqualTo("SOURCE_WORKSPACE_UNINITIALIZED");
+    }
+
+    @Test
+    void saveEditsPublishesManualCommitToProjectWorkspace() throws Exception {
+        // 快进通过（默认桩同树）→ claimManual + publish 被调用，响应带 published=true
+        var session = new cn.rvport.backend.source.baseline.SourceRepairSession(
+                UUID.randomUUID(), project, actor, null, null,
+                cn.rvport.backend.source.baseline.SourceRepairSession.Kind.MANUAL_REPAIR,
+                "2".repeat(40), 2, 1,
+                cn.rvport.backend.source.baseline.SourceRepairSession.Status.ACTIVE,
+                java.time.OffsetDateTime.now().plusMinutes(15),
+                tempDir.resolve("candidate").toString());
+        when(leases.claimManual(any(), any(), any(), org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(session);
+        when(publications.publish(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Map.of("status", "PUBLISHED", "commit", "p".repeat(40),
+                        "sourceRevisionId", UUID.randomUUID().toString(),
+                        "workspaceVersion", 2L, "operationId", UUID.randomUUID().toString(),
+                        "state", "BASELINE_PENDING"));
+
+        var result = service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", "source/a.c", "content", "edited a\n")));
+
+        assertThat(result.get("published")).isEqualTo("true");
+        assertThat(result.get("projectCommit")).isEqualTo("p".repeat(40));
+        assertThat(result).containsKey("sourceRevisionId");
+        // publish 收到 manual 会话；幂等 key 含 runId
+        org.mockito.Mockito.verify(publications).publish(org.mockito.ArgumentMatchers.eq(session),
+                any(), any(), org.mockito.ArgumentMatchers.contains(runId.toString()),
+                any(), any(), any());
+    }
+
+    @Test
+    void saveEditsNoChangesStillSucceedsAndReportsPublished() throws Exception {
+        // publish 返回 NO_CHANGES：请求成功、published=true，无 projectCommit 推进断言
+        when(leases.claimManual(any(), any(), any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(
+                new cn.rvport.backend.source.baseline.SourceRepairSession(
+                        UUID.randomUUID(), project, actor, null, null,
+                        cn.rvport.backend.source.baseline.SourceRepairSession.Kind.MANUAL_REPAIR,
+                        "2".repeat(40), 2, 1,
+                        cn.rvport.backend.source.baseline.SourceRepairSession.Status.ACTIVE,
+                        java.time.OffsetDateTime.now().plusMinutes(15), tempDir.resolve("c2").toString()));
+        when(publications.publish(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Map.of("status", "NO_CHANGES", "commit", "0".repeat(40),
+                        "sourceRevisionId", UUID.randomUUID().toString(), "workspaceVersion", 2L,
+                        "operationId", UUID.randomUUID().toString(), "state", "READY"));
+
+        var result = service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", "source/a.c", "content", "migrated a\noriginal b\n")));
+
+        assertThat(result.get("published")).isEqualTo("true");
+        org.mockito.Mockito.verify(publications).publish(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

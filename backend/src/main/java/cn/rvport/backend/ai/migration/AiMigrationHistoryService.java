@@ -443,10 +443,30 @@ public class AiMigrationHistoryService {
                             "baseCommit", head, "commit", commit,
                             "published", "false", "runHead", runHead));
                 }
-                // Task 2 在此接 claimManual + publish
+                // 发布（spec §3 ⑤）：claimManual 租约 → publish 原子回灌项目工作区。
+                // 幂等键按 runId+runHead 派生（spec §4.2）：同一运行提交重试不产生重复项目提交。
+                String idempotencyKey = "editor-" + runId + "-" + runHead;
+                String requestHash = cn.rvport.backend.report.review.SourceSelection.hash(
+                        (idempotencyKey + ":" + commit).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                var session = leases.claimManual(workspace.projectId(), actorUserId,
+                        workspace.headCommit(), workspace.version(),
+                        org.jooq.JSONB.valueOf(new com.fasterxml.jackson.databind.ObjectMapper()
+                                .findAndRegisterModules()
+                                .writeValueAsString(java.util.Map.of(
+                                        "migrationRunId", runId.toString(), "runHead", runHead))));
+                var published = publications.publish(session, null, materialized, idempotencyKey, requestHash,
+                        "人工编辑迁移结果 / Editor manual save", "Editor manual save");
+                if ("PUBLISHED".equals(published.get("status"))) {
+                    var response = new java.util.LinkedHashMap<>(Map.of(
+                            "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
+                            "projectCommit", String.valueOf(published.get("commit")),
+                            "sourceRevisionId", String.valueOf(published.get("sourceRevisionId"))));
+                    return response;
+                }
+                // NO_CHANGES：编辑内容与项目 head 相同，租约已由 publish 释放
                 return new java.util.LinkedHashMap<>(Map.of(
-                        "baseCommit", head, "commit", commit,
-                        "published", "false", "runHead", runHead));
+                        "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
+                        "projectCommit", String.valueOf(published.get("commit"))));
             } finally {
                 deleteTree(candidate);
             }
