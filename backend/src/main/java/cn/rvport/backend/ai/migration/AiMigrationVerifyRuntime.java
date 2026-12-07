@@ -66,18 +66,21 @@ public class AiMigrationVerifyRuntime {
     private final ModelProfileService models;
     private final AiMigrationExecutorProperties executorProperties;
     private final ExecutorContainerService executorContainers;
+    private final AiMigrationVerifyArtifacts verifyArtifacts;
     private final ObjectMapper mapper;
 
     public AiMigrationVerifyRuntime(AiMigrationVerifyRepository verifyRepository,
             AiMigrationRepository migrationRepository, AiMigrationWorkspaceGateway workspaceGateway,
             ModelProfileService models, AiMigrationExecutorProperties executorProperties,
-            ExecutorContainerService executorContainers, ObjectMapper mapper) {
+            ExecutorContainerService executorContainers, AiMigrationVerifyArtifacts verifyArtifacts,
+            ObjectMapper mapper) {
         this.verifyRepository = verifyRepository;
         this.migrationRepository = migrationRepository;
         this.workspaceGateway = workspaceGateway;
         this.models = models;
         this.executorProperties = executorProperties;
         this.executorContainers = executorContainers;
+        this.verifyArtifacts = verifyArtifacts;
         this.mapper = mapper;
         this.resultValidator = new AiMigrationVerifyResultValidator(mapper);
     }
@@ -127,11 +130,17 @@ public class AiMigrationVerifyRuntime {
                     resultValidator.validate(result.exitCode(), result.timedOut(), result.mergedOutput(),
                             workspace.resolve("output").resolve("verify").resolve("verify_result.json"));
             if (verdict.success()) {
+                // 产物入库在 finish 之前：summary 需要携带 reportSkipped，且入库失败让任务走
+                // 统一失败链（run 尚未 finish，不会产生无产物的成功态）。
+                AiMigrationVerifyArtifacts.StoredResult stored = storeArtifacts(run.id(), run.projectId(),
+                        run.taskId(), workspace, context);
                 context.publish(() -> {
-                    verifyRepository.finish(run.id(), "SUCCEEDED", summaryOf(verdict));
+                    verifyRepository.finish(run.id(), "SUCCEEDED", summaryOf(verdict, stored.reportSkipped()));
                     return null;
                 });
             } else {
+                // FAIL 时技能同样写了 verify_result.json：失败路径仍入库结论文件供前端展示与排障
+                storeResultArtifactQuietly(run, workspace, context);
                 finishFailed(run.id(), context, verdict);
                 // errorCode 经 Validator 规范化：AI_MIGRATION_VERIFY_* 注册常量或收敛形态
                 // （FAIL: <原因> 原文保留在 summary.failureReason，不外泄进任务 error 字段）。
@@ -228,7 +237,8 @@ public class AiMigrationVerifyRuntime {
     }
 
     /** SUCCEEDED summary：判定结论与用例统计进库供前端摘要卡展示；roundsExceeded 为盲区告警。 */
-    private static Map<String, Object> summaryOf(AiMigrationVerifyResultValidator.Verdict verdict) {
+    private static Map<String, Object> summaryOf(AiMigrationVerifyResultValidator.Verdict verdict,
+            boolean reportSkipped) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("verifyStatus", verdict.verifyStatus());
         summary.put("verifyPartial", verdict.partial());
@@ -240,7 +250,32 @@ public class AiMigrationVerifyRuntime {
         if (verdict.roundsExceeded()) {
             summary.put("roundsExceeded", true);
         }
+        if (reportSkipped) {
+            summary.put("reportSkipped", true);
+        }
         return summary;
+    }
+
+    /**
+     * 产物入库（计划 Task 5）：VERIFY_RESULT / VERIFY_SCAN_RESULT / VERIFY_REPORT 三类
+     * storeImmutable 入库（owner=AI_MIGRATION、owner_id=verifyRunId）；入库失败按 IOException
+     * 传播走统一失败链（run 尚未 finish，SUCCEEDED 不会在无产物时落库）。
+     */
+    private AiMigrationVerifyArtifacts.StoredResult storeArtifacts(UUID verifyRunId, UUID projectId, UUID taskId,
+            Path workspace, TaskExecutionContext context) throws IOException {
+        AiMigrationVerifyRunView runView = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, null,
+                "RUNNING", Map.of(), null, null, null);
+        return verifyArtifacts.store(runView, workspace, context);
+    }
+
+    /** 失败路径结论入库：best-effort——入库失败不改变 FAILED 判定与异常传播（诊断行落任务日志）。 */
+    private void storeResultArtifactQuietly(AiMigrationVerifyRunView run, Path workspace,
+            TaskExecutionContext context) {
+        try {
+            verifyArtifacts.storeResultIfPresent(run, workspace, context);
+        } catch (IOException | RuntimeException failure) {
+            context.log(TaskLogType.STDERR, "VERIFY_RESULT_STORE_FAILURE " + failure.getMessage());
+        }
     }
 
     /** 失败终态回写：finalLine/failureReason 进 summary 供前端展示与排障；回写失败不掩盖原始异常。 */

@@ -317,6 +317,14 @@ public class AiMigrationService {
     public List<AiMigrationVerifyResponse> listVerifications(UUID projectId, UUID migrationRunId, UUID actorUserId,
             boolean superAdmin) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        // migrationRunId 归属校验（Task 2 审查挂账 minor）：跨项目 run 一律 404，不泄露存在性
+        AiMigrationRunView migrationRun = repository.findRun(migrationRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                        "迁移运行不存在 / Migration run not found"));
+        if (!migrationRun.projectId().equals(projectId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                    "迁移运行不存在 / Migration run not found");
+        }
         return verifyRepository.listByMigrationRun(migrationRunId).stream()
                 .map(run -> AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
                         StoredArtifactOwnerType.AI_MIGRATION, run.id())))

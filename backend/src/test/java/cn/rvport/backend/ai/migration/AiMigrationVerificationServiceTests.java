@@ -16,6 +16,7 @@ import cn.rvport.backend.task.TaskResponse;
 import cn.rvport.backend.task.TaskService;
 import cn.rvport.backend.task.TaskStatus;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,5 +111,36 @@ class AiMigrationVerificationServiceTests {
                 any(UUID.class), any(UUID.class));
         assertThat(runIdCaptor.getValue())
                 .isEqualTo(UUID.fromString((String) capturedInput.get().get("verifyRunId")));
+    }
+
+    @Test
+    void listVerificationsRejectsMigrationRunFromAnotherProject() {
+        UUID otherProjectId = UUID.randomUUID();
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(
+                new AiMigrationRunView(migrationRunId, otherProjectId, UUID.randomUUID(), null,
+                        UUID.randomUUID(), "SUCCEEDED", Map.of(), 0, 0, 0, 0, null, null,
+                        OffsetDateTime.now(), null, null)));
+        assertThatThrownBy(() -> service.listVerifications(projectId, migrationRunId, actorId, false))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.code()).isEqualTo("AI_MIGRATION_RUN_NOT_FOUND"));
+    }
+
+    @Test
+    void listVerificationsRejectsMissingMigrationRun() {
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.listVerifications(projectId, migrationRunId, actorId, false))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.code()).isEqualTo("AI_MIGRATION_RUN_NOT_FOUND"));
+    }
+
+    @Test
+    void listVerificationsReturnsRunsForOwnedMigrationRun() {
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        var verifyRun = new AiMigrationVerifyRunView(UUID.randomUUID(), projectId, UUID.randomUUID(),
+                migrationRunId, "SUCCEEDED", Map.of(), OffsetDateTime.now(), null, null);
+        when(verifyRepository.listByMigrationRun(migrationRunId)).thenReturn(List.of(verifyRun));
+        assertThat(service.listVerifications(projectId, migrationRunId, actorId, false))
+                .extracting(AiMigrationVerifyResponse::id)
+                .containsExactly(verifyRun.id());
     }
 }

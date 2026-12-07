@@ -35,6 +35,46 @@ public class AiMigrationController {
         this.historyService = historyService;
     }
 
+    /** 发起构建验证（change add-ai-migration-verification）：仅对 SUCCEEDED 迁移运行放行，返回任务。 */
+    @PostMapping("/api/projects/{projectId}/ai-migrations/{migrationRunId}/verification")
+    public ApiResponse<TaskResponse> createVerification(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID projectId,
+            @PathVariable UUID migrationRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.createVerification(projectId, migrationRunId, principal.id(),
+                        principal.superAdmin(), request),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 某次迁移运行的历史构建验证列表（发起前校验 migrationRunId 归属 projectId）。 */
+    @GetMapping("/api/projects/{projectId}/ai-migrations/{migrationRunId}/verifications")
+    public ApiResponse<java.util.List<AiMigrationVerifyResponse>> listVerifications(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID projectId,
+            @PathVariable UUID migrationRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.listVerifications(projectId, migrationRunId, principal.id(),
+                        principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 构建验证详情（按 verifyRunId 反查项目归属后走 requireProjectAccess）。 */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}")
+    public ApiResponse<AiMigrationVerifyResponse> verificationDetail(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.getVerification(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
     @GetMapping("/api/ai-migrations/{runId}/history")
     public ApiResponse<java.util.List<AiMigrationHistoryService.HistoryResponse>> history(
             @AuthenticationPrincipal RvPortUserPrincipal principal,

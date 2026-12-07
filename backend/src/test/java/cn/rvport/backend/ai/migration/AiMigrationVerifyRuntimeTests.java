@@ -20,6 +20,7 @@ import cn.rvport.backend.jooq.tables.records.AgentRuntimesRecord;
 import cn.rvport.backend.jooq.tables.records.ModelProfilesRecord;
 import cn.rvport.backend.modelprofile.ModelProfileService;
 import cn.rvport.backend.modelprofile.ModelProfileStage;
+import cn.rvport.backend.task.TaskErrorCode;
 import cn.rvport.backend.task.TaskExecutionException;
 import cn.rvport.backend.task.TaskStatus;
 import cn.rvport.backend.task.TaskView;
@@ -83,6 +84,10 @@ class AiMigrationVerifyRuntimeTests {
     @TempDir
     Path workspaceRoot;
 
+    /** 产物入库 mock：Runtime 层只钉接线与终态次序，入库参数断言由 AiMigrationVerifyArtifactsTests 承担。 */
+    final cn.rvport.backend.artifact.StoredArtifactService artifactStorage =
+            org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactService.class);
+
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     final UUID projectId = UUID.randomUUID();
     final UUID migrationRunId = UUID.randomUUID();
@@ -97,10 +102,18 @@ class AiMigrationVerifyRuntimeTests {
 
     @BeforeEach
     void setUp() {
+        when(artifactStorage.storeImmutable(any(), any())).thenAnswer(invocation -> {
+            var command = (cn.rvport.backend.artifact.StoredArtifactCreateCommand) invocation.getArgument(0);
+            return new cn.rvport.backend.artifact.StoredArtifactView(UUID.randomUUID(), command.projectId(),
+                    command.taskId(), command.ownerType(), command.ownerId(), command.artifactType(),
+                    "bucket", "object", command.contentType(), command.content().length, "sha256",
+                    new java.util.LinkedHashMap<String, Object>(command.summary()), null);
+        });
         // 真实 AiMigrationExecutorProperties（container 模式，workspaceRoot=临时目录，宿主根缺省同根）
         var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
         runtime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
-                new AiMigrationWorkspaceGateway(props), models, props, containers, mapper);
+                new AiMigrationWorkspaceGateway(props), models, props, containers,
+                new AiMigrationVerifyArtifacts(artifactStorage), mapper);
         verifyRun = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, migrationRunId, "PENDING",
                 Map.of(), OffsetDateTime.now(), null, null);
         succeededRun = new AiMigrationRunView(migrationRunId, projectId, UUID.randomUUID(), null,
@@ -228,6 +241,7 @@ class AiMigrationVerifyRuntimeTests {
                 .containsEntry("passedCases", 6)
                 .containsEntry("failedCases", 0)
                 .containsEntry("skippedCases", 0)
+                .containsEntry("reportSkipped", true) // 未造假 test/ 报告目录 → 跳过记录进 summary
                 .doesNotContainKey("roundsExceeded");
     }
 
@@ -288,6 +302,35 @@ class AiMigrationVerifyRuntimeTests {
         ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
         verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), summaryCaptor.capture());
         assertThat(summaryCaptor.getValue()).containsEntry("verifyStatus", "PASS");
+    }
+
+    @Test
+    void verifyFailsWhenArtifactStorageFails() throws Exception {
+        // 产物入库失败 → SUCCEEDED 不落库（先入库后 finish），异常经统一失败链落 FAILED 再抛
+        var failingStorage = org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactService.class);
+        // storeImmutable 不声明受检异常，改用 Answer 抛 IOException（调用侧 store() 声明 throws IOException）
+        org.mockito.Mockito.when(failingStorage.storeImmutable(any(), any()))
+                .thenAnswer(invocation -> {
+                    throw new java.io.IOException("storage unavailable");
+                });
+        var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
+        var failingRuntime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
+                new AiMigrationWorkspaceGateway(props), models, props, containers,
+                new AiMigrationVerifyArtifacts(failingStorage), mapper);
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
+
+        assertThatThrownBy(() -> failingRuntime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.HANDLER_FAILED));
+        verify(verifyRepository, never()).finish(eq(verifyRunId), eq("SUCCEEDED"), any());
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"), any());
     }
 
     private AiMigrationRunView runWithStatus(String status) {
