@@ -274,4 +274,63 @@ class AiMigrationVerifyResultValidatorTests {
 
         assertThat(verdict.success()).isTrue();
     }
+
+    @Test
+    void doneContractWithNullStatusNodeFailsAsInvalidOutput() throws Exception {
+        // status 键显式 JSON null：与缺失同判 OUTPUT_INVALID（statusNode.isNull 分支）
+        var verdict = validate(false, "DONE", "{\"status\": null}");
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+    }
+
+    @Test
+    void doneContractWithNonObjectCaseStatsSkipsAggregation() throws Exception {
+        // caseStats 非 JSON object（如数组）：不参与聚合，target 仍计数、判定不炸（caseStats.isObject 分支）
+        var json = """
+                {
+                  "status": "PASS",
+                  "partial": false,
+                  "targets": [
+                    { "name": "a", "caseStats": [1, 2], "reflow": { "rounds": 0 } },
+                    { "name": "b", "reflow": { "rounds": 1 } }
+                  ],
+                  "skipped": [],
+                  "scanResultUpdated": true
+                }
+                """;
+        var verdict = validate(false, "DONE", json);
+
+        assertThat(verdict.success()).isTrue();
+        assertThat(verdict.targetCount()).isEqualTo(2);
+        assertThat(verdict.passedCases()).isZero();
+        assertThat(verdict.failedCases()).isZero();
+        assertThat(verdict.skippedCases()).isZero();
+    }
+
+    @Test
+    void nullResultFilePathAndOversizedFileBothFailAsInvalidOutput() throws Exception {
+        // resultFile=null（DONE 但运行时未拼出路径）→ OUTPUT_INVALID（null 分支）
+        var nullPath = validator.validate(0, false, "DONE", null);
+        assertThat(nullPath.success()).isFalse();
+        assertThat(nullPath.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+
+        // 超大 verify_result.json（>32MB 护栏）→ OUTPUT_INVALID（size 超限分支），不读入内存
+        Path huge = writeResult(T1_PASS_RESULT);
+        try (var out = new java.io.RandomAccessFile(huge.toFile(), "rw").getChannel()) {
+            out.truncate(0);
+            out.position(0);
+            out.write(StandardCharsets.UTF_8.encode("{\"status\":\"PASS\",\"pad\":\""));
+            out.position(out.size());
+            byte[] chunk = new byte[1024 * 1024];
+            java.util.Arrays.fill(chunk, (byte) 'x');
+            for (int i = 0; i < 33; i++) {
+                out.write(java.nio.ByteBuffer.wrap(chunk));
+            }
+            out.write(StandardCharsets.UTF_8.encode("\"}"));
+        }
+        var oversized = validator.validate(0, false, "DONE", huge);
+        assertThat(oversized.success()).isFalse();
+        assertThat(oversized.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+    }
 }

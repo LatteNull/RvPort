@@ -128,4 +128,71 @@ class AiMigrationVerifyRepositoryTests {
             db.verifyComplete();
         }
     }
+
+    @Test
+    void findByTaskIdReturnsEmptyWhenNoRow() throws Exception {
+        try (var db = new JooqMockDatabase()) {
+            var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
+            db.enqueueResult(db.result(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.fields()));
+
+            assertThat(repository.findByTaskId(UUID.randomUUID())).isEmpty();
+            var execution = db.lastExecution();
+            assertThat(execution.normalizedSql()).contains("ai_migration_verify_runs.task_id = cast(? as uuid)");
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void createRunThrowsWhenReturningRowMissing() throws Exception {
+        try (var db = new JooqMockDatabase()) {
+            var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
+            // returning().fetchOne() 无行（并发删除等）：防御性抛 DataAccessException，不返回 null id
+            db.enqueueResult(db.result(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.fields()));
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> repository.createRun(UUID.randomUUID(), projectId, migrationRunId, UUID.randomUUID()))
+                    .isInstanceOf(org.jooq.exception.DataAccessException.class)
+                    .hasMessageContaining("AI_MIGRATION_VERIFY_RUN_CREATE_FAILED");
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void summaryJsonbEdgeShapesMapToEmptyMap() throws Exception {
+        try (var db = new JooqMockDatabase()) {
+            var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
+            var fields = AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.fields();
+            // summary 三种退化形态：null / 空 JSONB / 坏 JSON —— fromJsonb 全部回 Map.of() 不抛
+            Object[] noSummary = rowWithSummary(fields, null);
+            Object[] blankSummary = rowWithSummary(fields, org.jooq.JSONB.jsonb(""));
+            Object[] badSummary = rowWithSummary(fields, org.jooq.JSONB.jsonb("{not-json"));
+
+            db.enqueueResult(db.result(fields, noSummary));
+            db.enqueueResult(db.result(fields, blankSummary));
+            db.enqueueResult(db.result(fields, badSummary));
+
+            assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
+            assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
+            assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
+            db.verifyComplete();
+        }
+    }
+
+    /** 组一行全字段值：非 summary 字段填合法占位，summary 用指定值（测 fromJsonb 各分支）。 */
+    private Object[] rowWithSummary(Field<?>[] fields, Object summary) {
+        var byName = new java.util.HashMap<Field<?>, Object>();
+        byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.ID, UUID.randomUUID());
+        byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.PROJECT_ID, projectId);
+        byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.TASK_ID, UUID.randomUUID());
+        byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.MIGRATION_RUN_ID, migrationRunId);
+        byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS, "FAILED");
+        if (summary != null) {
+            byName.put(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.SUMMARY, summary);
+        }
+        var values = new Object[fields.length];
+        for (int i = 0; i < fields.length; i++) {
+            values[i] = byName.get(fields[i]);
+        }
+        return values;
+    }
 }

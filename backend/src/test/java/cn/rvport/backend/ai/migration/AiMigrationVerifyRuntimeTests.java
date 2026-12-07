@@ -22,6 +22,7 @@ import cn.rvport.backend.modelprofile.ModelProfileService;
 import cn.rvport.backend.modelprofile.ModelProfileStage;
 import cn.rvport.backend.task.TaskErrorCode;
 import cn.rvport.backend.task.TaskExecutionException;
+import cn.rvport.backend.task.TaskLogType;
 import cn.rvport.backend.task.TaskStatus;
 import cn.rvport.backend.task.TaskView;
 import cn.rvport.backend.worker.TaskExecutionContext;
@@ -382,5 +383,352 @@ class AiMigrationVerifyRuntimeTests {
         return new AiMigrationRunView(migrationRunId, projectId, UUID.randomUUID(), null,
                 UUID.randomUUID(), status, Map.of(), 0, 0, 0, 0, null, null,
                 OffsetDateTime.now(), null, null);
+    }
+
+    /** 与 verify(input, context) 同链但跳过 mock 容器剧本：只为走到目标分支。 */
+    private void stubHappyUpstream() {
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+    }
+
+    @Test
+    void verifyRejectsInvalidOrCrossProjectInput() {
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+
+        // input 为 null
+        assertThatThrownBy(() -> runtime.verify(null, context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));
+        // projectId 与任务所属项目不一致
+        var crossProject = new AiMigrationVerifyInput(UUID.randomUUID(), verifyRunId, migrationRunId);
+        assertThatThrownBy(() -> runtime.verify(crossProject, context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));
+        // projectId 为 null 同判非法
+        var nullProject = new AiMigrationVerifyInput(null, verifyRunId, migrationRunId);
+        assertThatThrownBy(() -> runtime.verify(nullProject, context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));
+        verify(verifyRepository, never()).markRunning(any(UUID.class));
+    }
+
+    @Test
+    void verifyRejectsMissingVerifyRunOrMigrationRunMismatch() {
+        // run 缺失（任务迟到/重放）：RESOURCE_NOT_FOUND，且不发模型解析（同源校验在前）
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.RESOURCE_NOT_FOUND));
+
+        // run 的 migrationRunId 与任务输入不一致：PROJECT_MISMATCH
+        var foreignRun = new AiMigrationVerifyRunView(verifyRunId, projectId, taskId, UUID.randomUUID(),
+                "PENDING", Map.of(), OffsetDateTime.now(), null, null);
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(foreignRun));
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.PROJECT_MISMATCH));
+
+        // 迁移 run 行缺失：RESOURCE_NOT_FOUND
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.RESOURCE_NOT_FOUND));
+        verify(verifyRepository, never()).markRunning(any(UUID.class));
+    }
+
+    @Test
+    void verifyFailsFastWhenModelStageBindingMissing() {
+        stubHappyUpstream();
+        when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor)))
+                .thenThrow(new cn.rvport.backend.common.error.ApiException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "MODEL_PROFILE_STAGE_NOT_ASSIGNED",
+                        "stage not bound"));
+
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.AI_MIGRATION_MODEL_NOT_CONFIGURED));
+        // 模型缺配发生在 markRunning 之前：run 留 PENDING 给任务框架收敛
+        verify(verifyRepository, never()).markRunning(any(UUID.class));
+    }
+
+    @Test
+    void verifyFailsFastWhenExecutorUnavailable() {
+        stubHappyUpstream();
+        var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
+        var noExecutorRuntime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
+                new AiMigrationWorkspaceGateway(props), models, props, null,
+                new AiMigrationVerifyArtifacts(artifactStorage, artifactRepository), mapper);
+        // executorContainers == null → IOException 收口：markRunning 已发生，FAILED 终态落库再抛 HANDLER_FAILED
+        assertThatThrownBy(() -> noExecutorRuntime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.HANDLER_FAILED));
+        verify(verifyRepository).markRunning(verifyRunId);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"),
+                org.mockito.ArgumentMatchers.argThat(summary ->
+                        "AI_MIGRATION_EXECUTOR_UNAVAILABLE".equals(summary.get("failureReason"))));
+    }
+
+    @Test
+    void verifyClearsPromptDirectoryResidueBeforeWriting() throws Exception {
+        stubHappyUpstream();
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        // 历史失败残留：.prompt.txt 是目录（docker bind 自动建目录），writeString 前必须清掉
+        Files.createDirectories(repo.resolve(".prompt.txt").resolve("residue"));
+        stubContainerSuccess();
+
+        runtime.verify(input(), context);
+
+        assertThat(Files.isRegularFile(repo.resolve(".prompt.txt"))).isTrue();
+        assertThat(Files.readString(repo.resolve(".prompt.txt"), StandardCharsets.UTF_8))
+                .contains("平台运行模式");
+        verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), any());
+    }
+
+    @Test
+    void verifyPassesNonNdjsonLinesThroughLiveSinkUntouched() throws Exception {
+        stubHappyUpstream();
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
+        // 混合流：非 ndjson 文本行 + ndjson 事件行；文本行由 userFacingSink 原样透传（parsed == null 分支）
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenAnswer(invocation -> {
+                    java.util.function.Consumer<String> sink = invocation.getArgument(8);
+                    sink.accept("plain text line (not json)");
+                    sink.accept("{\"type\":\"agent_end\"}");
+                    return new ExecutorContainerResult(0, false, "DONE", "", "DONE");
+                });
+
+        runtime.verify(input(), context);
+
+        verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), any());
+        // 透传与 ndjson 转换都经 BatchedTaskLogSink → context.log（STDOUT）
+        org.mockito.Mockito.verify(context, org.mockito.Mockito.atLeastOnce())
+                .log(eq(TaskLogType.STDOUT), org.mockito.ArgumentMatchers.contains("plain text line"));
+    }
+
+    @Test
+    void verifyCarriesRoundsExceededWarningIntoSucceededSummary() throws Exception {
+        stubHappyUpstream();
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        // rounds=6 > 5：仍 SUCCEEDED，summary 带 roundsExceeded=true 盲区告警
+        Files.writeString(repo.resolve("output/verify/verify_result.json"),
+                T1_VERIFY_RESULT.replace("\"rounds\": 0", "\"rounds\": 6"), StandardCharsets.UTF_8);
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
+
+        runtime.verify(input(), context);
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("SUCCEEDED"), summaryCaptor.capture());
+        assertThat(summaryCaptor.getValue()).containsEntry("roundsExceeded", true);
+    }
+
+    @Test
+    void verifyFailedPathStillStoresResultArtifactWhenStorageBlowsUpQuietly() throws Exception {
+        // FAIL 路径结论入库是 best-effort：storeResultIfPresent 抛 RuntimeException 不改变
+        // FAILED 判定与 OUTPUT_INVALID 异常传播，仅落诊断日志行
+        var blowingStorage = org.mockito.Mockito.mock(cn.rvport.backend.artifact.StoredArtifactService.class);
+        org.mockito.Mockito.when(blowingStorage.storeImmutable(any(), any()))
+                .thenThrow(new IllegalStateException("object store down"));
+        var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(), null);
+        var blowingRuntime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
+                new AiMigrationWorkspaceGateway(props), models, props, containers,
+                new AiMigrationVerifyArtifacts(blowingStorage, artifactRepository), mapper);
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), "{\"status\":\"FAIL\"}",
+                StandardCharsets.UTF_8);
+        stubHappyUpstream();
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "FAIL: REFLOW-UNRESOLVED", "", "FAIL: REFLOW-UNRESOLVED"));
+
+        assertThatThrownBy(() -> blowingRuntime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo("AI_MIGRATION_VERIFY_OUTPUT_INVALID"));
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"), any());
+        // 诊断行落任务日志（STDERR），含 getMessage() 原文
+        org.mockito.Mockito.verify(context).log(eq(TaskLogType.STDERR),
+                org.mockito.ArgumentMatchers.contains("object store down"));
+    }
+
+    @Test
+    void verifyMapsIoAndInterruptionAndRuntimeFailuresToTerminalStates() throws Exception {
+        // IOException 收口：FAILED 终态（failureReason=异常消息）+ HANDLER_FAILED
+        stubHappyUpstream();
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenThrow(new IOException("docker daemon unreachable"));
+
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.HANDLER_FAILED));
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"),
+                org.mockito.ArgumentMatchers.argThat(summary ->
+                        "docker daemon unreachable".equals(summary.get("failureReason"))));
+        org.mockito.Mockito.verify(context).log(eq(TaskLogType.STDERR),
+                org.mockito.ArgumentMatchers.startsWith("VERIFY_IO_FAILURE"));
+
+        // InterruptedException 收口：FAILED（中文 reason）+ HANDLER_FAILED + 中断位复位
+        org.mockito.Mockito.reset(verifyRepository, containers, context);
+        var task = new TaskView(taskId, projectId, "AI_MIGRATION_VERIFY", TaskStatus.RUNNING, 0, null, actor,
+                null, null, null, null, 3600, null, null, 0);
+        when(context.task()).thenReturn(task);
+        when(context.attemptId()).thenReturn(attemptId);
+        doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get())
+                .when(context).publish(any(Supplier.class));
+        when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor))).thenReturn(config());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenThrow(new InterruptedException("worker shutting down"));
+
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.HANDLER_FAILED));
+        assertThat(Thread.interrupted()).isTrue(); // 复位并读取中断位
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"),
+                org.mockito.ArgumentMatchers.argThat(summary ->
+                        "构建验证被中断".equals(summary.get("failureReason"))));
+
+        // RuntimeException 收口：FAILED 终态后原样上抛（不经 HANDLER_FAILED 包装）
+        org.mockito.Mockito.reset(verifyRepository, containers, context);
+        when(context.task()).thenReturn(task);
+        when(context.attemptId()).thenReturn(attemptId);
+        doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get())
+                .when(context).publish(any(Supplier.class));
+        when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor))).thenReturn(config());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenThrow(new IllegalStateException("executor exploded"));
+
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("executor exploded");
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"),
+                org.mockito.ArgumentMatchers.argThat(summary ->
+                        "executor exploded".equals(summary.get("failureReason"))));
+    }
+
+    @Test
+    void verifyFinishFailedSurvivesWritebackFailureAndKeepsOriginalException() throws Exception {
+        // String 版 finishFailed：markRunning 的 publish 正常放行后，回写 RuntimeException 被吞
+        //（仅诊断日志），IOException 原始链照常包装为 HANDLER_FAILED 上抛
+        stubHappyUpstream();
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenThrow(new IOException("db gone"));
+        // 第一次 publish = markRunning 放行；其后（finishFailed 回写）抛
+        java.util.concurrent.atomic.AtomicInteger publishes = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(invocation -> {
+            if (publishes.incrementAndGet() > 1) {
+                throw new IllegalStateException("writeback down");
+            }
+            return ((Supplier<?>) invocation.getArgument(0)).get();
+        }).when(context).publish(any(Supplier.class));
+
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.HANDLER_FAILED));
+        org.mockito.Mockito.verify(context).log(eq(TaskLogType.STDERR),
+                org.mockito.ArgumentMatchers.contains("AI_MIGRATION_VERIFY_FINISH_FAILED"));
+        // 终态回写确实尝试过且被吞：run 没有落 FAILED（publish 抛出）
+        verify(verifyRepository, never()).finish(eq(verifyRunId), eq("FAILED"), any());
+    }
+
+    @Test
+    void verifyLogsExecutorOutcomeOnlyWhenThereIsOutput() throws Exception {
+        stubHappyUpstream();
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
+        // stdout/stderr 双 null：logExecutorOutcome 直接早退（无 [执行器输出] 行）
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, null, null, "DONE"));
+
+        runtime.verify(input(), context);
+
+        org.mockito.Mockito.verify(context, org.mockito.Mockito.never())
+                .log(eq(TaskLogType.STDOUT), org.mockito.ArgumentMatchers.startsWith("[执行器输出]"));
+
+        // stdout 只有空白：同样早退（isBlank 分支）
+        org.mockito.Mockito.reset(context);
+        var task = new TaskView(taskId, projectId, "AI_MIGRATION_VERIFY", TaskStatus.RUNNING, 0, null, actor,
+                null, null, null, null, 3600, null, null, 0);
+        when(context.task()).thenReturn(task);
+        when(context.attemptId()).thenReturn(attemptId);
+        doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get())
+                .when(context).publish(any(Supplier.class));
+        when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor))).thenReturn(config());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "   \n  ", "", "DONE"));
+
+        runtime.verify(input(), context);
+
+        org.mockito.Mockito.verify(context, org.mockito.Mockito.never())
+                .log(eq(TaskLogType.STDOUT), org.mockito.ArgumentMatchers.startsWith("[执行器输出]"));
+
+        // stdout 有内容：落一行终态统计（stdoutChars>0 分支）
+        org.mockito.Mockito.reset(context);
+        when(context.task()).thenReturn(task);
+        when(context.attemptId()).thenReturn(attemptId);
+        doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get())
+                .when(context).publish(any(Supplier.class));
+        when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor))).thenReturn(config());
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nDONE", "", "pi events...\nDONE"));
+
+        runtime.verify(input(), context);
+
+        org.mockito.Mockito.verify(context).log(eq(TaskLogType.STDOUT),
+                org.mockito.ArgumentMatchers.contains("stdoutChars="));
+    }
+
+    @Test
+    void verifyRewritesHostWorkspacePrefixForDockerBind() throws Exception {
+        // workspaceHostRoot 与容器内 workspaceRoot 不同：bind 源按前缀换算（hostWorkspace 换算分支）
+        stubHappyUpstream();
+        var props = AiMigrationExecutorProperties.forMode("container", workspaceRoot.toString(),
+                "/host-mirror/ai-workspaces");
+        var prefixedRuntime = new AiMigrationVerifyRuntime(verifyRepository, migrationRepository,
+                new AiMigrationWorkspaceGateway(props), models, props, containers,
+                new AiMigrationVerifyArtifacts(artifactStorage, artifactRepository), mapper);
+        Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+        Files.createDirectories(repo.resolve("output").resolve("verify"));
+        Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
+
+        prefixedRuntime.verify(input(), context);
+
+        ArgumentCaptor<Path> workspaceCaptor = ArgumentCaptor.forClass(Path.class);
+        ArgumentCaptor<Path> hostCaptor = ArgumentCaptor.forClass(Path.class);
+        ArgumentCaptor<Path> outputCaptor = ArgumentCaptor.forClass(Path.class);
+        verify(containers).executeAttempt(eq(taskId), workspaceCaptor.capture(), hostCaptor.capture(),
+                any(), any(), any(), eq(attemptId), any(Path.class), any(), outputCaptor.capture());
+        assertThat(hostCaptor.getValue()).isEqualTo(
+                Path.of("/host-mirror/ai-workspaces/runs/" + migrationRunId));
+        // output/verify 同样换算
+        assertThat(outputCaptor.getValue()).isEqualTo(Path.of(
+                "/host-mirror/ai-workspaces/runs/" + migrationRunId + "/output/verify"));
     }
 }
