@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -103,5 +104,11 @@ class AiMigrationVerificationServiceTests {
         });
         service.createVerification(projectId, migrationRunId, actorId, false, null);
         assertThat(capturedInput.get()).containsKeys("verifyRunId", "migrationRunId", "projectId", "sourceRevisionId");
+        // verifyRunId 同源不变量：任务输入里的 verifyRunId 与写库收到的 verifyRunId 是同一个 ID。
+        var runIdCaptor = ArgumentCaptor.forClass(UUID.class);
+        org.mockito.Mockito.verify(verifyRepository).createRun(runIdCaptor.capture(), any(UUID.class),
+                any(UUID.class), any(UUID.class));
+        assertThat(runIdCaptor.getValue())
+                .isEqualTo(UUID.fromString((String) capturedInput.get().get("verifyRunId")));
     }
 }
