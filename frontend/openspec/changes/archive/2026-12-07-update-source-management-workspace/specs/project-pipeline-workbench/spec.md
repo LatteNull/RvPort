@@ -2,7 +2,7 @@
 
 ### Requirement: 迁移修复后重新提交源码
 
-工作台 SHALL 将迁移修复回到源码管理的回流线放在推荐主线上方，并标注「重新提交源码」。修复源码的导入、候选发布和确认动作 SHALL 遵循 `source-management-workspace`。
+工作台 SHALL 将迁移修复回到源码管理的回流线放在推荐主线上方，并标注「重新提交源码」。导入方式 SHALL 遵循 `source-artifact-management`，候选发布和显式确认 SHALL 遵循 `source-management-workspace`。
 
 #### Scenario: 修复后提交新的源码版本
 
