@@ -421,47 +421,48 @@ public class AiMigrationHistoryService {
         String commit = repo.commit(repoPath, "manual", "end", "rvport-agent", "editor-save", false);
         String runHead = repo.headHashOrThrow(repoPath);
         if (workspace != null && projectGit != null && leases != null && publications != null) {
-            // 快进校验（spec §4.1）：一次物化两用——编辑后树既做分叉比较又做发布候选
+            // 快进校验（spec §4.1，对齐 AI 链语义）：分叉判定看【运行仓库 base 树】是否等于项目 head 树——
+            // base 树即 AI 提交时的工作区状态；编辑内容（runHead 树）与项目 head 不同是发布的正常前提。
+            // 实现：比较 aiCommit 的 source 子树 SHA vs 项目 head 树 SHA（跨仓库同内容同 SHA，直接字符串比较）。
+            String aiCommit = repo.aiCommitHash(repoPath);
+            String runBaseTree = repo.gitRead(repoPath, "rev-parse",
+                    (aiCommit != null ? aiCommit : "HEAD") + ":source").trim();
+            String projectHeadTree = projectGit.tree(
+                    java.nio.file.Path.of(workspace.repositoryPath()), workspace.headCommit());
+            if (!runBaseTree.equals(projectHeadTree)) {
+                // 分叉：项目 head 已被推进（spec §2 仅快进）。运行仓库提交保留，runHead 供前端续传。
+                return new java.util.LinkedHashMap<String, Object>(Map.of(
+                        "baseCommit", head, "commit", commit,
+                        "published", "false", "runHead", runHead));
+            }
+            // 发布（spec §3 ⑤）：claimManual 租约 → 物化编辑后树 → publish 原子回灌项目工作区。
+            // 幂等键按 runId+runHead 派生（spec §4.2）：同一运行提交重试不产生重复项目提交。
+            String idempotencyKey = "editor-" + runId + "-" + runHead;
+            String requestHash = cn.rvport.backend.report.review.SourceSelection.hash(
+                    (idempotencyKey + ":" + commit).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var session = leases.claimManual(workspace.projectId(), actorUserId,
+                    workspace.headCommit(), workspace.version(),
+                    org.jooq.JSONB.valueOf(new com.fasterxml.jackson.databind.ObjectMapper()
+                            .findAndRegisterModules()
+                            .writeValueAsString(java.util.Map.of(
+                                    "migrationRunId", runId.toString(), "runHead", runHead))));
             java.nio.file.Path candidate = java.nio.file.Files.createTempDirectory(
                     java.nio.file.Path.of(workspace.repositoryPath()).toAbsolutePath().getParent(), "editor-publish-");
             try {
-                java.nio.file.Path materialized = candidate.resolve("source");
                 var materializer = new cn.rvport.backend.source.baseline.ManagedSourceGit(
                         new cn.rvport.backend.source.baseline.ManagedGitProcess());
                 // ManagedGitProcess 以 --git-dir 形式调用，须传仓库的 .git 目录而非工作树
                 var runGitDir = repoPath.resolve(".git");
                 String tree = materializer.runSourceTree(runGitDir, runHead);
+                java.nio.file.Path materialized = candidate.resolve("source");
                 materializer.materialize(runGitDir, tree, materialized);
-                var prepared = projectGit.prepare(
-                        java.nio.file.Path.of(workspace.repositoryPath()), materialized,
-                        workspace.headCommit(), "人工编辑迁移结果 / Editor manual save");
-                String projectHeadTree = projectGit.tree(
-                        java.nio.file.Path.of(workspace.repositoryPath()), workspace.headCommit());
-                if (!prepared.tree().equals(projectHeadTree)) {
-                    // 分叉：项目 head 已被推进（spec §2 仅快进）。运行仓库提交保留，runHead 供前端续传。
-                    return new java.util.LinkedHashMap<String, Object>(Map.of(
-                            "baseCommit", head, "commit", commit,
-                            "published", "false", "runHead", runHead));
-                }
-                // 发布（spec §3 ⑤）：claimManual 租约 → publish 原子回灌项目工作区。
-                // 幂等键按 runId+runHead 派生（spec §4.2）：同一运行提交重试不产生重复项目提交。
-                String idempotencyKey = "editor-" + runId + "-" + runHead;
-                String requestHash = cn.rvport.backend.report.review.SourceSelection.hash(
-                        (idempotencyKey + ":" + commit).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                var session = leases.claimManual(workspace.projectId(), actorUserId,
-                        workspace.headCommit(), workspace.version(),
-                        org.jooq.JSONB.valueOf(new com.fasterxml.jackson.databind.ObjectMapper()
-                                .findAndRegisterModules()
-                                .writeValueAsString(java.util.Map.of(
-                                        "migrationRunId", runId.toString(), "runHead", runHead))));
                 var published = publications.publish(session, null, materialized, idempotencyKey, requestHash,
                         "人工编辑迁移结果 / Editor manual save", "Editor manual save");
                 if ("PUBLISHED".equals(published.get("status"))) {
-                    var response = new java.util.LinkedHashMap<String, Object>(Map.of(
+                    return new java.util.LinkedHashMap<String, Object>(Map.of(
                             "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
                             "projectCommit", String.valueOf(published.get("commit")),
                             "sourceRevisionId", String.valueOf(published.get("sourceRevisionId"))));
-                    return response;
                 }
                 // NO_CHANGES：编辑内容与项目 head 相同，租约已由 publish 释放
                 return new java.util.LinkedHashMap<String, Object>(Map.of(

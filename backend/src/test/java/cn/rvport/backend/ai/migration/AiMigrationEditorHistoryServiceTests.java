@@ -90,10 +90,14 @@ class AiMigrationEditorHistoryServiceTests {
                 UUID.randomUUID(), UUID.randomUUID(),
                 cn.rvport.backend.source.baseline.SourceWorkspace.State.READY, 1, 1, 0,
                 projectRepoPath.toString())));
-        // 默认桩：同树（快进通过）
+        // 默认桩：同树（快进通过）。分叉判定 = aiCommit 子树 SHA（真实 git）vs projectGit.tree 返回值。
+        // projectGit.tree 用 thenAnswer 动态返回真实 aiCommit 子树 → 默认快进通过。
         when(projectGit.prepare(any(), any(), any(), any()))
                 .thenReturn(new cn.rvport.backend.source.baseline.ManagedSourceGit.Prepared("1".repeat(40), "t1", true));
-        when(projectGit.tree(any(), any())).thenReturn("t1");
+        when(projectGit.tree(any(), any())).thenAnswer(call -> {
+            // 与 saveEdits 内的 aiCommit 子树读取同一提交（agent-finish），编辑不影响它 → "同树"成立
+            return repo.gitRead(repoPath, "rev-parse", aiCommit + ":source").trim();
+        });
     }
 
     @Test
@@ -199,10 +203,8 @@ class AiMigrationEditorHistoryServiceTests {
                 UUID.randomUUID(), UUID.randomUUID(),
                 cn.rvport.backend.source.baseline.SourceWorkspace.State.READY, 2, 1, 0,
                 projectRepoPath.toString())));
-        // 分叉下 prepare 须报告树不匹配：覆盖默认同树桩（tree 与项目 head 树不同）
-        when(projectGit.prepare(any(), any(), any(), any()))
-                .thenReturn(new cn.rvport.backend.source.baseline.ManagedSourceGit.Prepared("3".repeat(40), "t2", true));
-        when(projectGit.tree(any(), any())).thenReturn("t1");
+        // 分叉下 projectGit.tree 返回与真实 aiCommit 子树不同的值（覆盖默认动态桩）
+        when(projectGit.tree(any(), any())).thenReturn("t2-diverged");
 
         var result = service.saveEdits(runId, actor, false, aiCommit,
                 List.of(Map.of("path", "source/a.c", "content", "edited a\n")));
