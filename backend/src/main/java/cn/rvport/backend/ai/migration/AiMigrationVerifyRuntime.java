@@ -170,6 +170,10 @@ public class AiMigrationVerifyRuntime {
     /**
      * AI_MIGRATION 阶段模型解析；未绑定/不可用统一包装为模型未配置语义（同迁移 resolveStageBinding）。
      *
+     * <p>解析只发生在执行期（createVerification 并未预解析——发起链只做资格与 workspace 校验，
+     * 用户发起后到任务领取前换绑模型，以执行时解析为准）；解析失败在 markRunning 之前快速失败，
+     * 任务走统一失败链，不起容器。
+     *
      * <p>markRunning 之后的所有失败由 verify 主流程统一落 FAILED 终态再抛（run 已处于 RUNNING，
      * 由本方法负责收敛）；资格校验段的失败发生在 markRunning 之前，run 仍是 PENDING，
      * 留给任务框架终态收敛兜底，不与之竞写。

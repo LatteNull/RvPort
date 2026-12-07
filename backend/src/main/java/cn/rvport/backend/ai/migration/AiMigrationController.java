@@ -75,6 +75,33 @@ public class AiMigrationController {
                 TraceIdFilter.currentTraceId(request));
     }
 
+    /**
+     * 下载某次构建验证运行的产物（review fix round 2：VERIFY_RESULT/VERIFY_SCAN_RESULT/
+     * VERIFY_REPORT 三类；kind 为 verify_result / verify_scan_result / verify_report，
+     * 大小写不敏感）。归属校验与详情一致；未知 kind 或产物缺失返回 404。
+     */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}/artifacts/{kind}/download")
+    public ResponseEntity<Resource> downloadVerificationArtifact(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            @PathVariable String kind
+    ) {
+        AiMigrationService.VerifyArtifactKind artifactKind = AiMigrationService.VerifyArtifactKind.of(kind);
+        if (artifactKind == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
+                    "构建验证产物类型不存在 / Verification artifact kind not found");
+        }
+        AiMigrationService.DownloadableArtifact artifact = aiMigrationService.downloadVerificationArtifact(
+                verifyRunId, artifactKind, principal.id(), principal.superAdmin());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(artifact.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(artifact.filename())
+                        .build()
+                        .toString())
+                .body(artifact.resource());
+    }
+
     @GetMapping("/api/ai-migrations/{runId}/history")
     public ApiResponse<java.util.List<AiMigrationHistoryService.HistoryResponse>> history(
             @AuthenticationPrincipal RvPortUserPrincipal principal,

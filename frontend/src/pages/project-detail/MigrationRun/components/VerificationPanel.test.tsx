@@ -8,10 +8,18 @@ import type { AiMigrationVerification } from '@/types/project/ai-migration'
 import { makeMigrationRun, RUN_TIME } from '../testFixtures'
 import VerificationPanel from './VerificationPanel'
 
-const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn() }))
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  list: vi.fn(),
+  downloadUrl: vi.fn(
+    (verifyRunId: string, kind: string) =>
+      `/api/ai-migrations/verifications/${verifyRunId}/artifacts/${kind}/download`
+  )
+}))
 vi.mock('@/api/project/ai-migration', () => ({
   createMigrationVerification: api.create,
-  getMigrationVerifications: api.list
+  getMigrationVerifications: api.list,
+  getMigrationVerificationArtifactDownloadUrl: api.downloadUrl
 }))
 vi.mock('../../StageDrawer/components/TaskLogPanel', () => ({
   TaskLogPanel: ({ taskId, status }: { taskId: string; status: string }) => (
@@ -106,8 +114,17 @@ it('renders a passing summary with artifact names', async () => {
   expect(await screen.findByText('验证通过')).toBeInTheDocument()
   expect(screen.getByText(/4 个目标/)).toBeInTheDocument()
   expect(screen.getByText(/通过 10/)).toBeInTheDocument()
-  expect(screen.getByText('构建验证结论')).toBeInTheDocument()
-  expect(screen.getByText('验证报告集')).toBeInTheDocument()
+  // 可下载产物（结论/报告集）渲染为指向验证下载端点的链接；扫描副本无链接
+  const resultLink = screen.getByText('构建验证结论').closest('a')
+  expect(resultLink).toHaveAttribute(
+    'href',
+    '/api/ai-migrations/verifications/verify-1/artifacts/verify_result/download'
+  )
+  const reportLink = screen.getByText('验证报告集').closest('a')
+  expect(reportLink).toHaveAttribute(
+    'href',
+    '/api/ai-migrations/verifications/verify-1/artifacts/verify_report/download'
+  )
 })
 
 it('appends the skipped count for partial results', async () => {

@@ -118,6 +118,53 @@ class AiMigrationVerificationControllerTests {
         verify(service).getVerification(verifyRunId, actor, false);
     }
 
+    // ---------- 下载端点（review fix round 2：VERIFY_* 三类产物可下载） ----------
+
+    @Test
+    void downloadVerificationArtifactDelegatesAndReturnsAttachment() {
+        var resource = new org.springframework.core.io.ByteArrayResource("{\"status\":\"PASS\"}".getBytes());
+        when(service.downloadVerificationArtifact(verifyRunId,
+                AiMigrationService.VerifyArtifactKind.VERIFY_RESULT, actor, false))
+                .thenReturn(new AiMigrationService.DownloadableArtifact(
+                        "verify-result.json", "application/json", resource));
+
+        var response = controller.downloadVerificationArtifact(principal, verifyRunId, "verify_result");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).isSameAs(resource);
+        assertThat(response.getHeaders().getFirst("Content-Type")).contains("application/json");
+        assertThat(response.getHeaders().getFirst("Content-Disposition")).contains("verify-result.json");
+        verify(service).downloadVerificationArtifact(verifyRunId,
+                AiMigrationService.VerifyArtifactKind.VERIFY_RESULT, actor, false);
+    }
+
+    @Test
+    void downloadVerificationArtifactAcceptsEachKindCaseInsensitively() {
+        var resource = new org.springframework.core.io.ByteArrayResource(new byte[]{1, 2});
+        when(service.downloadVerificationArtifact(eq(verifyRunId), any(
+                AiMigrationService.VerifyArtifactKind.class), eq(actor), anyBoolean()))
+                .thenReturn(new AiMigrationService.DownloadableArtifact(
+                        "verify-report.tar.gz", "application/gzip", resource));
+
+        assertThat(controller.downloadVerificationArtifact(principal, verifyRunId, "VERIFY_REPORT")
+                .getStatusCode().value()).isEqualTo(200);
+        assertThat(controller.downloadVerificationArtifact(principal, verifyRunId, "verify_scan_result")
+                .getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test
+    void downloadVerificationArtifactRejectsUnknownKindWithNotFound() {
+        // 未知 kind 不触达 Service：路由层直接 404（AI_MIGRATION_ARTIFACT_NOT_FOUND）
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> controller.downloadVerificationArtifact(principal, verifyRunId, "diff"))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .extracting("code").isEqualTo("AI_MIGRATION_ARTIFACT_NOT_FOUND");
+        verify(service, org.mockito.Mockito.never()).downloadVerificationArtifact(
+                org.mockito.ArgumentMatchers.any(UUID.class),
+                org.mockito.ArgumentMatchers.any(AiMigrationService.VerifyArtifactKind.class),
+                org.mockito.ArgumentMatchers.any(UUID.class), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
     // ---------- 安全形状（MockMvc + springSecurity，照 ProjectControllerSecurityTests） ----------
 
     @Test

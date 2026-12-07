@@ -302,6 +302,9 @@ public class AiMigrationService {
         inputSnapshot.put("projectId", projectId);
         inputSnapshot.put("verifyRunId", verifyRunId.toString());
         inputSnapshot.put("migrationRunId", migrationRunId.toString());
+        // sourceRevisionId 供 SourceTaskGate.freeze 做 baseline 锁定：git 模式 run 实际非 null；
+        // null 理论分支（历史非 git run）会被 freeze 抛 SOURCE_INPUT_SUPERSEDED 409 拒绝建任务，
+        // 属可接受失败形态（发起链上游 SUCCEEDED+git 校验已把该分支挡在常规路径外）。
         inputSnapshot.put("sourceRevisionId",
                 run.sourceRevisionId() == null ? null : run.sourceRevisionId().toString());
         TaskResponse task = taskService.create(new TaskCreateCommand(
@@ -339,6 +342,66 @@ public class AiMigrationService {
         projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
         return AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
                 StoredArtifactOwnerType.AI_MIGRATION, run.id()));
+    }
+
+    /** 构建验证产物类型：verify_result.json / scan_result.json 副本 / 验证报告包（Task 5 三产物）。 */
+    public enum VerifyArtifactKind {
+        VERIFY_RESULT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_RESULT, "verify-result.json", "application/json"),
+        VERIFY_SCAN_RESULT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_SCAN_RESULT, "verify-scan-result.json", "application/json"),
+        VERIFY_REPORT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_REPORT, "verify-report.tar.gz", "application/gzip");
+
+        private final String artifactType;
+        private final String filename;
+        private final String contentType;
+
+        VerifyArtifactKind(String artifactType, String filename, String contentType) {
+            this.artifactType = artifactType;
+            this.filename = filename;
+            this.contentType = contentType;
+        }
+
+        public String artifactType() {
+            return artifactType;
+        }
+
+        public String filename() {
+            return filename;
+        }
+
+        public String contentType() {
+            return contentType;
+        }
+
+        /** 路由 kind 字符串 → 枚举；未知值 404（与迁移 requireArtifactKind 形态一致）。 */
+        public static VerifyArtifactKind of(String kind) {
+            for (VerifyArtifactKind value : values()) {
+                if (value.name().equalsIgnoreCase(kind)) {
+                    return value;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * 按类型下载某次构建验证运行的产物（review fix round 2：计划 Task 6 承诺的 VERIFY_REPORT
+     * 下载链接落到后端）。归属校验与 getVerification 一致（verifyRunId 反查项目后
+     * requireProjectAccess）；owner=AI_MIGRATION、owner_id=verifyRunId、artifactType 带 _V1
+     * 版本后缀（AiMigrationVerifyArtifacts.store 的入库形态），未知类型或产物缺失返回 404。
+     */
+    @Transactional(readOnly = true)
+    public DownloadableArtifact downloadVerificationArtifact(
+            UUID verifyRunId, VerifyArtifactKind kind, UUID actorUserId, boolean superAdmin) {
+        AiMigrationVerifyRunView run = verifyRepository.findRun(verifyRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_VERIFY_RUN_NOT_FOUND",
+                        "构建验证运行不存在 / Verification run not found"));
+        projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
+        StoredArtifactView artifact = storedArtifactRepository.findByOwner(
+                        StoredArtifactOwnerType.AI_MIGRATION, run.id(), kind.artifactType() + "_V1")
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
+                        "构建验证产物不存在 / Verification artifact not found"));
+        return new DownloadableArtifact(kind.filename(), kind.contentType(),
+                storedArtifactService.download(artifact.id()).resource());
     }
 
     AgentModelRuntimeConfig resolveStageBinding(UUID actorUserId) {

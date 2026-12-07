@@ -81,6 +81,14 @@ export function getAiMigrationArtifactDownloadUrl(
   return `/api/ai-migrations/${runId}/artifacts/${kind}/download?artifactVersion=${artifactVersion}`
 }
 
+/** 构建验证产物下载地址（VERIFY_RESULT/VERIFY_SCAN_RESULT/VERIFY_REPORT；kind 对齐后端路由）。 */
+export function getMigrationVerificationArtifactDownloadUrl(
+  verifyRunId: string,
+  kind: 'verify_result' | 'verify_scan_result' | 'verify_report'
+) {
+  return `/api/ai-migrations/verifications/${verifyRunId}/artifacts/${kind}/download`
+}
+
 export function getAiMigrationHistory(runId: string, signal?: AbortSignal) {
   return request.get<AiMigrationHistoryEntry[]>(`/ai-migrations/${runId}/history`, {
     signal,

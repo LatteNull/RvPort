@@ -25,18 +25,41 @@ class AiMigrationVerifyRepositoryTests {
             db.enqueueResult(db.result(new Field<?>[]{DSL.count()}, new Object[]{0}));
             db.enqueueResult(db.result(new Field<?>[]{DSL.count()}, new Object[]{1}));
 
-            // join tasks 后任务已 FAILED 的行被排除：count=0 → 非活跃
+            // 终态任务 + 终态 run（防幽灵语义保留）：两条件都不满足 → count=0 → 非活跃
             assertThat(repository.hasActiveByMigrationRun(migrationRunId)).isFalse();
-            // 任务仍 RUNNING 的行被计入：count=1 → 活跃
+            // 任务仍 RUNNING（PENDING 幽灵行救活场景）被计入：count=1 → 活跃
             assertThat(repository.hasActiveByMigrationRun(migrationRunId)).isTrue();
 
             var execution = db.lastExecution();
             var sql = execution.normalizedSql();
             assertThat(sql).contains("ai_migration_verify_runs", "join", "tasks")
                     .contains("in (?, ?, ?)").contains("in (?, ?)");
+            // 单飞行不变量（fix round 2）：OR 形态——run PENDING/RUNNING 或任务 PENDING/QUEUED/RUNNING
+            assertThat(sql).contains("or");
             // verify 状态只认 PENDING/RUNNING；任务活跃只认 PENDING/QUEUED/RUNNING
             var bindings = execution.bindings();
             assertThat(bindings).contains("PENDING", "RUNNING", "QUEUED", migrationRunId);
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void failedRunWithQueuedRetryTaskIsActive() throws Exception {
+        // Important（fix round 2）：可重试失败（如 429 中断）后 run=FAILED、任务=QUEUED 等重投——
+        // 旧 AND 形态把该窗口判成"不活跃"，用户可发起第二条验证，markRunning 复活后两容器并发
+        // 写同一 output/verify。OR 形态下任务活跃分支命中 → 活跃 → 发起被 409 拒绝。
+        try (var db = new JooqMockDatabase()) {
+            var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
+            db.enqueueResult(db.result(new Field<?>[]{DSL.count()}, new Object[]{1}));
+
+            assertThat(repository.hasActiveByMigrationRun(migrationRunId)).isTrue();
+
+            var execution = db.lastExecution();
+            // SQL 形态钉住：OR 连接两个 IN，无对 run 状态的 AND 收窄
+            var sql = execution.normalizedSql();
+            assertThat(sql).contains("status in (?, ?)").contains("or").contains("status in (?, ?, ?)");
+            var bindings = execution.bindings();
+            assertThat(bindings).contains(migrationRunId, "PENDING", "RUNNING", "QUEUED", "RUNNING");
             db.verifyComplete();
         }
     }

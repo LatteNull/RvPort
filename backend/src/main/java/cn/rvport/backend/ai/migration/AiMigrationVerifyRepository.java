@@ -99,18 +99,23 @@ public class AiMigrationVerifyRepository {
     }
 
     /**
-     * 同一迁移 run 是否已有进行中的验证（PENDING/RUNNING 视为进行中）。
+     * 同一迁移 run 是否已有进行中的验证（单飞行不变量，spec §5.4）。
      *
-     * <p>只认其关联任务仍处于活跃状态（PENDING/QUEUED/RUNNING）的 verify run：任务被取消或
-     * 终态失败而 VerifyRuntime 尚未回写运行状态时，PENDING 幽灵行不得永久锁死后续发起
-     * （任务终态收敛由 TaskDomainFinalizationRepository 兜底，但收敛不实时且 scheduler 可关闭）。
+     * <p>OR 形态的双向防并发：verify run 处于 PENDING/RUNNING（正在执行），或其关联任务
+     * 仍活跃（PENDING/QUEUED/RUNNING——含可重试失败后 run=FAILED 而任务=QUEUED 等重投的
+     * 窗口，此时 markRunning 复活会让旧任务与新发起的第二条验证并发写同一
+     * runs/{id}/output/verify），都判活跃拒绝重复发起。
+     *
+     * <p>防幽灵语义保留：任务已终态（取消/终态失败且无重投）而 VerifyRuntime 尚未回写
+     * 运行状态时，PENDING/FAILED 行不永久锁死后续发起（终态+终态 → 两条件都不满足 → 不活跃；
+     * 任务终态收敛由 TaskDomainFinalizationRepository 兜底，但收敛不实时且 scheduler 可关闭）。
      */
     public boolean hasActiveByMigrationRun(UUID migrationRunId) {
         return dsl.fetchCount(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS
                 .join(Tasks.TASKS).on(Tasks.TASKS.ID.eq(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.TASK_ID))
                 .where(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.MIGRATION_RUN_ID.eq(migrationRunId)
-                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.in("PENDING", "RUNNING"))
-                        .and(Tasks.TASKS.STATUS.in("PENDING", "QUEUED", "RUNNING")))) > 0;
+                        .and(AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.STATUS.in("PENDING", "RUNNING")
+                                .or(Tasks.TASKS.STATUS.in("PENDING", "QUEUED", "RUNNING"))))) > 0;
     }
 
     private AiMigrationVerifyRunView toView(cn.rvport.backend.jooq.tables.records.AiMigrationVerifyRunsRecord record) {

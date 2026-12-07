@@ -3,6 +3,7 @@ import { Alert, Button } from 'antd'
 
 import {
   createMigrationVerification,
+  getMigrationVerificationArtifactDownloadUrl,
   getMigrationVerifications
 } from '@/api/project/ai-migration'
 import { useSessionMutation } from '@/hooks/useSessionMutation'
@@ -15,11 +16,17 @@ import { findActiveVerification } from '../runs'
 
 import styles from '../index.module.scss'
 
-/** 后端产物类型（AiMigrationVerifyArtifacts 常量 + _V1 版本后缀）到中文名的映射。 */
+/** 后端产物类型（AiMigrationVerifyArtifacts 常量 + _V1 版本后缀）到中文名与下载 kind 的映射。 */
 const artifactLabels: Record<string, string> = {
   VERIFY_RESULT: '构建验证结论',
   VERIFY_SCAN_RESULT: '扫描结果副本',
   VERIFY_REPORT: '验证报告集'
+}
+
+/** 可下载产物类型 → 下载路由 kind（review fix round 2：结论与报告集可下载，扫描副本不在面板链接）。 */
+const downloadableKinds: Record<string, 'verify_result' | 'verify_report'> = {
+  VERIFY_RESULT: 'verify_result',
+  VERIFY_REPORT: 'verify_report'
 }
 
 const verifyStatusLabels = { PASS: '验证通过', PARTIAL: '部分通过', FAIL: '验证失败' } as const
@@ -65,14 +72,31 @@ function VerifySummary({ verification }: { verification: AiMigrationVerification
       ) : null}
       {verification.artifacts.length > 0 ? (
         <ul className={styles.verifyArtifacts} aria-label="验证产物">
-          {verification.artifacts.map((artifact) => (
-            <li key={artifact.id}>
-              <span>{artifactLabel(artifact.artifactType)}</span>
-              <span className={styles.verifyArtifactMeta}>
-                {formatDateTime(artifact.createdAt)}
-              </span>
-            </li>
-          ))}
+          {verification.artifacts.map((artifact) => {
+            const baseType = artifact.artifactType.replace(/_V\d+$/, '')
+            const downloadKind = downloadableKinds[baseType]
+            return (
+              <li key={artifact.id}>
+                <span>
+                  {downloadKind ? (
+                    <a
+                      href={getMigrationVerificationArtifactDownloadUrl(
+                        verification.id,
+                        downloadKind
+                      )}
+                    >
+                      {artifactLabel(artifact.artifactType)}
+                    </a>
+                  ) : (
+                    artifactLabel(artifact.artifactType)
+                  )}
+                </span>
+                <span className={styles.verifyArtifactMeta}>
+                  {formatDateTime(artifact.createdAt)}
+                </span>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
     </div>
