@@ -77,6 +77,28 @@ class TaskSseBrokerTests {
         verify(emitter).send(any(SseEmitter.SseEventBuilder.class));
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void removeKeepsRegistryEntryWhileOtherEmittersRemainSubscribed() throws Exception {
+        // remove 的 projectEmitters.isEmpty()==false 半边：还有其他订阅者时不删 key
+        // （无 MVC handler 的裸 SseEmitter.complete() 不派发 onCompletion，直接驱动私有 remove）
+        TaskSseBroker broker = new TaskSseBroker();
+        UUID projectId = UUID.randomUUID();
+        SseEmitter drop = broker.subscribe(projectId);
+        SseEmitter keep = broker.subscribe(projectId);
+
+        var remove = TaskSseBroker.class.getDeclaredMethod("remove", UUID.class, SseEmitter.class);
+        remove.setAccessible(true);
+        remove.invoke(broker, projectId, drop);
+
+        assertThat(emitters(broker)).containsKey(projectId);
+        assertThat(emitters(broker).get(projectId)).containsExactly(keep);
+
+        // 再移除最后一个 → key 被清理（isEmpty==true 半边）
+        remove.invoke(broker, projectId, keep);
+        assertThat(emitters(broker)).doesNotContainKey(projectId);
+    }
+
     private static TaskEventView event(UUID projectId) {
         return new TaskEventView(12L, "12", projectId, UUID.randomUUID(), "KB_SCAN", "task.progress",
                 TaskStatus.RUNNING, 50, "running", "INFO", null, "KB_SCAN", TaskEventResource.empty(),

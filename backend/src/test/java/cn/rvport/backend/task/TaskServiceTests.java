@@ -178,6 +178,34 @@ class TaskServiceTests {
     }
 
     @Test
+    void cancelDefersQueuePublishUntilAfterCommitWhenTransactionActive() {
+        // publishCancelAfterCommit：事务同步激活 → 注册 afterCommit 才发布
+        TaskService service = service();
+        TaskView running = task(UUID.randomUUID(), UUID.randomUUID(), TaskStatus.RUNNING);
+        TaskView cancelled = new TaskView(
+                running.id(), running.projectId(), running.type(), TaskStatus.CANCELLED, 0, "任务已取消，正在清理运行资源",
+                running.createdBy(), running.createdAt(), running.queuedAt(), running.startedAt(), OffsetDateTime.now(),
+                running.timeoutSeconds(), null, null, running.retryCount());
+        TaskRuntimeHandleView handle = new TaskRuntimeHandleView(
+                UUID.randomUUID(), running.id(), running.projectId(), "worker-1",
+                TaskRuntimeHandleType.TASK, TaskRuntimeHandleStatus.ACTIVE,
+                null, null, null, null, null, null, OffsetDateTime.now(), OffsetDateTime.now(), null, null, null);
+        when(projectAccessService.requireTaskAccess(running.id(), running.createdBy(), false)).thenReturn(running);
+        when(taskRepository.cancelRunning(running.id(), running.createdBy(), "USER_REQUESTED")).thenReturn(cancelled);
+        when(runtimeHandleRepository.findActiveByTaskId(running.id())).thenReturn(Optional.of(handle));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.cancel(running.id(), running.createdBy(), false);
+            verify(taskCancelQueueClient, never()).publish(any(TaskCancelQueueMessage.class));
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(taskCancelQueueClient).publish(any(TaskCancelQueueMessage.class));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
     void rejectsMissingTaskAndInvalidCreateCommand() {
         TaskService service = service();
         UUID taskId = UUID.randomUUID();
