@@ -27,6 +27,15 @@ class AiMigrationEditorHistoryServiceTests {
             mock(cn.rvport.backend.project.ProjectAccessService.class);
     private final MigrationStatusWriter statusWriter = mock(MigrationStatusWriter.class);
     private final AiMigrationRepository repository = mock(AiMigrationRepository.class);
+    private final cn.rvport.backend.source.baseline.SourceWorkspaceRepository workspaces =
+            mock(cn.rvport.backend.source.baseline.SourceWorkspaceRepository.class);
+    private final cn.rvport.backend.source.baseline.ManagedSourceGit projectGit =
+            mock(cn.rvport.backend.source.baseline.ManagedSourceGit.class);
+    private final cn.rvport.backend.source.baseline.SourceLeaseService leases =
+            mock(cn.rvport.backend.source.baseline.SourceLeaseService.class);
+    private final cn.rvport.backend.source.baseline.SourcePublicationService publications =
+            mock(cn.rvport.backend.source.baseline.SourcePublicationService.class);
+    private Path projectRepoPath;
 
     private AiMigrationHistoryService service;
     private MigrationRepoService repo;
@@ -59,12 +68,32 @@ class AiMigrationEditorHistoryServiceTests {
         when(repository.findRun(runId)).thenReturn(Optional.of(runView));
 
         repo = new MigrationRepoService(new MigrationRepoService.ProcessGitCli());
-        service = new AiMigrationHistoryService(repository, repo, access, statusWriter);
+        service = new AiMigrationHistoryService(repository, repo, access, statusWriter, null,
+                workspaces, projectGit, leases, publications);
         // workspaceRoot 注入到 tempDir（repoPathOf 用它定位 runs/{runId}）
         service.initWorkspaceRootForTest(new cn.rvport.backend.ai.migration.executor.AiMigrationExecutorProperties(
                 "container", "rvport-ai-executor:local", "rvport-ai-skills", java.time.Duration.ofHours(2),
                 1, "https://github.com/zte-riscv/rvport-skills.git", "master",
                 "/var/lib/rvport/ai-skills", "", tempDir.toString(), tempDir.toString()));
+
+        // 项目工作区夹具（真实 git 仓库，模拟项目级；默认桩：存在且 head 树同运行仓库 base）
+        projectRepoPath = tempDir.resolve("project-ws").resolve("repository.git");
+        Files.createDirectories(projectRepoPath.getParent());
+        var projectRepoService = new MigrationRepoService(new MigrationRepoService.ProcessGitCli());
+        projectRepoService.initialize(projectRepoPath);
+        Files.createDirectories(projectRepoPath.resolve("source"));
+        Files.writeString(projectRepoPath.resolve("source/a.c"), "migrated a\noriginal b\n");
+        Files.writeString(projectRepoPath.resolve("source/b.c"), "migrated b\n");
+        String projectHead = projectRepoService.commit(projectRepoPath, "manual", "init", "rvport-init", "first-init", false);
+        when(workspaces.find(project)).thenReturn(java.util.Optional.of(new cn.rvport.backend.source.baseline.SourceWorkspace(
+                project, "ARCHIVE", projectHead, projectHead, projectHead,
+                UUID.randomUUID(), UUID.randomUUID(),
+                cn.rvport.backend.source.baseline.SourceWorkspace.State.READY, 1, 1, 0,
+                projectRepoPath.toString())));
+        // 默认桩：同树（快进通过）
+        when(projectGit.prepare(any(), any(), any(), any()))
+                .thenReturn(new cn.rvport.backend.source.baseline.ManagedSourceGit.Prepared("1".repeat(40), "t1", true));
+        when(projectGit.tree(any(), any())).thenReturn("t1");
     }
 
     @Test
@@ -97,12 +126,20 @@ class AiMigrationEditorHistoryServiceTests {
 
         assertThat(result.get("baseCommit")).isEqualTo(aiCommit);
         assertThat(result.get("commit")).isNotEqualTo(aiCommit);
+        // 发布段走默认同树桩：published 占位（Task 1 语义 = false；Task 2 改 true）
+        assertThat(result.get("published")).isEqualTo("false");
         // 文件内容已写入
         assertThat(Files.readString(repoPath.resolve("source").resolve("a.c")))
                 .contains("manually edited a");
         // 提交历史含 manual 编辑提交
         var history = service.history(runId, actor, false);
         assertThat(history).anyMatch(h -> "manual".equals(h.type()) && h.current());
+    }
+
+    /** 在项目仓库打一个第三方提交并返回新 HEAD（分叉夹具辅助）。 */
+    private String projectRepoServiceCommit() throws Exception {
+        var projectRepoService = new MigrationRepoService(new MigrationRepoService.ProcessGitCli());
+        return projectRepoService.commit(projectRepoPath, "marker", "marker", "rvport-boundary", "first-init", true);
     }
 
     @Test
@@ -150,6 +187,37 @@ class AiMigrationEditorHistoryServiceTests {
                 List.of(Map.of("path", "source/a.c", "content", "x"))))
                 .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
                 .hasMessageContaining("工作区已变化");
+    }
+
+    @Test
+    void saveEditsRejectsDivergedProjectHeadAndKeepsRunCommit() throws Exception {
+        // 分叉：项目 head 被第三方推进（新增文件 + 新提交），与运行仓库编辑后树不同
+        Files.writeString(projectRepoPath.resolve("source/third.c"), "someone else pushed\n");
+        String newHead = projectRepoServiceCommit();
+        when(workspaces.find(project)).thenReturn(java.util.Optional.of(new cn.rvport.backend.source.baseline.SourceWorkspace(
+                project, "ARCHIVE", newHead, newHead, newHead,
+                UUID.randomUUID(), UUID.randomUUID(),
+                cn.rvport.backend.source.baseline.SourceWorkspace.State.READY, 2, 1, 0,
+                projectRepoPath.toString())));
+
+        var result = service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", "source/a.c", "content", "edited a\n")));
+
+        // 分叉：不发布（published=false），但运行仓库 manual 提交保留、响应带 runHead 供续传
+        assertThat(result.get("published")).isEqualTo("false");
+        assertThat(result.get("runHead")).isNotNull();
+        assertThat(repo.headHashOrThrow(repoPath)).isEqualTo(result.get("runHead"));
+        var history = service.history(runId, actor, false);
+        assertThat(history).anyMatch(h -> "manual".equals(h.type()) && h.current());
+    }
+
+    @Test
+    void saveEditsRejectsWhenProjectWorkspaceMissing() {
+        when(workspaces.find(project)).thenReturn(java.util.Optional.empty());
+        assertThatThrownBy(() -> service.saveEdits(runId, actor, false, aiCommit,
+                List.of(Map.of("path", "source/a.c", "content", "x\n"))))
+                .isInstanceOf(cn.rvport.backend.common.error.ApiException.class)
+                .extracting("code").isEqualTo("SOURCE_WORKSPACE_UNINITIALIZED");
     }
 
     @Test
