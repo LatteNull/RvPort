@@ -23,7 +23,7 @@ vi.mock('@/api/project/ai-migration', () => ({
 }))
 vi.mock('../../StageDrawer/components/TaskLogPanel', () => ({
   TaskLogPanel: ({ taskId, status }: { taskId: string; status: string }) => (
-    <section aria-label="构建验证日志">日志 {taskId} {status}</section>
+    <section aria-label="AI 构建验证日志">日志 {taskId} {status}</section>
   )
 }))
 
@@ -84,7 +84,7 @@ function render(runStatus: 'SUCCEEDED' | 'RUNNING' = 'SUCCEEDED') {
 
 it('launches a verification from a succeeded run without an active one', async () => {
   render()
-  const launch = await screen.findByRole('button', { name: '发起构建验证' })
+  const launch = await screen.findByRole('button', { name: '发起 AI 构建验证' })
   api.list.mockResolvedValue([
     makeVerification({ status: 'RUNNING', summary: null, finishedAt: null })
   ])
@@ -95,7 +95,7 @@ it('launches a verification from a succeeded run without an active one', async (
 
 it('does not offer launching while the migration run is still active', () => {
   render('RUNNING')
-  expect(screen.queryByRole('button', { name: '发起构建验证' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '发起 AI 构建验证' })).not.toBeInTheDocument()
 })
 
 it('shows the live task log while a verification is running', async () => {
@@ -104,7 +104,7 @@ it('shows the live task log while a verification is running', async () => {
   ])
   render()
   expect(await screen.findByText('验证进行中')).toBeInTheDocument()
-  expect(await screen.findByRole('region', { name: '构建验证日志' })).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'AI 构建验证日志' })).toBeInTheDocument()
   expect(screen.getByText(/日志 verify-task-1 RUNNING/)).toBeInTheDocument()
 })
 
@@ -161,6 +161,6 @@ it('shows the failure reason when a verification fails', async () => {
 it('keeps showing a loading state instead of the empty text while the list refreshes', async () => {
   api.list.mockReturnValue(new Promise(() => {}))
   render()
-  expect(await screen.findByText('正在读取构建验证记录')).toBeInTheDocument()
-  expect(screen.queryByText('尚未发起构建验证')).not.toBeInTheDocument()
+  expect(await screen.findByText('正在读取 AI 构建验证记录')).toBeInTheDocument()
+  expect(screen.queryByText('尚未发起 AI 构建验证')).not.toBeInTheDocument()
 })

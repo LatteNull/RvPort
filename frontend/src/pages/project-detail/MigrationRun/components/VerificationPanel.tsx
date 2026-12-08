@@ -132,9 +132,9 @@ export default function VerificationPanel({
   })
   const launchError = launch.isError ? '验证发起失败，请稍后重试。' : undefined
   return (
-    <section className={styles.verification} aria-label="构建验证">
+    <section className={styles.verification} aria-label="AI 构建验证">
       <div className={styles.verifyHeader}>
-        <h3>构建验证</h3>
+        <h3>AI 构建验证</h3>
         {activeVerify ? (
           <p className={styles.verifyEmpty}>验证进行中</p>
         ) : !verificationsQuery.isPending ? (
@@ -144,7 +144,7 @@ export default function VerificationPanel({
               loading={launch.isPending}
               onClick={() => launch.mutate(undefined)}
             >
-              发起构建验证
+              发起 AI 构建验证
             </Button>
           ) : null
         ) : null}
@@ -152,21 +152,21 @@ export default function VerificationPanel({
       {launchError ? <Alert type="error" title={launchError} showIcon /> : null}
       {verificationsQuery.isPending ? (
         <p className={styles.verifyEmpty} role="status">
-          正在读取构建验证记录
+          正在读取 AI 构建验证记录
         </p>
       ) : verificationsQuery.isError ? (
         <p className={styles.verifyEmpty} role="status">
-          构建验证记录读取失败，刷新运行后重试。
+          AI 构建验证记录读取失败，刷新运行后重试。
         </p>
       ) : activeVerify?.taskId ? (
         <div className={styles.verifyLog}>
           <TaskLogPanel
-            ariaLabel="构建验证日志"
+            ariaLabel="AI 构建验证日志"
             className={styles.logs}
             editorClassName={styles.logEditor}
             status={activeVerify.status}
             taskId={activeVerify.taskId}
-            title="构建验证日志"
+            title="AI 构建验证日志"
             collapsible
             onTaskCompleted={() => void verificationsQuery.refetch()}
           />
@@ -174,7 +174,7 @@ export default function VerificationPanel({
       ) : latest ? (
         <VerifySummary verification={latest} />
       ) : (
-        <p className={styles.verifyEmpty}>尚未发起构建验证</p>
+        <p className={styles.verifyEmpty}>尚未发起 AI 构建验证</p>
       )}
     </section>
   )
