@@ -51,8 +51,9 @@ RUN npm config set registry "${NPM_REGISTRY}" \
 COPY backend/executor/model-provider.mjs /root/.pi/agent/extensions/model-provider.mjs
 
 # 迁移技能构建期经 git 获取（不再随源码入库）：浅克隆默认分支最新提交 → 去 .git 与运行产物。
-# SKILLS_* 模板化（内网可换镜像仓库）：SKILLS_REVISION 缺省取远端默认分支最新（每次重建拉新代码）；
-# 也可显式传分支名或完整 SHA——传 SHA 时等值校验（上游丢提交/改写即构建失败），传分支名取该分支最新。
+# SKILLS_* 模板化（内网可换镜像仓库）：SKILLS_REVISION 缺省取远端默认分支最新；
+# CI 会显式传入解析出的 40 位 SHA，使缓存按 SHA 失效、镜像内容可追溯。
+# 也可显式传分支名——传 SHA 时等值校验（上游丢提交/改写即构建失败），传分支名取该分支最新。
 # clone 走 HTTP(S) 代理（git 不读 env 的注入需要显式 http.proxy；无代理环境留空即直连）。
 # 技能目录须可写——脚本会在自身目录下写运行期文件。来源与许可见仓库内 LICENSE、NOTICE 与 README。
 ARG SKILLS_REPO_URL=https://github.com/zte-riscv/rvport-skills.git
@@ -110,4 +111,6 @@ RUN ln -sf /usr/lib/binfmt.d /usr/bin/.binfmt-alias 2>/dev/null || true \
     && rm -f /tmp/t.c /tmp/t-x86 /tmp/t-rv
 
 WORKDIR /app
+# 记录构建期固定的技能提交，便于部署后审计（CI 传入 SKILLS_REVISION）。
+LABEL org.rvport.skills.revision="${SKILLS_REVISION}"
 ENTRYPOINT ["/opt/rvport/entrypoint.sh"]
