@@ -1,13 +1,21 @@
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button } from 'antd'
+import { isAxiosError } from 'axios'
 
 import {
   createMigrationVerification,
   getMigrationVerificationArtifactDownloadUrl,
-  getMigrationVerifications
+  getMigrationVerifications,
+  getVerificationFixDiff,
+  publishVerificationFix
 } from '@/api/project/ai-migration'
 import { useSessionMutation } from '@/hooks/useSessionMutation'
-import type { AiMigrationRun, AiMigrationVerification } from '@/types/project/ai-migration'
+import type {
+  AiMigrationFixDiff,
+  AiMigrationRun,
+  AiMigrationVerification
+} from '@/types/project/ai-migration'
 import { formatDateTime } from '@/utils/display'
 
 import { projectQueryKeys as keys } from '../../queryKeys'
@@ -31,6 +39,9 @@ const downloadableKinds: Record<string, 'verify_result' | 'verify_report'> = {
 
 const verifyStatusLabels = { PASS: '验证通过', PARTIAL: '部分通过', FAIL: '验证失败' } as const
 const verifyStatusColors = { PASS: 'success', PARTIAL: 'warning', FAIL: 'error' } as const
+
+/** 补丁展示上限（Review Focus 前端兜底）：超过即截断展示并提示。 */
+export const FIX_PATCH_DISPLAY_LIMIT = 2 * 1024 * 1024
 
 function artifactLabel(artifactType: string) {
   return artifactLabels[artifactType.replace(/_V\d+$/, '')] ?? artifactType
@@ -103,6 +114,94 @@ function VerifySummary({ verification }: { verification: AiMigrationVerification
   )
 }
 
+/** 验证修复块（修订 1）：completed 态且最新验证有修复时展示清单/补丁，按需发布到项目源码。 */
+function VerifyFix({
+  projectId,
+  verification,
+  fixDiff,
+  onPublished
+}: {
+  projectId: string
+  verification: AiMigrationVerification
+  fixDiff: AiMigrationFixDiff
+  onPublished: () => void
+}) {
+  const [publishedCommit, setPublishedCommit] = useState<string>()
+  const [publishNotice, setPublishNotice] = useState<string>()
+  const publish = useSessionMutation({
+    sessionKey: `migration-publish-fix:${projectId}:${verification.id}`,
+    active: true,
+    mutationFn: () => publishVerificationFix(verification.id),
+    onSuccess: (result) => {
+      setPublishNotice(undefined)
+      setPublishedCommit(result.projectCommit?.slice(0, 8) ?? '')
+      onPublished()
+    },
+    onError: (error) => {
+      const response = isAxiosError<{ error?: { code?: string }; code?: string }>(error)
+        ? error.response?.data
+        : undefined
+      const code = response?.error?.code ?? response?.code
+      setPublishNotice(
+        code === 'SOURCE_WORKSPACE_CHANGED'
+          ? '项目源码已前进，修复无法快进发布；请在源码管理手动处理。'
+          : code === 'AI_MIGRATION_VERIFY_NO_FIX_TO_PUBLISH'
+            ? '该验证没有可发布的修复。'
+            : (response?.error?.message ?? response?.message ?? '发布未完成，请稍后重试。')
+      )
+    }
+  })
+  const patch = fixDiff.patch ?? ''
+  const truncated = patch.length > FIX_PATCH_DISPLAY_LIMIT
+  return (
+    <div className={styles.verifyFix} aria-label="验证修复">
+      <h4 className={styles.verifyFixTitle}>验证修复</h4>
+      <p className={styles.verifyStats}>
+        构建验证修复了迁移缺陷{fixDiff.reason ? `（${fixDiff.reason}）` : ''}。发布后修复将进入项目源码。
+      </p>
+      {fixDiff.files?.length ? (
+        <ul className={styles.verifyFixFiles} aria-label="修复文件清单">
+          {fixDiff.files.map((file) => (
+            <li key={file}>{file}</li>
+          ))}
+        </ul>
+      ) : null}
+      {patch ? (
+        <details className={styles.verifyFixPatch}>
+          <summary>查看补丁</summary>
+          {truncated ? <p className={styles.verifyStats}>补丁过大，已截断展示</p> : null}
+          <pre>{truncated ? patch.slice(0, FIX_PATCH_DISPLAY_LIMIT) : patch}</pre>
+        </details>
+      ) : null}
+      {publishedCommit !== undefined ? (
+        <p className={styles.verifyPublished} role="status">
+          修复已发布到项目源码（{publishedCommit}）
+        </p>
+      ) : (
+        <>
+          {publishNotice ? (
+            <Alert
+              type={publishNotice.includes('项目源码已前进') ? 'warning' : 'info'}
+              title={publishNotice}
+              showIcon
+            />
+          ) : null}
+          <div>
+            <Button
+              type="primary"
+              size="small"
+              loading={publish.isPending}
+              onClick={() => publish.mutate(undefined)}
+            >
+              发布修复
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function VerificationPanel({
   projectId,
   migrationRun: run
@@ -131,6 +230,16 @@ export default function VerificationPanel({
     }
   })
   const launchError = launch.isError ? '验证发起失败，请稍后重试。' : undefined
+  const latestSucceeded = latest?.status === 'SUCCEEDED' && !findActiveVerification(verifications)
+  const fixDiffQuery = useQuery({
+    queryKey: [...keys.aiMigrationVerifications(projectId, run.id), latest?.id, 'fix-diff'],
+    queryFn: ({ signal }) => getVerificationFixDiff(latest!.id, signal),
+    enabled: latestSucceeded,
+    retry: false,
+    staleTime: 60_000
+  })
+  const fixDiff = fixDiffQuery.data
+  const showFix = latestSucceeded && fixDiff?.hasFixes === true && Boolean(latest)
   return (
     <section className={styles.verification} aria-label="AI 构建验证">
       <div className={styles.verifyHeader}>
@@ -172,7 +281,21 @@ export default function VerificationPanel({
           />
         </div>
       ) : latest ? (
-        <VerifySummary verification={latest} />
+        <>
+          <VerifySummary verification={latest} />
+          {showFix && fixDiff ? (
+            <VerifyFix
+              projectId={projectId}
+              verification={latest}
+              fixDiff={fixDiff}
+              onPublished={() => {
+                void client.invalidateQueries({
+                  queryKey: keys.aiMigrationVerifications(projectId, run.id)
+                })
+              }}
+            />
+          ) : null}
+        </>
       ) : (
         <p className={styles.verifyEmpty}>尚未发起 AI 构建验证</p>
       )}

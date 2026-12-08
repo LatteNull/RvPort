@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 import { renderWithQueryClient } from '@/test/test-utils'
-import type { AiMigrationVerification } from '@/types/project/ai-migration'
+import type { AiMigrationFixDiff, AiMigrationVerification } from '@/types/project/ai-migration'
 
-import { makeMigrationRun, RUN_TIME } from '../testFixtures'
+import { makeMigrationRun, RUN_TIME, samplePatch } from '../testFixtures'
 import VerificationPanel from './VerificationPanel'
 
 const api = vi.hoisted(() => ({
@@ -14,12 +14,16 @@ const api = vi.hoisted(() => ({
   downloadUrl: vi.fn(
     (verifyRunId: string, kind: string) =>
       `/api/ai-migrations/verifications/${verifyRunId}/artifacts/${kind}/download`
-  )
+  ),
+  fixDiff: vi.fn(),
+  publishFix: vi.fn()
 }))
 vi.mock('@/api/project/ai-migration', () => ({
   createMigrationVerification: api.create,
   getMigrationVerifications: api.list,
-  getMigrationVerificationArtifactDownloadUrl: api.downloadUrl
+  getMigrationVerificationArtifactDownloadUrl: api.downloadUrl,
+  getVerificationFixDiff: api.fixDiff,
+  publishVerificationFix: api.publishFix
 }))
 vi.mock('../../StageDrawer/components/TaskLogPanel', () => ({
   TaskLogPanel: ({ taskId, status }: { taskId: string; status: string }) => (
@@ -74,6 +78,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.list.mockResolvedValue([])
   api.create.mockResolvedValue({ id: 'verify-task-1', status: 'PENDING' })
+  api.fixDiff.mockResolvedValue({ hasFixes: false })
 })
 
 function render(runStatus: 'SUCCEEDED' | 'RUNNING' = 'SUCCEEDED') {
@@ -163,4 +168,67 @@ it('keeps showing a loading state instead of the empty text while the list refre
   render()
   expect(await screen.findByText('正在读取 AI 构建验证记录')).toBeInTheDocument()
   expect(screen.queryByText('尚未发起 AI 构建验证')).not.toBeInTheDocument()
+})
+
+function makeFixDiff(overrides: Partial<AiMigrationFixDiff> = {}): AiMigrationFixDiff {
+  return {
+    hasFixes: true,
+    baseRef: 'verify-base',
+    headRef: 'verify-head',
+    reason: 'AI_MIGRATION_VERIFY_TARGET_FAILED',
+    files: ['src/main.c', 'src/util.c'],
+    patch: samplePatch,
+    ...overrides
+  }
+}
+
+async function renderWithFixes(fixDiff: AiMigrationFixDiff = makeFixDiff()) {
+  api.list.mockResolvedValue([makeVerification()])
+  api.fixDiff.mockResolvedValue(fixDiff)
+  render()
+  await screen.findByText('验证通过')
+}
+
+it('lists fix files and posts publish on button click when fixes exist', async () => {
+  await renderWithFixes()
+  expect(await screen.findByText('验证修复')).toBeInTheDocument()
+  expect(
+    screen.getByText('构建验证修复了迁移缺陷（AI_MIGRATION_VERIFY_TARGET_FAILED）。发布后修复将进入项目源码。')
+  ).toBeInTheDocument()
+  expect(screen.getByText('src/main.c')).toBeInTheDocument()
+  expect(screen.getByText('src/util.c')).toBeInTheDocument()
+  expect(screen.getByText('查看补丁')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '发布修复' }))
+  await waitFor(() => expect(api.publishFix).toHaveBeenCalledExactlyOnceWith('verify-1'))
+})
+
+it('shows the published commit after a successful publish', async () => {
+  api.publishFix.mockResolvedValue({
+    published: true,
+    projectCommit: 'abcdef1234567890abcdef1234567890abcdef12',
+    sourceRevisionId: 'source-1'
+  })
+  await renderWithFixes()
+  await userEvent.click(await screen.findByRole('button', { name: '发布修复' }))
+  expect(await screen.findByText('修复已发布到项目源码（abcdef12）')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '发布修复' })).not.toBeInTheDocument()
+})
+
+it('warns when the source workspace has moved ahead on publish', async () => {
+  api.publishFix.mockRejectedValue({
+    isAxiosError: true,
+    response: { status: 409, data: { error: { code: 'SOURCE_WORKSPACE_CHANGED' } } }
+  })
+  await renderWithFixes()
+  await userEvent.click(await screen.findByRole('button', { name: '发布修复' }))
+  expect(
+    await screen.findByText('项目源码已前进，修复无法快进发布；请在源码管理手动处理。')
+  ).toBeInTheDocument()
+})
+
+it('truncates an oversized patch with a notice', async () => {
+  await renderWithFixes(makeFixDiff({ patch: 'x'.repeat(3 * 1024 * 1024) }))
+  await screen.findByText('验证修复')
+  await userEvent.click(screen.getByText('查看补丁'))
+  expect(await screen.findByText('补丁过大，已截断展示')).toBeInTheDocument()
 })

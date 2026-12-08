@@ -109,6 +109,24 @@ export interface AiMigrationVerification {
   artifacts: AiMigrationVerificationArtifact[]
 }
 
+/** 验证修复 diff 预览（后端 FixDiffView）：hasFixes=false 时后四项为 null。 */
+export interface AiMigrationFixDiff {
+  hasFixes: boolean
+  baseRef?: string | null
+  headRef?: string | null
+  reason?: string | null
+  files?: string[] | null
+  patch?: string | null
+}
+
+/** 验证修复发布结果：published=true 时携带回灌产生的项目提交。 */
+export interface AiMigrationFixPublishResult {
+  published: boolean
+  projectCommit?: string
+  sourceRevisionId?: string
+  message?: string
+}
+
 export type AiMigrationResultStatus = 'DONE' | 'NO_WORK_NEEDED' | 'PENDING'
 
 export interface AiMigrationResultEntry {

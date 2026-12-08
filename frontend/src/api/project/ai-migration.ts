@@ -5,6 +5,8 @@ import type {
   AiMigrationDownloadKind,
   AiMigrationEdit,
   AiMigrationEditorWorkspace,
+  AiMigrationFixDiff,
+  AiMigrationFixPublishResult,
   AiMigrationHistoryEntry,
   AiMigrationRollbackRequest,
   AiMigrationRollbackResponse,
@@ -87,6 +89,23 @@ export function getMigrationVerificationArtifactDownloadUrl(
   kind: 'verify_result' | 'verify_scan_result' | 'verify_report'
 ) {
   return `/api/ai-migrations/verifications/${verifyRunId}/artifacts/${kind}/download`
+}
+
+/** 构建验证修复 diff 预览（verifiedHead..HEAD 区间补丁；hasFixes=false 时后四项为 null）。 */
+export function getVerificationFixDiff(verifyRunId: string, signal?: AbortSignal) {
+  return request.get<AiMigrationFixDiff>(`/ai-migrations/verifications/${verifyRunId}/fix-diff`, {
+    signal,
+    suppressErrorToast: true
+  })
+}
+
+/** 发布验证修复到项目源码（快进守卫：分叉/无可发布修复均为 409，错误码见 body）。 */
+export function publishVerificationFix(verifyRunId: string) {
+  return request.post<AiMigrationFixPublishResult>(
+    `/ai-migrations/verifications/${verifyRunId}/publish-fix`,
+    {},
+    { suppressErrorToast: true }
+  )
 }
 
 export function getAiMigrationHistory(runId: string, signal?: AbortSignal) {
