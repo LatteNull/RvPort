@@ -11,12 +11,16 @@ on:
 #   2. unittest  — 各组件单元测试与覆盖率门槛（90% 行/分支）
 #   3. compile   — 各组件生产构建校验
 #   4. build     — 构建镜像（push 事件推送 GHCR；PR 事件仅构建不推送）
-#   5. deploy    — 部署 dev / test（并行，需 environment 人工审批）
+#   5. reset     — dev / test PostgreSQL 备份+清库（独立审批，与 deploy 无依赖）
+#   6. deploy    — 部署 dev / test（并行，需 environment 人工审批）
 #
 # 触发策略：
-#   - push（任意分支）：跑完 1→5，build 推送镜像，deploy 等待人工审批
-#   - pull_request    ：只跑 1→4 的构建校验，不推送镜像，不出现 deploy
+#   - push（任意分支）：跑完 1→4，build 推送镜像，reset/deploy 等待人工审批
+#   - pull_request    ：只跑 1→4 的构建校验，不推送镜像，不出现 reset/deploy
 #   - workflow_dispatch：同 push
+#
+# reset 与 deploy 相互独立：可先批准 reset_postgres_dev/test 完成备份+清库，
+# 之后再批准 dev/test 执行部署；两者仅共用 concurrency 组以避免并发交错。
 # ============================================================================
 
 env:
@@ -434,7 +438,190 @@ jobs:
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
   # ==========================================================================
-  # 阶段 5 — deploy（并行，需 environment 人工审批）
+  # 阶段 5 — reset（依赖 build 仅用于与 deploy 同层展示，需 environment 人工审批）
+  #   审批通过后只做：备份 PostgreSQL 到 /tmp → 停止该环境 → 删除 PG 数据卷。
+  #   不做部署，备份保留不删除；之后可再单独批准 dev/test 执行部署。
+  # ==========================================================================
+  reset-postgres-dev:
+    name: Reset PostgreSQL / dev
+    # 依赖 build 只为与 deploy 同层展示；reset 自身不需要镜像，也不依赖 deploy。
+    needs: build
+    # 与 deploy 无依赖：单独出现在审批面板，可先批准 reset、稍后再批准 deploy。
+    if: needs.build.result == 'success' && github.event_name != 'pull_request'
+    runs-on: self-hosted
+    environment: reset_postgres_dev
+    # 与 deploy-dev 共用串行组，避免 reset 与 deploy 并发交错。
+    concurrency:
+      group: rvport-env-dev
+      cancel-in-progress: false
+    env:
+      DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
+      PROJECT: ryport-dev
+    steps:
+      - name: Confirm target
+        run: |
+          echo "重置目标: dev PostgreSQL（仅备份与清库，不部署）"
+          echo "部署目录: ${DEPLOY_DIR}"
+          echo "备份目录: /tmp（保留不删除）"
+
+      - name: Pre-check deployment files
+        run: |
+          cd "${DEPLOY_DIR}"
+          for f in .env docker-compose.yml; do
+            if [ ! -f "${f}" ]; then
+              echo "::error:: 缺少 ${DEPLOY_DIR}/${f}，请先完成一次部署"
+              exit 1
+            fi
+          done
+          echo "[OK] .env 与 docker-compose.yml 存在"
+
+      - name: Ensure infra network exists
+        run: |
+          NET="${PROJECT}-infra"
+          if docker network inspect "${NET}" >/dev/null 2>&1; then
+            echo "[OK] 网络 ${NET} 已存在，保持不变"
+          else
+            docker network create "${NET}"
+            echo "[OK] 网络 ${NET} 已创建"
+          fi
+
+      - name: Backup and clear PostgreSQL
+        run: |
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+          user=$(sed -n 's/^POSTGRES_USER=//p' .env | tail -n1)
+          vol=$(sed -n 's/^RVPORT_POSTGRES_DATA_VOLUME=//p' .env | tail -n1)
+          [ -n "${user}" ] || { echo "::error:: .env 缺少 POSTGRES_USER"; exit 1; }
+          vol=${vol:-${PROJECT}_rvport-postgres-data}
+          echo "POSTGRES_USER=${user}"
+          echo "PG 数据卷=${vol}"
+
+          # 备份前确保 postgres 在线；--wait 等待健康检查通过。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            up -d --wait --wait-timeout 180 postgres
+
+          umask 077
+          backup="/tmp/${PROJECT}_pg_$(date +%Y%m%d-%H%M%S).sql"
+          partial="${backup}.partial"
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            exec -T postgres pg_dumpall -U "${user}" > "${partial}"
+          if [ ! -s "${partial}" ] || ! grep -q "PostgreSQL database cluster dump complete" "${partial}"; then
+            rm -f "${partial}"
+            echo "::error:: 备份不完整，已中止（未删除任何数据）"
+            exit 1
+          fi
+          mv "${partial}" "${backup}"
+          sha256sum "${backup}"
+          echo "::notice::PostgreSQL 备份文件（保留不删除）: ${backup}"
+
+          # 先停整个环境再删卷；down 不带 -v，避免连带删除其他数据卷。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" down
+          if docker volume inspect "${vol}" >/dev/null 2>&1; then
+            docker volume rm "${vol}"
+            echo "[OK] 已删除数据卷 ${vol}"
+          else
+            echo "[WARN] 数据卷 ${vol} 不存在，跳过删除"
+          fi
+
+      - name: Summary
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "  dev PostgreSQL 已清空（该环境已停止）"
+          echo "  备份: ls -lh /tmp/${PROJECT}_pg_*.sql"
+          echo "  下一步: 在审批面板批准 dev 执行部署（空库由 Liquibase 重建）"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  reset-postgres-test:
+    name: Reset PostgreSQL / test
+    # 依赖 build 只为与 deploy 同层展示；reset 自身不需要镜像，也不依赖 deploy。
+    needs: build
+    # 与 deploy 无依赖：单独出现在审批面板，可先批准 reset、稍后再批准 deploy。
+    if: needs.build.result == 'success' && github.event_name != 'pull_request'
+    runs-on: self-hosted
+    environment: reset_postgres_test
+    # 与 deploy-test 共用串行组，避免 reset 与 deploy 并发交错。
+    concurrency:
+      group: rvport-env-test
+      cancel-in-progress: false
+    env:
+      DEPLOY_DIR: /opt/ryport/deploy/ryport-test
+      PROJECT: ryport-test
+    steps:
+      - name: Confirm target
+        run: |
+          echo "重置目标: test PostgreSQL（仅备份与清库，不部署）"
+          echo "部署目录: ${DEPLOY_DIR}"
+          echo "备份目录: /tmp（保留不删除）"
+
+      - name: Pre-check deployment files
+        run: |
+          cd "${DEPLOY_DIR}"
+          for f in .env docker-compose.yml; do
+            if [ ! -f "${f}" ]; then
+              echo "::error:: 缺少 ${DEPLOY_DIR}/${f}，请先完成一次部署"
+              exit 1
+            fi
+          done
+          echo "[OK] .env 与 docker-compose.yml 存在"
+
+      - name: Ensure infra network exists
+        run: |
+          NET="${PROJECT}-infra"
+          if docker network inspect "${NET}" >/dev/null 2>&1; then
+            echo "[OK] 网络 ${NET} 已存在，保持不变"
+          else
+            docker network create "${NET}"
+            echo "[OK] 网络 ${NET} 已创建"
+          fi
+
+      - name: Backup and clear PostgreSQL
+        run: |
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+          user=$(sed -n 's/^POSTGRES_USER=//p' .env | tail -n1)
+          vol=$(sed -n 's/^RVPORT_POSTGRES_DATA_VOLUME=//p' .env | tail -n1)
+          [ -n "${user}" ] || { echo "::error:: .env 缺少 POSTGRES_USER"; exit 1; }
+          vol=${vol:-${PROJECT}_rvport-postgres-data}
+          echo "POSTGRES_USER=${user}"
+          echo "PG 数据卷=${vol}"
+
+          # 备份前确保 postgres 在线；--wait 等待健康检查通过。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            up -d --wait --wait-timeout 180 postgres
+
+          umask 077
+          backup="/tmp/${PROJECT}_pg_$(date +%Y%m%d-%H%M%S).sql"
+          partial="${backup}.partial"
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            exec -T postgres pg_dumpall -U "${user}" > "${partial}"
+          if [ ! -s "${partial}" ] || ! grep -q "PostgreSQL database cluster dump complete" "${partial}"; then
+            rm -f "${partial}"
+            echo "::error:: 备份不完整，已中止（未删除任何数据）"
+            exit 1
+          fi
+          mv "${partial}" "${backup}"
+          sha256sum "${backup}"
+          echo "::notice::PostgreSQL 备份文件（保留不删除）: ${backup}"
+
+          # 先停整个环境再删卷；down 不带 -v，避免连带删除其他数据卷。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" down
+          if docker volume inspect "${vol}" >/dev/null 2>&1; then
+            docker volume rm "${vol}"
+            echo "[OK] 已删除数据卷 ${vol}"
+          else
+            echo "[WARN] 数据卷 ${vol} 不存在，跳过删除"
+          fi
+
+      - name: Summary
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "  test PostgreSQL 已清空（该环境已停止）"
+          echo "  备份: ls -lh /tmp/${PROJECT}_pg_*.sql"
+          echo "  下一步: 在审批面板批准 test 执行部署（空库由 Liquibase 重建）"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  # ==========================================================================
+  # 阶段 6 — deploy（并行，需 environment 人工审批）
   # ==========================================================================
   deploy-dev:
     name: Deploy / dev
@@ -444,6 +631,10 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: dev
+    # 与 reset-postgres-dev 共用串行组，避免 reset 与 deploy 并发交错。
+    concurrency:
+      group: rvport-env-dev
+      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
       PROJECT: ryport-dev
@@ -589,6 +780,10 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: test
+    # 与 reset-postgres-test 共用串行组，避免 reset 与 deploy 并发交错。
+    concurrency:
+      group: rvport-env-test
+      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-test
       PROJECT: ryport-test
