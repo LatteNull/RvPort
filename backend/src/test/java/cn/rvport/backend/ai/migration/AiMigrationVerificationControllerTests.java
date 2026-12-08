@@ -54,7 +54,8 @@ class AiMigrationVerificationControllerTests {
 
     final AiMigrationService service = mock(AiMigrationService.class);
     final AiMigrationHistoryService historyService = mock(AiMigrationHistoryService.class);
-    final AiMigrationController controller = new AiMigrationController(service, historyService);
+    final AiMigrationController controller = new AiMigrationController(service, historyService,
+            mock(AiMigrationVerifyFixService.class));
     final UUID projectId = UUID.randomUUID();
     final UUID migrationRunId = UUID.randomUUID();
     final UUID verifyRunId = UUID.randomUUID();
@@ -116,6 +117,24 @@ class AiMigrationVerificationControllerTests {
         assertThat(response.data().status()).isEqualTo("FAILED");
         assertThat(response.data().artifacts()).isEmpty();
         verify(service).getVerification(verifyRunId, actor, false);
+    }
+
+    @Test
+    void fixDiffEndpointDelegatesToFixService() {
+        // 直接构造的 fixService mock（类字段 mock 的是 Controller 的其余依赖）
+        var fixService = mock(AiMigrationVerifyFixService.class);
+        var fixController = new AiMigrationController(service, historyService, fixService);
+        when(fixService.fixDiff(verifyRunId, actor, false))
+                .thenReturn(new AiMigrationVerifyFixService.FixDiffView(true, "base", "head", "FAIL: x",
+                        List.of("source.c"), "diff --git a/source.c b/source.c"));
+
+        ApiResponse<AiMigrationVerifyFixService.FixDiffView> response =
+                fixController.fixDiff(principal, verifyRunId, request);
+
+        assertThat(response.data().hasFixes()).isTrue();
+        assertThat(response.data().baseRef()).isEqualTo("base");
+        assertThat(response.data().files()).containsExactly("source.c");
+        verify(fixService).fixDiff(verifyRunId, actor, false);
     }
 
     // ---------- 下载端点（review fix round 2：VERIFY_* 三类产物可下载） ----------
@@ -230,7 +249,8 @@ class AiMigrationVerificationControllerTests {
 
         @Bean
         AiMigrationController aiMigrationController(AiMigrationService aiMigrationService) {
-            return new AiMigrationController(aiMigrationService, mock(AiMigrationHistoryService.class));
+            return new AiMigrationController(aiMigrationService, mock(AiMigrationHistoryService.class),
+                    mock(AiMigrationVerifyFixService.class));
         }
 
         @Bean

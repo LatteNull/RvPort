@@ -29,10 +29,13 @@ public class AiMigrationController {
 
     private final AiMigrationService aiMigrationService;
     private final AiMigrationHistoryService historyService;
+    private final AiMigrationVerifyFixService verifyFixService;
 
-    public AiMigrationController(AiMigrationService aiMigrationService, AiMigrationHistoryService historyService) {
+    public AiMigrationController(AiMigrationService aiMigrationService, AiMigrationHistoryService historyService,
+            AiMigrationVerifyFixService verifyFixService) {
         this.aiMigrationService = aiMigrationService;
         this.historyService = historyService;
+        this.verifyFixService = verifyFixService;
     }
 
     /** 发起构建验证（change add-ai-migration-verification）：仅对 SUCCEEDED 迁移运行放行，返回任务。 */
@@ -72,6 +75,18 @@ public class AiMigrationController {
     ) {
         return ApiResponse.ok(
                 aiMigrationService.getVerification(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 构建验证修复 diff 预览（修订 1：verifiedHead..HEAD 区间的修复提交提取）。归属校验同详情。 */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}/fix-diff")
+    public ApiResponse<AiMigrationVerifyFixService.FixDiffView> fixDiff(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                verifyFixService.fixDiff(verifyRunId, principal.id(), principal.superAdmin()),
                 TraceIdFilter.currentTraceId(request));
     }
 

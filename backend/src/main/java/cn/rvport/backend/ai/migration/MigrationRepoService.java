@@ -121,6 +121,15 @@ public final class MigrationRepoService {
         return git.read(repo, "show", "--format=", commit);
     }
 
+    /**
+     * sinceRef..HEAD 区间的完整补丁（git diff 带上下文，多提交聚合为单一 diff——
+     * 与 {@link #commitPatch} 的单提交视角互补；verify 修复通道提取 verifiedHead..HEAD 用）。
+     */
+    String rangePatch(Path repo, String sinceRef) throws IOException, InterruptedException {
+        requireSafeRef(sinceRef);
+        return git.read(repo, "diff", sinceRef, "HEAD");
+    }
+
     /** 校验 ref 形态（哈希/分支名白名单，防参数注入）。 */
     private static void requireSafeRef(String ref) {
         if (ref == null || !ref.matches("[0-9a-fA-F]{6,64}|HEAD|master")) {

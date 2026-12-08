@@ -89,4 +89,45 @@ public class AiMigrationWorkspaceGateway {
             return null;
         }
     }
+
+    /**
+     * 修复提交提取（修订 1 切片 2）：verify run 仓库内 verifiedHead..HEAD 区间的修复改动。
+     *
+     * <p>verifiedHead 是发起验证时的 run 仓库 HEAD（Task 1 写入 run summary）；pi 修复通道在
+     * 容器内提交的修复即该基线之后的新提交。不解析 reflow.files 做文件级过滤——区间内全部
+     * 新提交即修复内容，语义精确且免文件匹配漂移。
+     *
+     * <p>无基线（旧 run 无 verifiedHead 键）或 HEAD 未前进（agent 改了没提交/无改动）返回
+     * hasFixes=false，后四项（baseRef/headRef/reason/files/patch）为 null。
+     */
+    public AiMigrationVerifyFixService.FixDiffView reflowFixPatch(AiMigrationVerifyRunView run) {
+        Object raw = run.summary() == null ? null : run.summary().get("verifiedHead");
+        String verifiedHead = raw == null ? "" : String.valueOf(raw).trim();
+        // "null"：summary JSON 往返把 null 键序列化为字符串的防御（也统一覆盖 blank）
+        if (verifiedHead.isEmpty() || "null".equals(verifiedHead)) {
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        }
+        try {
+            Path repo = repoPath(run.migrationRunId());
+            String head = migrationRepoService.headHashOrThrow(repo);
+            if (head.equals(verifiedHead)) {
+                return AiMigrationVerifyFixService.FixDiffView.noFixes();
+            }
+            List<String> files = migrationRepoService.changedFiles(repo, verifiedHead);
+            String patch = migrationRepoService.rangePatch(repo, verifiedHead);
+            if (files.isEmpty()) {
+                return AiMigrationVerifyFixService.FixDiffView.noFixes();
+            }
+            Object reason = run.summary().get("failureReason");
+            return new AiMigrationVerifyFixService.FixDiffView(true, verifiedHead, head,
+                    reason == null ? null : String.valueOf(reason), files, patch);
+        } catch (IOException | RuntimeException failure) {
+            // ProcessGitCli 对非零退出抛 IllegalStateException（仓库损坏/基线不可达）——
+            // 读不出修复区间即无修复可预览，与发起链 migrationArtifactCommitExists 同口径 fail-open。
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        }
+    }
 }
