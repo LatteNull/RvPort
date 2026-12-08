@@ -6,6 +6,16 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class ReviewSnapshotFactoryTests {
+    @Test void previouslyKeptScannerItemCannotReenterAnEmptyCandidateSelection() {
+        var row=fact("KB_FINDING");
+        var oldItem=items(List.of(row),null,List.of()).getFirst();
+        var previous=new HashMap<>(old(oldItem));previous.put("reviewState","TO_FIX");
+        var selected=new ReportInputSelectionPolicy.Selection(project,source,"new-policy",List.of(
+                new ReportInputSelectionPolicy.Source("KB_FINDING",run,"SUCCEEDED","v2",null,Map.of(),List.of(row),List.of())));
+        assertThat(factory.create(selected,fixed,actor,base(source),List.of(previous))).isEmpty();
+        assertThat(previous).containsEntry("reviewState","TO_FIX");
+        assertThat(selected.sources().getFirst().findings()).containsExactly(row);
+    }
     final UUID source=UUID.randomUUID(), project=UUID.randomUUID(), actor=UUID.randomUUID(), report=UUID.randomUUID(), run=UUID.randomUUID();
     final ReportSourceSnapshotService.File file=new ReportSourceSnapshotService.File("key","src/a.c","hash",20,UUID.randomUUID(),true,null);
     final ReportSourceSnapshotService.Manifest fixed=new ReportSourceSnapshotService.Manifest(source,"digest",List.of(file),null);

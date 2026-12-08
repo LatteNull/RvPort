@@ -273,6 +273,12 @@ class SkillRepositoryTests {
         assertThatThrownBy(() -> cli.run(work, java.time.Duration.ofMillis(200),
                 "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "slow"))
                 .hasMessageContaining("GIT_TIMEOUT");
+
+        // 零预算仍可能遇到已退出的真实 git；使用未完成进程确定性覆盖超时。
+        String slowGit = fakeGitOnPath("exec sleep 30");
+        assertThatThrownBy(() -> runWithEnv("PATH", slowGit,
+                () -> { cli.run(work, java.time.Duration.ZERO, "status"); return null; }))
+                .hasMessageContaining("GIT_TIMEOUT");
     }
 
     @Test

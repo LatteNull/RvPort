@@ -25,7 +25,8 @@ public record ReportAiBatchPlan(String digest,List<List<ReviewItemSnapshot>> bat
         var canonical=mapper.copy().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
         var ordered=new ReportReviewManifest(manifest.projectId(),manifest.sourceRevisionId(),manifest.contextHash(),manifest.mode(),
                 manifest.selection(),manifest.source(),manifest.items().stream().sorted(Comparator.comparing(item->item.id().toString())).toList(),
-                manifest.baseReportId(),manifest.baseReviewRevision(),manifest.sourceMetadata(),manifest.displayEvidence());
+                manifest.baseReportId(),manifest.baseReviewRevision(),manifest.sourceMetadata(),manifest.displayEvidence(),
+                manifest.baseMigrationProjectionVersion(),manifest.policyVersion());
         return new ReportAiBatchPlan(hash(canonical,Map.of("protocol",ReportAiBudget.PROTOCOL,"reader",ReportAiBudget.READER,
                 "readerDigest",readerDigest(),"budget",budget,"manifest",ordered,"ids",expected.stream().map(ReviewItemSnapshot::id).toList())),List.copyOf(batches),expected.size());
     }

@@ -256,6 +256,20 @@ public class KbScanRepository {
                 .fetchOne(0, long.class);
     }
 
+    public KbFindingCounts findingCounts(UUID scanRunId) {
+        var category = KbCandidatePolicy.category(FINDINGS.EVIDENCE, FINDINGS.SEVERITY);
+        var record = dsl.select(DSL.count(),
+                        DSL.count().filterWhere(category.eq("CANDIDATES")),
+                        DSL.count().filterWhere(category.eq("EXCLUDED")),
+                        DSL.count().filterWhere(category.eq("HINTS")),
+                        DSL.count().filterWhere(KbCandidatePolicy.uncertainCondition(FINDINGS.EVIDENCE, FINDINGS.SEVERITY)),
+                        DSL.count().filterWhere(category.eq("CANDIDATES").and(
+                                KbCandidatePolicy.jsonEquals(FINDINGS.EVIDENCE, "blocking", "true"))))
+                .from(FINDINGS).where(FINDINGS.SCAN_RUN_ID.eq(scanRunId)).fetchSingle();
+        return new KbFindingCounts(KbCandidatePolicy.VERSION, record.value1(), record.value2(), record.value3(),
+                record.value4(), record.value5(), record.value6());
+    }
+
     public List<FindingView> listFindingViews(UUID scanRunId, FindingListRequest request) {
         int page = request.normalizedPage();
         int pageSize = request.normalizedPageSize();
@@ -413,6 +427,9 @@ public class KbScanRepository {
 
     private Condition findingFilter(UUID scanRunId, FindingListRequest request) {
         Condition condition = FINDINGS.SCAN_RUN_ID.eq(scanRunId);
+        var view = request.normalizedView();
+        if (view != KbCandidatePolicy.View.ALL) condition = condition.and(
+                KbCandidatePolicy.category(FINDINGS.EVIDENCE, FINDINGS.SEVERITY).eq(view.name()));
         condition = textEquals(condition, FINDINGS.RULE_ID, request.ruleId());
         condition = textEquals(condition, FINDINGS.CATEGORY, request.category());
         condition = textEquals(condition, FINDINGS.SEVERITY, request.severity());
@@ -437,7 +454,7 @@ public class KbScanRepository {
             default -> throw new IllegalArgumentException("Unsupported finding sort field: " + request.sortBy());
         };
         if (field == null) {
-            return List.of(riskRank(FINDINGS.SEVERITY).desc(), FINDINGS.FILE_PATH.asc().nullsLast(), FINDINGS.LINE_START.asc().nullsLast());
+            return List.of(riskRank(FINDINGS.SEVERITY).desc(), FINDINGS.FILE_PATH.asc().nullsLast(), FINDINGS.LINE_START.asc().nullsLast(), FINDINGS.ID.asc());
         }
         return List.of(sort(field, request.sortDirection()), FINDINGS.ID.asc());
     }

@@ -231,15 +231,16 @@ public class KbScanService {
                         == cn.rvport.backend.analysis.AnalysisInputPlan.InputOrigin.BUILD_ARTIFACTS;
             }
         }
-        return KbScanResponse.from(run, selection, enhancement);
+        return KbScanResponse.from(run, selection, enhancement, kbScanRepository.findingCounts(run.id()));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PageResponse<FindingResponse> findings(UUID scanId, FindingListRequest request, UUID actorUserId, boolean superAdmin) {
         KbScanView run = requireAccessibleRun(scanId, actorUserId, superAdmin);
         int page = request.normalizedPage();
         int pageSize = request.normalizedPageSize();
         try {
+            request.normalizedView();
             long total = kbScanRepository.countFindings(run.id(), request);
             List<FindingView> rawViews = kbScanRepository.listFindingViews(run.id(), request);
             List<UUID> findingIds = rawViews.stream().map(FindingView::id).toList();

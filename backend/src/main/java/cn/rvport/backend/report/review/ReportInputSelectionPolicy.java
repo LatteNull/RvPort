@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReportInputSelectionPolicy {
-    public static final String POLICY_VERSION="report-input-v2";
+    public static final String POLICY_VERSION="report-input-v3:" + cn.rvport.backend.kb.KbCandidatePolicy.VERSION;
     private final KbScanContextService contexts;
     private final ProjectRuntimeEnvironmentRepository environments;
     private final BuildValidationRepository builds;
@@ -115,6 +115,7 @@ public class ReportInputSelectionPolicy {
         List<Map<String,Object>> findings=sources.findings(type,id);
         List<Map<String,Object>> candidates=new ArrayList<>();
         for(Map<String,Object> finding:findings) {
+            if (type.equals("KB_FINDING") && !cn.rvport.backend.kb.KbCandidatePolicy.candidate(finding)) continue;
             var candidate=new LinkedHashMap<>(finding);
             if(type.equals("DEPENDENCY_RESULT")) {
                 var decision=DependencyReviewPolicy.decide(enumValue(DependencyTargetMatchStatus.class,finding.get("targetMatchStatus")),
