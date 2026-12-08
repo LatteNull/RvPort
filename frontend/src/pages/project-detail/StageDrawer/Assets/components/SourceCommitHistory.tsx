@@ -16,7 +16,8 @@ const origins: Record<string, string> = {
   IMPORT: '源码导入',
   MANUAL_REPAIR: '人工修复',
   AI_REPAIR: 'AI 修复',
-  AI_REVERT: 'AI 修复回滚'
+  AI_REVERT: 'AI 修复回滚',
+  VERIFY_REPAIR: 'AI 构建验证修复'
 }
 
 export function SourceCommitHistory({
