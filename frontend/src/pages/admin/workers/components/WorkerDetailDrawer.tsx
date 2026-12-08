@@ -7,6 +7,7 @@ import { cancelAdminWorkerTask, getAdminWorker } from '@/api/admin/workers'
 import BaseDrawer from '@/components/BaseDrawer'
 import ContentState from '@/components/ContentState'
 import { useSessionMutation } from '@/hooks/useSessionMutation'
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 import type { WorkerInstance, WorkerTask } from '@/types/admin/workers'
 import { formatDateTime, getTaskStatusPresentation } from '@/utils/display'
 import { feedback } from '@/utils/feedback'
@@ -110,6 +111,7 @@ export default function WorkerDetailDrawer({
 
   return (
     <BaseDrawer
+      size={WORKFLOW_DRAWER_WIDTHS.wide}
       extra={
         <Button
           aria-label="刷新 Worker 详情"
@@ -150,10 +152,11 @@ export default function WorkerDetailDrawer({
             <h3>实例信息</h3>
             <Descriptions
               bordered
-              column={1}
+              column={{ xs: 1, sm: 2 }}
               items={[
                 {
                   key: 'instanceId',
+                  span: 'filled',
                   label: '实例 ID',
                   children: <span className={styles.fullValue}>{worker.instanceId}</span>
                 },

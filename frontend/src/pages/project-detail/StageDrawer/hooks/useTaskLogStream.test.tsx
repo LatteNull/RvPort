@@ -107,6 +107,76 @@ describe('useTaskLogStream', () => {
     expect(MockEventSource.instances[0].close).toHaveBeenCalledOnce()
   })
 
+  it('finishes a live transcript from its cursor and replays a finished task without subscribing', async () => {
+    const createReader = () => {
+      let transcript = ''
+      return (chunk: string) => (transcript += chunk)
+    }
+    getProjectTaskLogIncrements
+      .mockResolvedValueOnce(response(4, 'one'))
+      .mockResolvedValueOnce(response(7, 'two'))
+      .mockResolvedValueOnce(response(7, 'onetwo'))
+    const { result, rerender, unmount } = renderHook(
+      ({ terminal }) =>
+        useTaskLogStream({ enabled: true, taskId: 'task-1', terminal, createReader }),
+      { wrapper: createWrapper(), initialProps: { terminal: false } }
+    )
+    await waitFor(() => expect(result.current.transcript).toBe('one'))
+    rerender({ terminal: true })
+    await waitFor(() => expect(result.current.transcript).toBe('onetwo'))
+    expect(MockEventSource.instances[0].close).toHaveBeenCalledOnce()
+    expect(getProjectTaskLogIncrements).toHaveBeenNthCalledWith(2, 'task-1', {
+      afterEventId: 4,
+      limit: 500
+    })
+    unmount()
+    const replay = renderHook(
+      () => useTaskLogStream({ enabled: true, taskId: 'task-1', terminal: true, createReader }),
+      { wrapper: createWrapper() }
+    )
+    await waitFor(() => expect(replay.result.current.transcript).toBe('onetwo'))
+    expect(MockEventSource.instances).toHaveLength(1)
+    replay.unmount()
+  })
+
+  it('discards a late tail read after switching tasks and falls back on a tail request error', async () => {
+    let resolveOld!: (value: string) => void
+    const snapshot = vi
+      .fn<(id: string, signal: AbortSignal) => Promise<string>>()
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve
+          })
+      )
+    getProjectTaskLogIncrements.mockResolvedValueOnce(response(4, 'new task'))
+    const createReader = () => (chunk: string) => chunk
+    const page = renderHook(
+      ({ taskId }) =>
+        useTaskLogStream({
+          taskId,
+          enabled: true,
+          terminal: true,
+          createReader,
+          readTerminalSnapshot: snapshot
+        }),
+      { initialProps: { taskId: 'old' }, wrapper: createWrapper() }
+    )
+    const signal = snapshot.mock.calls[0][1]
+    snapshot.mockRejectedValueOnce(new Error('unavailable'))
+    page.rerender({ taskId: 'new' })
+    expect(signal.aborted).toBe(true)
+    await waitFor(() => expect(page.result.current.transcript).toBe('new task'))
+    await act(async () => resolveOld('old task'))
+    expect(page.result.current.transcript).toBe('new task')
+    expect(page.result.current.error).toBeNull()
+    expect(getProjectTaskLogIncrements).toHaveBeenCalledExactlyOnceWith('new', {
+      afterEventId: 0,
+      limit: 500
+    })
+    expect(MockEventSource.instances).toHaveLength(0)
+  })
+
   it('keeps the successful cursor when a later increment fails and exposes retry', async () => {
     getProjectTaskLogIncrements
       .mockResolvedValueOnce(response(4, 'kept\n'))
@@ -131,6 +201,116 @@ describe('useTaskLogStream', () => {
     act(() => result.current.retry())
     await waitFor(() => expect(result.current.cursor).toBe(7))
     expect(result.current.buffers.stdout).toBe('kept\nrecovered\n')
+  })
+
+  it.each([true, false])(
+    'reuses the finished transcript in the same session (snapshot=%s)',
+    async (fast) => {
+      const snapshot = vi.fn(async (): Promise<string | undefined> =>
+        fast ? 'one two' : undefined
+      )
+      const createReader = () => {
+        let text = ''
+        return (chunk: string) => (text += chunk)
+      }
+      getProjectTaskLogIncrements
+        .mockResolvedValueOnce(response(1, 'one ', true))
+        .mockResolvedValueOnce(response(2, 'two'))
+      const wrapper = createWrapper()
+      const open = () =>
+        renderHook(
+          () =>
+            useTaskLogStream({
+              enabled: true,
+              terminal: true,
+              taskId: 'history',
+              createReader,
+              readTerminalSnapshot: snapshot
+            }),
+          { wrapper }
+        )
+      const first = open()
+      await waitFor(() => expect(first.result.current.transcript).toBe('one two'))
+      first.unmount()
+      const second = open()
+      await waitFor(() => expect(second.result.current.transcript).toBe('one two'))
+      expect(snapshot).toHaveBeenCalledTimes(1)
+      expect(getProjectTaskLogIncrements).toHaveBeenCalledTimes(fast ? 0 : 2)
+      snapshot.mockResolvedValueOnce('new session')
+      await act(async () => advanceAuthSession())
+      await waitFor(() => expect(second.result.current.transcript).toBe('new session'))
+      expect(MockEventSource.instances).toHaveLength(0)
+    }
+  )
+
+  it('retries a denied snapshot explicitly without starting a full replay', async () => {
+    const denied = Object.assign(new Error('denied'), {
+      isAxiosError: true,
+      response: { status: 403 }
+    })
+    const snapshot = vi.fn().mockRejectedValueOnce(denied).mockResolvedValueOnce('recovered')
+    const page = renderHook(
+      () =>
+        useTaskLogStream({
+          enabled: true,
+          terminal: true,
+          taskId: 'history',
+          readTerminalSnapshot: snapshot
+        }),
+      { wrapper: createWrapper() }
+    )
+    await waitFor(() => expect(page.result.current.error).toBe(denied))
+    expect(snapshot).toHaveBeenCalledOnce()
+    act(() => page.result.current.retry())
+    await waitFor(() => expect(page.result.current.transcript).toBe('recovered'))
+    expect(getProjectTaskLogIncrements).not.toHaveBeenCalled()
+    expect(MockEventSource.instances).toHaveLength(0)
+  })
+
+  it.each([403, 404])('pauses automatic reads after HTTP %s until manual retry', async (status) => {
+    vi.useFakeTimers()
+    const denied = Object.assign(new Error('denied'), { isAxiosError: true, response: { status } })
+    getProjectTaskLogIncrements
+      .mockResolvedValueOnce(response(1, 'first'))
+      .mockRejectedValueOnce(denied)
+      .mockResolvedValueOnce(response(2, 'next'))
+    const page = renderHook(() => useTaskLogStream({ enabled: true, taskId: 'task-1' }), {
+      wrapper: createWrapper()
+    })
+    await vi.waitFor(() => expect(page.result.current.cursor).toBe(1))
+    act(() =>
+      MockEventSource.instances[0].emit('task.log.updated', { taskId: 'task-1', latestEventId: 2 })
+    )
+    await vi.waitFor(() => expect(page.result.current.error).toBe(denied))
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    expect(getProjectTaskLogIncrements).toHaveBeenCalledTimes(2)
+    expect(MockEventSource.instances[0].close).toHaveBeenCalledOnce()
+    act(() => page.result.current.retry())
+    await vi.waitFor(() => expect(page.result.current.buffers.stdout).toBe('firstnext'))
+    expect(MockEventSource.instances[1].url).toContain('afterEventId=1')
+  })
+
+  it('backs off on repeated network errors even with live notifications', async () => {
+    vi.useFakeTimers()
+    getProjectTaskLogIncrements
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(response(3))
+    const page = renderHook(() => useTaskLogStream({ enabled: true, taskId: 'task-1' }), {
+      wrapper: createWrapper()
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    act(() =>
+      MockEventSource.instances[0].emit('task.log.updated', { taskId: 'task-1', latestEventId: 3 })
+    )
+    expect(getProjectTaskLogIncrements).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(getProjectTaskLogIncrements).toHaveBeenCalledTimes(2)
+    await act(async () => vi.advanceTimersByTimeAsync(2999))
+    expect(getProjectTaskLogIncrements).toHaveBeenCalledTimes(2)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    await vi.waitFor(() => expect(page.result.current.cursor).toBe(3))
   })
 
   it('drains through the completed cursor before notifying the caller', async () => {

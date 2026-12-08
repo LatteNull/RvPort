@@ -69,12 +69,18 @@ interface EnvironmentListActions {
 }
 
 interface ListProps {
+  showRefresh?: boolean
   actions: EnvironmentListActions
   projectId: string
   runtimeEnvironments?: ProjectRuntimeEnvironments
 }
 
-export default function List({ actions, projectId, runtimeEnvironments }: ListProps) {
+export default function List({
+  actions,
+  projectId,
+  runtimeEnvironments,
+  showRefresh = true
+}: ListProps) {
   const {
     checkingEnvironmentId,
     onCheck,
@@ -132,7 +138,7 @@ export default function List({ actions, projectId, runtimeEnvironments }: ListPr
       key: 'actions',
       title: '操作',
       fixed: 'right',
-      width: 200,
+      width: 230,
       render: (_, environment) => {
         const canRunScript = environment.enabled !== false
         const currentEnvironment =
@@ -154,7 +160,9 @@ export default function List({ actions, projectId, runtimeEnvironments }: ListPr
             loading={settingRuntimeEnvironmentId === environment.id}
             size="small"
             type="text"
-          />
+          >
+            {canSetCurrent ? '设为当前' : null}
+          </Button>
         ) : null
 
         return (
@@ -250,25 +258,28 @@ export default function List({ actions, projectId, runtimeEnvironments }: ListPr
       <BaseTable<ProjectEnvironment, EnvironmentFilters>
         autoHeight
         columns={columns}
-        emptyDescription="暂无环境，请新建环境"
+        emptyDescription="暂无环境"
+        filteredEmptyDescription="没有符合筛选条件的环境"
         pagination={{ initialPageSize: 20 }}
         queryKey={projectQueryKeys.environments(projectId)}
         request={requestEnvironments}
         rowKey="id"
-        scroll={{ x: 1316 }}
+        scroll={{ x: 1346 }}
         tableLayout="fixed"
         toolbar={{
           filters: { fields: environmentFilterFields },
           actions: (
             <Flex gap={8}>
-              <Tooltip title="刷新环境列表">
-                <Button
-                  aria-label="刷新环境列表"
-                  icon={<ReloadOutlined />}
-                  type="text"
-                  onClick={() => void onRefresh()}
-                />
-              </Tooltip>
+              {showRefresh && (
+                <Tooltip title="刷新环境列表">
+                  <Button
+                    aria-label="刷新环境列表"
+                    icon={<ReloadOutlined />}
+                    type="text"
+                    onClick={() => void onRefresh()}
+                  />
+                </Tooltip>
+              )}
               <Button icon={<PlusOutlined />} onClick={onCreate} type="primary">
                 新建环境
               </Button>

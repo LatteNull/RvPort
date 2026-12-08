@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 
@@ -46,6 +46,16 @@ export function useMigrationRun(projectId: string, runId: string) {
   // 任务提前完成时仍等运行确认产物，迟到的执行事件不能覆盖终态。
   const status =
     run && (isActiveMigration(run.status) ? (task.data?.status ?? run.status) : run.status)
+  const awaitingRun =
+    connected &&
+    isActiveMigration(run?.status) &&
+    Boolean(task.data && !isActiveMigration(task.data.status))
+  const refetchRun = runQuery.refetch
+  useEffect(() => {
+    if (!awaitingRun) return
+    const timer = window.setInterval(() => void refetchRun({ cancelRefetch: false }), 15000)
+    return () => window.clearInterval(timer)
+  }, [awaitingRun, refetchRun])
   const refresh = () => {
     void runQuery.refetch()
     if (run?.taskId) void task.refetch()

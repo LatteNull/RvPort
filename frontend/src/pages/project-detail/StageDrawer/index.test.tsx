@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { theme } from 'antd'
 import { describe, expect, it, vi } from 'vitest'
 
 import { advanceAuthSession } from '@/store/authSession'
+import { workflowPalette } from '@/theme'
 
 vi.mock('@/components/BaseDrawer', () => ({
   default: ({
@@ -33,7 +35,14 @@ vi.mock('./Assets', () => ({
 }))
 
 vi.mock('./Project', () => ({
-  default: ({ visible }: { visible: boolean }) => <StageSurface title="项目基础配置" visible={visible} />
+  default: function ProjectThemeProbe({ visible }: { visible: boolean }) {
+    const { token } = theme.useToken()
+    return (
+      <StageSurface title="项目基础配置" visible={visible}>
+        <span data-testid="primary-token">{token.colorPrimary}</span>
+      </StageSurface>
+    )
+  }
 }))
 
 import StageSurface from './components/StageSurface'
@@ -51,7 +60,21 @@ describe('StageDrawer', () => {
     )
     expect(await screen.findByRole('region', { name: '阶段抽屉' })).toHaveAttribute(
       'data-width',
-      'min(100vw, 800px)'
+      'min(100vw, 1040px)'
+    )
+  })
+
+  it('provides the workflow palette to configuration stages', async () => {
+    render(
+      <StageDrawer
+        projectId="project-1"
+        stage={{ id: 'project', order: 1, status: 'done', subtitle: '', title: '项目基础配置' }}
+        visible
+        onClose={vi.fn()}
+      />
+    )
+    expect(await screen.findByTestId('primary-token')).toHaveTextContent(
+      new RegExp(workflowPalette.primary, 'i')
     )
   })
 

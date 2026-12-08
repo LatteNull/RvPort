@@ -1,4 +1,5 @@
 import type { PageResponse } from '@/types'
+import type { SourceWorkspace } from '@/types/project/source-workspace'
 import type { ProjectTask, ProjectTaskStatus } from '@/types/project/task'
 
 export type AssessmentMode = 'STANDARD' | 'AI_ENHANCED'
@@ -62,6 +63,12 @@ export interface AssessmentSource {
 
 export interface AssessmentReadiness extends AssessmentGenerationBaseline {
   sourceRevisionId: string | null
+  sourceBaseline?: {
+    status: string
+    reasonCode: string | null
+    details?: { message?: string }
+  }
+  sourceWorkspace?: SourceWorkspace
   selectionToken: string
   canGenerate: boolean
   canGenerateStandard: boolean

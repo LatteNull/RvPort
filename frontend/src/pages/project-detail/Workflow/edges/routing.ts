@@ -52,6 +52,8 @@ export function getEmphasizedEndpoint(x: number, y: number, position: Position, 
 export function getWorkflowEdgePath(id: string, options: StepOptions) {
   const { sourceX: sx, sourceY: sy, targetX: tx, targetY: ty } = options
   switch (routesById.get(id)) {
+    case 'analysis-source':
+      return `M ${sx} ${sy} V 365 H ${tx} V ${ty}`
     case 'analysis-fork':
       return `M ${sx} ${sy} H 579 V 458 H ${tx} V ${ty}`
     case 'analysis-enhancement':
@@ -102,7 +104,6 @@ export function getFeedbackRoute(
   const laneY = Math.min(sourceY, targetY) - 62
   return {
     path: `M ${sourceX} ${sourceY} V ${laneY} H ${targetX} V ${targetY}`,
-    laneY,
-    labelX: (sourceX + targetX) / 2
+    laneY
   }
 }

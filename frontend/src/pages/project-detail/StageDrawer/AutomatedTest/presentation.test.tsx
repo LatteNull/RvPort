@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { ProjectTestComparison } from '@/types/project'
 
-import { getComparisonPresentation, renderComparisonStatusTag } from './presentation'
+import { getComparisonPresentation } from '../utils/comparisonPresentation'
+import { renderComparisonStatusTag } from './presentation'
 
 describe('automated test comparison presentation', () => {
   it.each([

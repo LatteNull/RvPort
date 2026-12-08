@@ -70,7 +70,7 @@ describe('CreateProjectModal', () => {
   })
   it.each([
     ['创建并进入工作台', 'open-workbench'],
-    ['创建并开始配置环境', 'configure-environment']
+    ['创建并导入源码', 'import-source']
   ] as const)('keeps the %s label aligned with its destination action', async (label, action) => {
     createProject.mockResolvedValue(project)
     const onCreated = vi.fn<(project: ProjectListItem, action: CreateProjectAction) => void>()
@@ -97,8 +97,9 @@ describe('CreateProjectModal', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<CreateProjectModal visible onCancel={vi.fn()} onCreated={onCreated} />)
     await user.type(screen.getByLabelText('项目名称'), 'protected')
+    const importSource = screen.getByRole('button', { name: '创建并导入源码' })
     fireEvent.click(screen.getByRole('button', { name: '创建并进入工作台' }))
-    fireEvent.click(screen.getByRole('button', { name: /创建并开始配置环境/ }))
+    fireEvent.click(importSource)
     await waitFor(() => expect(createProject).toHaveBeenCalledOnce())
     expect(screen.getByLabelText('项目名称')).toBeDisabled()
     await act(async () => {

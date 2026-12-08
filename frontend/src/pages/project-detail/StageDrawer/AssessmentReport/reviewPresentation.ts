@@ -137,20 +137,9 @@ export function validSourceContext(
   )
 }
 
-const reviewTitles: Readonly<Record<string, string>> = {
-  'Test Selection Unknown': '测试选择条件待确认',
-  'Architecture Identifier Candidate': '架构标识候选',
-  'Architecture Enum Candidate': '架构枚举候选',
-  'X86 Comment Hint': 'x86 注释线索'
-}
-
 const evidenceReasons: Readonly<Record<string, string>> = {
   'input-or-relation-unknown': '目前无法确认输入或相关条件，证据不足以判断迁移影响。',
   'candidate-evidence-not-sufficient': '候选项证据不足，需要进一步核对。'
-}
-
-export function reviewTitle(title: string) {
-  return Object.hasOwn(reviewTitles, title) ? reviewTitles[title] : title
 }
 
 export function reviewEvidenceText(text: string) {

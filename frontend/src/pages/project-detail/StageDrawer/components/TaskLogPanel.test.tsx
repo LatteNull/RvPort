@@ -22,16 +22,18 @@ vi.mock('@/components/MonacoEditor', () => ({
     value,
     hasEarlierContent,
     onLoadEarlierContent,
-    lineNumberOffset
+    lineNumberOffset,
+    wordWrap
   }: {
     ariaLabel: string
     value: string
     hasEarlierContent?: boolean
     onLoadEarlierContent?: () => void
     lineNumberOffset?: number
+    wordWrap?: 'on' | 'off'
   }) => (
     <div>
-      <pre aria-label={ariaLabel} data-offset={lineNumberOffset}>
+      <pre aria-label={ariaLabel} data-offset={lineNumberOffset} data-wrap={wordWrap}>
         {value}
       </pre>
       {hasEarlierContent && <button onClick={onLoadEarlierContent}>读取更早日志</button>}
@@ -56,6 +58,82 @@ function liveResult(overrides: Record<string, unknown> = {}) {
 }
 
 describe('TaskLogPanel', () => {
+  it('downloads each diagnostic stream from its own tab and keeps merged output preview-only', async () => {
+    getProjectTaskLogContent.mockImplementation(async (_id, { type }) => ({
+      logs: {
+        [type]: {
+          logId: type === 'merged' ? 'stdout-id' : type + '-id',
+          content: type,
+          hasMore: false
+        }
+      }
+    }))
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    renderWithQueryClient(
+      <TaskLogPanel
+        diagnostic
+        ariaLabel="诊断"
+        className=""
+        editorClassName=""
+        status="FAILED"
+        taskId="task-1"
+        title="执行日志"
+        variant="detail"
+      />
+    )
+    expect(await screen.findByText('merged')).toBeVisible()
+    expect(screen.getByRole('tab', { name: '合并预览' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /下载/ })).not.toBeInTheDocument()
+    for (const [label, id] of [
+      ['标准输出', 'stdout-id'],
+      ['标准错误', 'stderr-id']
+    ]) {
+      await userEvent.click(screen.getByRole('tab', { name: label }))
+      await userEvent.click(await screen.findByRole('button', { name: '下载' + label }))
+      expect(getProjectTaskLogDownloadUrl).toHaveBeenLastCalledWith('task-1', id)
+    }
+    expect(open).toHaveBeenCalledTimes(2)
+    open.mockRestore()
+  })
+
+  it.each(['inline', 'detail'] as const)(
+    'shows empty channels and wraps output in the %s view',
+    async (variant) => {
+      getProjectTaskLogContent.mockImplementation(async (_id, { type }) => ({
+        logs: {
+          [type]: {
+            logId: type,
+            content: type === 'stdout' ? '扫描输入已准备' : '',
+            hasMore: false
+          }
+        }
+      }))
+      renderWithQueryClient(
+        <TaskLogPanel
+          ariaLabel="完整执行日志"
+          className=""
+          editorClassName=""
+          status="FAILED"
+          taskId="task-1"
+          title="执行日志"
+          variant={variant}
+        />
+      )
+      expect(await screen.findByText('本次运行未产生执行日志。')).toBeVisible()
+      expect(screen.queryByLabelText('完整执行日志')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '下载完整执行日志' })).toBeVisible()
+
+      await userEvent.click(screen.getByRole('tab', { name: '标准输出' }))
+      const output = await screen.findByLabelText('完整执行日志')
+      expect(output).toHaveTextContent('扫描输入已准备')
+      expect(output).toHaveAttribute('data-wrap', 'on')
+
+      await userEvent.click(screen.getByRole('tab', { name: '标准错误' }))
+      expect(await screen.findByText('本次运行未产生标准错误输出。')).toBeVisible()
+      expect(screen.queryByLabelText('完整执行日志')).not.toBeInTheDocument()
+    }
+  )
+
   it('omits empty collapsible output and reveals current logs only when expanded', async () => {
     const props = {
       ariaLabel: '执行日志编辑器',

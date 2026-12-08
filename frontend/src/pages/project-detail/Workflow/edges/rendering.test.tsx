@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { type EdgeProps, Position } from '@xyflow/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -34,31 +34,14 @@ const edge: EdgeProps = {
 }
 
 describe('workflow edge rendering', () => {
-  it('keeps the feedback label passive until the project provides a source management action', () => {
-    const label = '重新提交源码'
-    const onResubmitSource = vi.fn()
-    const { container, rerender } = render(
-      <svg>
-        <FeedbackEdge {...edge} label={label} />
-      </svg>
-    )
-    expect(screen.getByText(label)).toBeInTheDocument()
-    expect(screen.getByText(label).parentElement?.style.transform).toContain('calc(-100% - 8px)')
-    expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '前往扫描' })).not.toBeInTheDocument()
-
-    rerender(
-      <svg>
-        <FeedbackEdge {...edge} label={label} data={{ onResubmitSource }} markerEnd="url(#new)" />
-      </svg>
-    )
-    fireEvent.click(screen.getByRole('button', { name: label }))
-    expect(onResubmitSource).toHaveBeenCalledOnce()
+  it('starts the baseline flow towards the source card without hovering', () => {
+    const { container } = render(<svg><FeedbackEdge {...edge} label="源码已更新，请重新确认分析基线" markerEnd="url(#new)" /></svg>)
+    const sweep = container.querySelector('[data-baseline-flow="true"]')
+    expect(screen.getByText('源码已更新，请重新确认分析基线')).toHaveAttribute('x', '1141')
+    expect(sweep).toHaveAttribute('data-sweeping', 'true')
+    expect(sweep?.querySelector('path')).toHaveAttribute('d', getFeedbackRoute(1844, 172, 438, 172).path)
     expect(container.querySelector('path')).toHaveAttribute('marker-end', 'url(#new)')
-    expect(container.querySelector('path')).toHaveAttribute(
-      'd',
-      getFeedbackRoute(1844, 172, 438, 172).path
-    )
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('shows the enhancement label on the open lane and retains the arrow at the scan card', () => {

@@ -3,7 +3,12 @@ import type { ProjectKnowledgeBaseScanConfig } from '@/types/project/knowledge-b
 export type KnowledgeBaseView =
   | { type: 'results' }
   | { type: 'config' }
-  | { findingId: string; returnTo: 'results' | 'record'; scanId: string; type: 'detail' }
+  | {
+      findingId: string
+      returnTo: 'results' | 'record' | 'previous'
+      scanId: string
+      type: 'detail'
+    }
   | { type: 'history' }
   | { scanId: string; type: 'record' }
   | { returnTo: 'history' | 'results' | 'record'; scanId: string; type: 'scan-info' }

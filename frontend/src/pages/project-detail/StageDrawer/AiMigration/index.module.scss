@@ -1,51 +1,20 @@
 @use '../../../../styles/mixins' as type;
 
-.content {
-  display: grid;
-  min-width: 0;
-  gap: 26px;
-}
-
 .section {
   min-width: 0;
-
-  > h3 {
-    @include type.section-title;
-    margin: 0 0 10px;
-  }
 }
 
-.heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 20px;
-
-  h3 {
-    @include type.page-title;
-    margin: 0;
-  }
-
-  p {
-    @include type.body-text;
-    margin: 4px 0 0;
-    color: var(--ant-color-text-secondary);
-  }
-}
-
-.actions {
-  flex: 0 0 auto;
+.contextToggle {
+  margin-block-start: 20px;
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0;
 }
 
 .context {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 14px 24px;
-  margin-block-start: 18px;
-  padding: 14px 16px;
-  border-radius: var(--ant-border-radius-lg);
-  background: var(--ant-color-fill-quaternary);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+
 
   > section {
     min-width: 0;
@@ -64,15 +33,11 @@
   }
 }
 
-.inputs dl {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.execution dl {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-}
-
 .contextField {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 8px;
   min-width: 0;
 
   dt {
@@ -83,7 +48,7 @@
   dd {
     @include type.body-text;
     overflow: hidden;
-    margin: 1px 0 0;
+    margin: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -95,58 +60,17 @@
 
 .scope {
   @include type.helper-text;
-  display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 0;
-  color: var(--ant-color-text-secondary);
-
-  strong {
-    color: var(--ant-color-text);
-  }
+  margin: 8px 0 0;
+  color: var(--ant-color-warning-text);
 }
 
-.inlineState,
-.requirement,
-.requirementText {
+.inlineState {
   @include type.body-text;
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.inlineState {
   padding-block: 12px;
   color: var(--ant-color-text-secondary);
-}
-
-.requirement {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-block-start: 16px;
-  padding: 8px 12px;
-  border-inline-start: 2px solid var(--ant-color-warning);
-  border-radius: 0 var(--ant-border-radius) var(--ant-border-radius) 0;
-  background: var(--ant-color-warning-bg);
-
-  &[data-error] {
-    border-color: var(--ant-color-error);
-    background: var(--ant-color-error-bg);
-
-    .requirementText > :global(.anticon) {
-      color: var(--ant-color-error-text);
-    }
-  }
-}
-
-.requirementText > :global(.anticon) {
-  color: var(--ant-color-warning-text);
-}
-
-.requirementAction {
-  padding-inline: 0;
 }
 
 .history {
@@ -269,4 +193,13 @@
   .context {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.latestResult {
+  min-width: 0;
+}
+
+.baselineNotice {
+  @include type.helper-text;
+  color: var(--ant-color-warning-text-active);
 }

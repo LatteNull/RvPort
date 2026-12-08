@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 
 import { getProjectTaskLogIncrements } from '@/api/project/build-validation'
 import {
@@ -14,6 +15,7 @@ import type {
   ProjectTaskLogUpdatedEvent
 } from '@/types/project/task-log'
 
+import { projectQueryKeys } from '../../queryKeys'
 import {
   appendTaskLogIncrement,
   createTaskLogStreamState,
@@ -23,8 +25,17 @@ import {
 const RECONNECT_INITIAL_DELAY_MS = 1_000
 const RECONNECT_MAX_DELAY_MS = 15_000
 const INCREMENT_RETRY_DELAY_MS = 1_500
+const INCREMENT_MAX_DELAY_MS = 30_000
 
-interface UseTaskLogStreamOptions {
+function mustRetryManually(error: unknown): error is Error {
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  return status === 401 || status === 403 || status === 404
+}
+
+interface UseTaskLogStreamOptions<T> {
+  readTerminalSnapshot?: (taskId: string, signal: AbortSignal) => Promise<T | undefined>
+  terminal?: boolean
+  createReader?: () => (chunk: string, ended: boolean) => T
   enabled: boolean
   taskId?: string
   onCompleted?: (event: ProjectTaskLogCompletedEvent) => void
@@ -36,9 +47,10 @@ export interface TaskLogStreamResult extends TaskLogStreamState {
   isFetching: boolean
   retry: () => void
 }
-function initialState() {
+function initialState<T>() {
   return {
     ...createTaskLogStreamState(),
+    transcript: undefined as T | undefined,
     completed: false,
     connectionStatus: 'idle' as ProjectTaskLogConnectionStatus,
     error: null as Error | null,
@@ -53,20 +65,25 @@ function parseEvent<T>(event: Event): T | null {
   }
 }
 
-export function useTaskLogStream({
+export function useTaskLogStream<T = never>({
+  terminal = false,
+  readTerminalSnapshot,
+  createReader,
   enabled,
   taskId,
   onCompleted
-}: UseTaskLogStreamOptions): TaskLogStreamResult {
+}: UseTaskLogStreamOptions<T>): TaskLogStreamResult & { transcript?: T } {
   const generation = useSyncExternalStore(
     subscribeAuthSession,
     getAuthGeneration,
     getAuthGeneration
   )
-  const [session, setSession] = useState(() => ({ generation, taskId, state: initialState() }))
+  const [session, setSession] = useState(() => ({ generation, taskId, state: initialState<T>() }))
+  const client = useQueryClient()
   const retryRef = useRef<(() => void) | undefined>(undefined)
   const onCompletedRef = useRef(onCompleted)
   const { mutateAsync } = useMutation({
+    gcTime: 0,
     mutationFn: ({
       id,
       cursor,
@@ -83,6 +100,12 @@ export function useTaskLogStream({
   useEffect(() => {
     onCompletedRef.current = onCompleted
   }, [onCompleted])
+  const terminalRef = useRef(terminal)
+  const endSession = useRef<() => void>(undefined)
+  useEffect(() => {
+    terminalRef.current = terminal
+    if (terminal) endSession.current?.()
+  }, [terminal])
   const retry = useCallback(() => retryRef.current?.(), [])
 
   useEffect(() => {
@@ -99,7 +122,18 @@ export function useTaskLogStream({
     let reconnectTimer: number | undefined
     let eventSource: EventSource | undefined
     let reconnectDelay = RECONNECT_INITIAL_DELAY_MS
-    let state = initialState()
+    let retryDelay = INCREMENT_RETRY_DELAY_MS
+    let manualRetryRequired = false
+    const controller = new AbortController()
+    const read = createReader?.()
+    const cacheKey =
+      taskId && readTerminalSnapshot
+        ? projectQueryKeys.taskLogTranscript(taskId, generation)
+        : undefined
+    const cacheTranscript = (transcript: T | undefined) => {
+      if (cacheKey && transcript !== undefined) client.setQueryData(cacheKey, transcript)
+    }
+    let state = initialState<T>()
     const publish = (patch: Partial<typeof state>) => {
       if (!isCurrent()) return
       state = { ...state, ...patch }
@@ -119,11 +153,11 @@ export function useTaskLogStream({
     }
     const drain = async () => {
       if (!isCurrent() || !enabled || !taskId || completionNotified) return
+      if (manualRetryRequired || retryTimer !== undefined) return
       if (draining) {
         pendingDrain = true
         return
       }
-      clearRetry()
       draining = true
       pendingDrain = false
       publish({ error: null, isFetching: true })
@@ -133,8 +167,17 @@ export function useTaskLogStream({
           const previousCursor = cursor
           const response = await mutateAsync({ id: taskId, cursor, generation })
           if (!isCurrent()) return
+          retryDelay = INCREMENT_RETRY_DELAY_MS
           cursor = response.latestEventId
-          publish(appendTaskLogIncrement(state, response))
+          const ended =
+            !response.hasMore &&
+            (terminalRef.current ||
+              Boolean(completedEvent && cursor >= completedEvent.latestEventId))
+          publish({
+            ...(terminalRef.current && read ? { cursor } : appendTaskLogIncrement(state, response)),
+            transcript: read?.(response.logs.stdout.content, ended)
+          })
+          if (ended && cursor >= targetCursor) cacheTranscript(state.transcript)
           keepReading =
             response.hasMore || pendingDrain || (cursor < targetCursor && cursor > previousCursor)
           pendingDrain = false
@@ -152,17 +195,30 @@ export function useTaskLogStream({
       } catch (reason) {
         if (!isCurrent()) return
         publish({ error: reason instanceof Error ? reason : new Error('实时日志读取失败') })
+        if (mustRetryManually(reason)) {
+          manualRetryRequired = true
+          closeSource()
+          return
+        }
         retryTimer = window.setTimeout(() => {
           retryTimer = undefined
           void drain()
-        }, INCREMENT_RETRY_DELAY_MS)
+        }, retryDelay)
+        retryDelay = Math.min(retryDelay * 2, INCREMENT_MAX_DELAY_MS)
       } finally {
         draining = false
         if (isCurrent()) publish({ isFetching: false })
       }
     }
     const connect = () => {
-      if (!isCurrent() || completedEvent) return
+      if (
+        !isCurrent() ||
+        eventSource ||
+        manualRetryRequired ||
+        completedEvent ||
+        terminalRef.current
+      )
+        return
       if (typeof EventSource === 'undefined') {
         publish({ error: new Error('当前浏览器不支持实时日志连接') })
         return
@@ -208,17 +264,57 @@ export function useTaskLogStream({
         reconnectTimer = window.setTimeout(connect, delay)
       }
     }
+    let retrySnapshot = false
+    const loadTerminal = async () => {
+      if (!taskId || !readTerminalSnapshot) return
+      retrySnapshot = false
+      publish({ error: null, isFetching: true })
+      try {
+        const transcript = await readTerminalSnapshot(taskId, controller.signal)
+        if (!isCurrent()) return
+        if (transcript !== undefined) {
+          cacheTranscript(transcript)
+          publish({ transcript, isFetching: false, completed: true, connectionStatus: 'completed' })
+          return
+        }
+      } catch (reason) {
+        if (!isCurrent()) return
+        if (mustRetryManually(reason)) {
+          retrySnapshot = true
+          publish({ error: reason, isFetching: false })
+          return
+        }
+      }
+      void drain()
+    }
     const retrySession = () => {
-      pendingDrain = true
+      if (retrySnapshot) {
+        void loadTerminal()
+        return
+      }
+      clearRetry()
+      retryDelay = INCREMENT_RETRY_DELAY_MS
+      if (manualRetryRequired) {
+        manualRetryRequired = false
+        connect()
+      }
+      void drain()
+    }
+    endSession.current = () => {
+      closeSource()
       void drain()
     }
     retryRef.current = retrySession
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void drain()
+      if (!terminalRef.current && document.visibilityState === 'visible') void drain()
     }
     const dispose = () => {
       disposed = true
-      if (retryRef.current === retrySession) retryRef.current = undefined
+      controller.abort()
+      if (retryRef.current === retrySession) {
+        retryRef.current = undefined
+        endSession.current = undefined
+      }
       closeSource()
       clearRetry()
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer)
@@ -227,19 +323,27 @@ export function useTaskLogStream({
     const unsubscribe = subscribeAuthSession(dispose)
     publish(state)
     if (enabled && taskId) {
-      document.addEventListener('visibilitychange', handleVisibilityChange)
-      connect()
-      void drain()
+      if (!terminalRef.current)
+        document.addEventListener('visibilitychange', handleVisibilityChange)
+      const cached = terminalRef.current && cacheKey ? client.getQueryData<T>(cacheKey) : undefined
+      if (cached !== undefined) {
+        publish({ transcript: cached, completed: true, connectionStatus: 'completed' })
+      } else if (terminalRef.current && readTerminalSnapshot) {
+        void loadTerminal()
+      } else {
+        connect()
+        void drain()
+      }
     }
     return () => {
       unsubscribe()
       dispose()
     }
-  }, [enabled, generation, mutateAsync, taskId])
+  }, [client, enabled, generation, mutateAsync, taskId, createReader, readTerminalSnapshot])
   return {
     ...(enabled && session.generation === generation && session.taskId === taskId
       ? session.state
-      : initialState()),
+      : initialState<T>()),
     retry
   }
 }

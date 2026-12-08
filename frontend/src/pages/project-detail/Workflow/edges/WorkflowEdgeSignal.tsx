@@ -7,10 +7,12 @@ export function WorkflowEdgeSignal({
   path,
   color,
   active,
+  baselineFlow,
   arrival
 }: {
   path: string
   color?: string
+  baselineFlow?: boolean
   active: boolean
   arrival?: XYPosition
 }) {
@@ -23,6 +25,7 @@ export function WorkflowEdgeSignal({
       <g
         aria-hidden="true"
         className={styles.sweep}
+        data-baseline-flow={baselineFlow || undefined}
         data-sweeping={active || undefined}
         data-single-pass={Boolean(arrival) || undefined}
         style={{ '--workflow-sweep-color': stroke } as CSSProperties}

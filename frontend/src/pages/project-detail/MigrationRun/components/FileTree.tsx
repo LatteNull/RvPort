@@ -10,11 +10,13 @@ export const UNLINKED = 'unlinked:'
 
 export default function FileTree({
   files,
+  expandFolders,
   unlinked,
   selectedPath,
   onSelect
 }: {
   files: ReviewFile[]
+  expandFolders?: boolean
   unlinked: number
   selectedPath?: string
   onSelect: (path: string) => void
@@ -44,6 +46,7 @@ export default function FileTree({
         <SourcePathTree
           key={query}
           paths={paths}
+          defaultExpanded={expandFolders}
           flat={Boolean(query)}
           selectedPath={selectedPath}
           onSelect={onSelect}

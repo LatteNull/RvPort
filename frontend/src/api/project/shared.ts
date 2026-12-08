@@ -11,6 +11,7 @@ export interface BackendTask {
   finishedAt: string | null
   errorCode: string | null
   errorMessage: string | null
+  diagnostics?: Record<string, unknown> | null
   resource: {
     environmentRole?: string
     id: string

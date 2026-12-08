@@ -6,6 +6,9 @@ import type {
   ProjectKnowledgeBaseFinding,
   ProjectKnowledgeBaseFindingDetail
 } from '@/types/project/knowledge-base'
+
+import { localizeFindingTitle } from '../../utils/findingTitle'
+
 export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -42,7 +45,9 @@ export function getFindingV2(finding: ProjectKnowledgeBaseFinding) {
 }
 
 export function findingTitle(finding: ProjectKnowledgeBaseFinding) {
-  return getFindingV2(finding).conclusion.title ?? finding.title ?? finding.ruleId
+  return localizeFindingTitle(
+    getFindingV2(finding).conclusion.title ?? finding.title ?? finding.ruleId
+  )
 }
 
 export function findingLocation(finding: ProjectKnowledgeBaseFinding) {

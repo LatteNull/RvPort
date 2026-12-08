@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { DownOutlined, LeftOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
+import { useRef, useState } from 'react'
+import { DownOutlined, UpOutlined } from '@ant-design/icons'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Flex, Tooltip } from 'antd'
+import { Alert, Button, Flex } from 'antd'
 
 import { getProjectBuildValidation } from '@/api/project/build-validation'
 import ContentState from '@/components/ContentState'
@@ -10,6 +10,7 @@ import { parseEnvironmentVariables } from '@/utils/display'
 
 import { projectQueryKeys } from '../../queryKeys'
 import PrerequisitePanel from '../components/PrerequisitePanel'
+import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
 import type { StageDrawerProps } from '../types'
@@ -18,7 +19,6 @@ import BuildRecordDetail from './components/BuildRecordDetail'
 import BuildRecords from './components/BuildRecords'
 import { projectBuildValidationQueryKey, useBuildDrawer } from './useBuildDrawer'
 
-import drawerStyles from '../index.module.scss'
 import styles from './index.module.scss'
 
 const defaultBuildScript = '#!/usr/bin/env bash\nset -eu\nmake -j'
@@ -43,6 +43,7 @@ export default function Build({
     initialData: selectedBuild ?? undefined
   })
   const [preconditionsCollapsed, setPreconditionsCollapsed] = useState(false)
+  const configurationHeading = useRef<HTMLHeadingElement>(null)
   const [configurationCollapsed, setConfigurationCollapsed] = useState(false)
   const isRecordsView = !selectedBuild
   const drawer = useBuildDrawer(projectId, visible && isRecordsView)
@@ -67,25 +68,13 @@ export default function Build({
     onDirtyChange
   )
   const title = selectedBuild ? (
-    <Flex align="center" className={drawerStyles.drawerTitle} gap={8}>
-      <Tooltip title="返回构建记录">
-        <Button
-          aria-label="返回构建记录"
-          className={drawerStyles.drawerBackButton}
-          icon={<LeftOutlined />}
-          shape="circle"
-          type="text"
-          onClick={() => setSelectedBuild(null)}
-        />
-      </Tooltip>
-      <span className={drawerStyles.drawerTitleText}>
-        {selectedBuild.environment?.name ?? '构建'}构建日志
-      </span>
-    </Flex>
+    <RecordViewTitle
+      backLabel="返回构建记录"
+      title={`${selectedBuild.environment?.name ?? '构建'}构建日志`}
+      onBack={() => setSelectedBuild(null)}
+    />
   ) : (
-    <Flex align="center" gap={12}>
-      <span>{stage?.title ?? '构建验证'}</span>
-    </Flex>
+    (stage?.title ?? '构建验证')
   )
   return (
     <StageSurface
@@ -97,23 +86,18 @@ export default function Build({
         setEnvironmentVariables('')
       }}
       loading={false}
-      extra={
-        isRecordsView ? (
-          <Tooltip title="刷新构建信息">
-            <Button
-              aria-label="刷新构建信息"
-              icon={<ReloadOutlined />}
-              loading={drawer.isLoading || recordsIsFetching}
-              type="text"
-              onClick={() =>
+      refresh={
+        isRecordsView
+          ? {
+              label: '刷新构建信息',
+              loading: drawer.isLoading || recordsIsFetching,
+              onClick: () =>
                 void Promise.all([
                   drawer.refetch(),
                   queryClient.refetchQueries({ queryKey: recordsQueryKey })
                 ])
-              }
-            />
-          </Tooltip>
-        ) : undefined
+            }
+          : undefined
       }
       title={title}
       panelTitleVisible={Boolean(selectedBuild)}
@@ -163,12 +147,19 @@ export default function Build({
               />
             </Flex>
             <PrerequisitePanel
-              description={buildReady ? undefined : '请完成下方未满足的前置条件。'}
+              readyAction={{
+                label: '查看构建配置',
+                onClick: () => {
+                  setConfigurationCollapsed(false)
+                  configurationHeading.current?.focus()
+                }
+              }}
               items={[
                 {
                   actionLabel: missingSourceRevision ? '前往源码管理' : undefined,
                   href: missingSourceRevision ? null : drawer.context.activeSourceRepositoryUrl,
                   key: 'source',
+                  ready: !missingSourceRevision,
                   label: '当前源码',
                   onAction: missingSourceRevision ? () => onStageChange?.('assets') : undefined,
                   value: missingSourceRevision
@@ -179,6 +170,7 @@ export default function Build({
                 {
                   actionLabel: sourceEnvironmentReady ? undefined : '前往环境管理',
                   key: 'source-environment',
+                  ready: sourceEnvironmentReady,
                   label: 'x86 源环境',
                   onAction: sourceEnvironmentReady ? undefined : () => onStageChange?.('env'),
                   value: sourceEnvironmentReady
@@ -189,6 +181,7 @@ export default function Build({
                 {
                   actionLabel: targetEnvironmentReady ? undefined : '前往环境管理',
                   key: 'target-environment',
+                  ready: targetEnvironmentReady,
                   label: 'RISC-V 目标环境',
                   onAction: targetEnvironmentReady ? undefined : () => onStageChange?.('env'),
                   value: targetEnvironmentReady
@@ -210,7 +203,9 @@ export default function Build({
             >
               <Flex align="center" className={styles.sectionHeader} justify="space-between">
                 <div className={styles.sectionHeading}>
-                  <h3>构建配置</h3>
+                  <h3 ref={configurationHeading} tabIndex={-1}>
+                    构建配置
+                  </h3>
                   <p>每个构建任务会先准备源码，再在对应环境中执行脚本。</p>
                 </div>
                 <Button

@@ -69,10 +69,13 @@ export default function DependencyAutoFixModal({
   const candidates = candidatesQuery.data?.items
   const effectiveSelectedKeys = useMemo(
     () =>
-      selectedKeys ??
       (candidates ?? [])
-        .filter((candidate) => candidate.defaultSelected)
-        .map((item) => item.resultItemId),
+        .filter((candidate) =>
+          selectedKeys === null
+            ? candidate.defaultSelected
+            : selectedKeys.includes(candidate.resultItemId)
+        )
+        .map((candidate) => candidate.resultItemId),
     [candidates, selectedKeys]
   )
   const createMutation = useSessionMutation({
@@ -175,12 +178,14 @@ export default function DependencyAutoFixModal({
             title="自动修复候选项加载失败"
             variant="request-error"
           />
+        ) : candidatesQuery.isLoading ? (
+          <ContentState compact kind="loading" description="正在读取可修复的依赖" />
+        ) : !candidates?.length ? (
+          <ContentState compact standalone description="本次分析没有可自动修复的依赖" />
         ) : (
           <Table<ProjectDependencyAutoFixCandidate>
             columns={columns}
-            dataSource={candidates ?? []}
-            loading={candidatesQuery.isLoading}
-            locale={{ emptyText: <ContentState description="本次分析没有可自动修复的依赖" /> }}
+            dataSource={candidates}
             pagination={false}
             rowKey="resultItemId"
             rowSelection={{
@@ -194,16 +199,18 @@ export default function DependencyAutoFixModal({
             tableLayout="fixed"
           />
         )}
-        <div className={styles.autoFixFooterOption}>
-          <Checkbox
-            checked={rerunAnalysis}
-            disabled={createMutation.isPending}
-            onChange={(event) => setRerunAnalysis(event.target.checked)}
-          >
-            修复完成后重新执行依赖分析
-          </Checkbox>
-          <span>用于验证安装结果并生成一条新的分析记录</span>
-        </div>
+        {candidates?.length && !candidatesQuery.isError ? (
+          <div className={styles.autoFixFooterOption}>
+            <Checkbox
+              checked={rerunAnalysis}
+              disabled={createMutation.isPending}
+              onChange={(event) => setRerunAnalysis(event.target.checked)}
+            >
+              修复完成后重新执行依赖分析
+            </Checkbox>
+            <span>用于验证安装结果并生成一条新的分析记录</span>
+          </div>
+        ) : null}
       </div>
     </BaseModal>
   )

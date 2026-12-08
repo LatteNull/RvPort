@@ -117,7 +117,10 @@ describe('DependencyAutoFixModal', () => {
 
     renderWithQueryClient(<DependencyAutoFixModal analysisId="analysis-1" open onClose={vi.fn()} />)
 
-    expect(await screen.findByText('本次分析没有可自动修复的依赖')).toBeInTheDocument()
+    const empty = await screen.findByRole('status', { name: '本次分析没有可自动修复的依赖' })
+    expect(empty).toHaveAttribute('data-state', 'empty')
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '修复选中的依赖' })).toBeDisabled()
   })
 
@@ -129,8 +132,12 @@ describe('DependencyAutoFixModal', () => {
     renderWithQueryClient(<DependencyAutoFixModal analysisId="analysis-1" open onClose={vi.fn()} />)
 
     expect(await screen.findByText('自动修复候选项加载失败')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '重新加载' }))
 
+    const empty = await screen.findByRole('status', { name: '本次分析没有可自动修复的依赖' })
+    expect(empty).toHaveAttribute('data-state', 'empty')
+    expect(screen.queryByText('自动修复候选项加载失败')).not.toBeInTheDocument()
     expect(getProjectDependencyAutoFixCandidates).toHaveBeenCalledTimes(2)
   })
 })

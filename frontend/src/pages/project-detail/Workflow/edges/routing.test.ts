@@ -93,12 +93,11 @@ describe('workflow edge routing', () => {
   })
 
   it.each([0.000001, 0.5, 1])(
-    'centers the repair label above both cards with a %spx measured endpoint offset',
+    'routes the baseline arrow down to the source management card with a %spx measured endpoint offset',
     (delta) => {
       const sourceX = 1844 + delta
       const targetX = 724 + delta
       const manual = getFeedbackRoute(sourceX, 172, targetX, 173)
-      expect(manual.labelX).toBeCloseTo((sourceX + targetX) / 2)
       expect(manual.laneY).toBe(110)
       expect(manual.path).toContain(`V 110 H ${targetX} V 173`)
     }

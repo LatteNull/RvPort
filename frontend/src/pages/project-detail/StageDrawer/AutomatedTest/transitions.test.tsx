@@ -7,6 +7,7 @@ import { createBuild } from '@/test/build-fixtures'
 import { renderWithQueryClient } from '@/test/test-utils'
 import type { ProjectAutomatedTest, ProjectTestComparison } from '@/types/project'
 
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import Test from '.'
 
 const hook = vi.hoisted(() => ({ useAutomatedTestDrawer: vi.fn() }))
@@ -32,17 +33,17 @@ vi.mock('../components/StageSurface', () => ({
   default: ({
     children,
     title,
-    extra,
+    refresh,
     afterOpenChange
   }: {
     children: ReactNode
     title: ReactNode
-    extra: ReactNode
+    refresh?: StageRefreshAction
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       {children}
       <button onClick={() => afterOpenChange(false)}>关闭完成</button>
     </div>

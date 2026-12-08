@@ -9,7 +9,7 @@ import { formatDateTime } from '@/utils/display'
 import StageOverview from '../../components/StageOverview'
 import StageStateNotice from '../../components/StageStateNotice'
 import { TaskLogPanel } from '../../components/TaskLogPanel'
-import { presentPrerequisites } from '../../stagePresentation'
+import { isBlockingPrerequisite, presentPrerequisites } from '../../stagePresentation'
 import type { StageDrawerProps } from '../../types'
 import { analysisTaskStatus, isAnalysisActive, statusLabels } from '../presentation'
 import type { useRiskAnalysis } from '../useRiskAnalysis'
@@ -21,22 +21,29 @@ export default function AnalysisOverview({
   state,
   stageId,
   projectId,
-  onStageChange
+  onStageChange,
+  onResultVisibleChange
 }: {
   state: ReturnType<typeof useRiskAnalysis>
   stageId: SpecializedAnalysisStageId
   projectId?: string
   onStageChange?: StageDrawerProps['onStageChange']
+  onResultVisibleChange?: (visible: boolean) => void
 }) {
   const { run, readiness, latest } = state
   const processing = Boolean(run && isAnalysisActive(run.status))
   const analysisLabel = stageId === 'memory-order-analysis' ? '强弱内存序分析' : '浮点精度扫描'
   const prerequisites = (readiness.data?.prerequisites ?? []).map((item) =>
     state.buildPrerequisiteRejected && item.key === 'X86_BUILD'
-      ? { ...item, status: 'UNAVAILABLE' as const, reasonCode: 'X86_BUILD_ARTIFACTS_REQUIRED' }
+      ? {
+          ...item,
+          required: true,
+          status: 'UNAVAILABLE' as const,
+          reasonCode: 'X86_BUILD_ARTIFACTS_REQUIRED'
+        }
       : item
   )
-  const blocked = prerequisites.filter((item) => item.status !== 'SATISFIED')
+  const blocked = prerequisites.filter(isBlockingPrerequisite)
   const stale =
     run && (!run.currentSourceRevision || (!state.runId && latest.data?.freshness === 'STALE'))
   const failed = run && ['FAILED', 'CANCELLED', 'TIMEOUT'].includes(run.status)
@@ -58,7 +65,11 @@ export default function AnalysisOverview({
             : ''
   const loading = readiness.isLoading || latest.isLoading
   const requestError = readiness.isError || latest.isError
-  const prerequisiteItems = presentPrerequisites(prerequisites, onStageChange)
+  const prerequisiteItems = presentPrerequisites(prerequisites, onStageChange).map((item) =>
+    item.key === 'X86_BUILD' && item.optional
+      ? { ...item, hint: '可直接分析当前源码，匹配的 x86 构建结果可补充分析证据。' }
+      : item
+  )
   const startAction = {
     label: '启动分析',
     disabled: !state.canStart,
@@ -239,6 +250,7 @@ export default function AnalysisOverview({
       ) : null}
       <StageOverview
         label={analysisLabel}
+        onResultVisibleChange={onResultVisibleChange}
 
         request={{
           loading,

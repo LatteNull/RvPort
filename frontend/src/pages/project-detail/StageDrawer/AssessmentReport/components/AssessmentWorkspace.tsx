@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import AssessmentGenerationPanel from './AssessmentGenerationPanel'
 
 interface WorkspaceProps {
   projectId: string
   onConfirmedChange: (confirmed: boolean) => void
+  onReportVisibleChange?: (available: boolean) => void
   onFooterChange?: (footer: ReactNode) => void
   onManualRepair?: () => void
+  onOpenSource?: () => void
+  onOpenKnowledgeBase?: () => void
+  refreshRef?: Ref<() => void>
   live: boolean
   regenerateOnOpen?: boolean
 }

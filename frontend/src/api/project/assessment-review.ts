@@ -40,7 +40,8 @@ export function getAssessmentInputPreview(
   return request.get<PageResponse<AssessmentInputPreview>>(
     `${evaluation(projectId)}/input-preview`,
     {
-      params
+      params,
+      suppressErrorToast: true
     }
   )
 }

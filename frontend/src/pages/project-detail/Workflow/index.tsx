@@ -17,7 +17,8 @@ import {
   type Viewport
 } from '@xyflow/react'
 
-import type { ProjectOverviewTask, ProjectWorkflowStatus } from '@/types/project'
+import { workflowPaletteStyle } from '@/theme'
+import type { ProjectOverview, ProjectOverviewTask, ProjectWorkflowStatus } from '@/types/project'
 
 import { createWorkflowEdges, edgeTypes, inspectWorkflowEdges } from './edges'
 import {
@@ -37,10 +38,12 @@ import styles from './index.module.scss'
 
 interface WorkflowProps {
   workflowStatus?: ProjectWorkflowStatus
+  sourceWorkspace?: Pick<NonNullable<ProjectOverview['sourceWorkspace']>, 'hasPendingBaseline' | 'canConfirmBaseline'>
   recentTasks?: ProjectOverviewTask[]
   onStageClick?: (stageId: string) => void
-  onResubmitSource?: () => void
+  onOpenSourceWorkspace?: () => void
   focusedStageId?: string
+  onStagePositioned?: (node: HTMLElement) => void
   focusRequest?: number
   focusEnabled?: boolean
   selectedStageId?: string
@@ -56,10 +59,12 @@ interface VerificationOrigin {
 
 function Workflow({
   workflowStatus,
+  sourceWorkspace,
   recentTasks,
   onStageClick,
-  onResubmitSource,
+  onOpenSourceWorkspace,
   focusedStageId,
+  onStagePositioned,
   focusRequest,
   focusEnabled = true,
   selectedStageId
@@ -82,7 +87,7 @@ function Workflow({
         : node
     })
   }, [recentTasks, workflowStatus])
-  const edges = useMemo(() => createWorkflowEdges(workflowStatus), [workflowStatus])
+  const edges = useMemo(() => createWorkflowEdges(workflowStatus, sourceWorkspace), [workflowStatus, sourceWorkspace])
   const currentStageId = workflowStatus?.currentStageId
   const currentStageCenter =
     getWorkflowStageCenter(currentStageId === 'ai-migration' ? 'manual' : currentStageId) ??
@@ -100,6 +105,14 @@ function Workflow({
             getWorkflowGroupCenter(
               focusedStageId === 'optimize' ? 'optimization-test' : workflowStatus?.focusGroupId
             ))
+      const notifyPositioned = () => {
+        if (!onStagePositioned || !focusedStageId || appliedFocusRequest.current !== focusRequest)
+          return
+        const node = flowSurfaceRef.current?.querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${CSS.escape(focusedStageId)}"]`
+        )
+        if (node) onStagePositioned(node)
+      }
       if (!initialViewportApplied.current) {
         const width = flowSurfaceRef.current?.clientWidth ?? 0
         const height = flowSurfaceRef.current?.clientHeight ?? 0
@@ -109,17 +122,22 @@ function Workflow({
           getWorkflowStageCenter(selectedStageId ?? workflowStatus?.currentStageId)
         initialViewportApplied.current = true
         if (requestedCenter) appliedFocusRequest.current = focusRequest
-        void instance.setViewport(getWorkflowInitialViewport(width, height, focus))
+        void instance
+          .setViewport(getWorkflowInitialViewport(width, height, focus))
+          .then(notifyPositioned)
       } else if (requestedCenter && appliedFocusRequest.current !== focusRequest) {
         appliedFocusRequest.current = focusRequest
-        void instance.setCenter(requestedCenter.x, requestedCenter.y, {
-          zoom: instance.getViewport().zoom,
-          duration: workflowFocusDuration()
-        })
+        void instance
+          .setCenter(requestedCenter.x, requestedCenter.y, {
+            zoom: instance.getViewport().zoom,
+            duration: workflowFocusDuration()
+          })
+          .then(notifyPositioned)
       }
     },
     [
       focusEnabled,
+      onStagePositioned,
       focusRequest,
       focusedStageId,
       selectedStageId,
@@ -177,22 +195,11 @@ function Workflow({
     setEnvironmentFocused(false)
   }
 
-  const edgesWithActions = useMemo(
-    () =>
-      onResubmitSource
-        ? edges.map((edge) =>
-            edge.id === 'manual-assets'
-              ? { ...edge, data: { ...edge.data, onResubmitSource } }
-              : edge
-          )
-        : edges,
-    [edges, onResubmitSource]
-  )
   const inspectedNodeId = keyboardFocusedNodeId ?? hoveredNodeId
   const animateInspection = keyboardFocusedNodeId === undefined
   const { edges: visibleEdges, adjacentNodeIds } = useMemo(
-    () => inspectWorkflowEdges(edgesWithActions, inspectedNodeId, animateInspection),
-    [edgesWithActions, inspectedNodeId, animateInspection]
+    () => inspectWorkflowEdges(edges, inspectedNodeId, animateInspection),
+    [edges, inspectedNodeId, animateInspection]
   )
 
   const visibleNodes = useMemo(
@@ -211,6 +218,20 @@ function Workflow({
         if (node.type !== 'pipeline-stage') return node
         const selected = node.id === selectedStageId
         const relationshipFocused = environmentFocused && node.id === 'env'
+        if (node.id === 'assets' && sourceWorkspace?.hasPendingBaseline === true) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              selected,
+              recommended: false,
+              baselinePending: true,
+              hint: '新提交待确认',
+              actionLabel: sourceWorkspace.canConfirmBaseline ? '去确认' : '查看版本',
+              onOpen: onOpenSourceWorkspace
+            }
+          }
+        }
         if (!selected && !relationshipFocused && !node.data.actionLabel) return node
 
         return {
@@ -223,7 +244,7 @@ function Workflow({
           }
         }
       }),
-    [nodes, environmentFocused, locateEnvironment, onStageClick, selectedStageId]
+    [nodes, environmentFocused, locateEnvironment, onStageClick, selectedStageId, sourceWorkspace, onOpenSourceWorkspace]
   )
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
@@ -264,7 +285,11 @@ function Workflow({
   const handleStageBlur = useCallback(() => setKeyboardFocusedNodeId(undefined), [])
 
   return (
-    <div className={styles.canvasPanel} data-inspecting={inspectedNodeId ? true : undefined}>
+    <div
+      className={styles.canvasPanel}
+      data-inspecting={inspectedNodeId ? true : undefined}
+      style={workflowPaletteStyle}
+    >
       <div
         className={styles.flowSurface}
         ref={flowSurfaceRef}

@@ -278,15 +278,6 @@ it('浮点历史 v2 单条 Finding 多位置不拆成多条记录，按 primaryO
 
 describe('real specialized analysis', () => {
   it.each(['memory-order-analysis', 'floating-point-analysis'])(
-    'explains the optional evidence role of a build in the analysis drawer: %s',
-    async (id) => {
-      renderWithQueryClient(surface(id))
-      expect(await screen.findByText('构建结果可作为增强证据')).toBeInTheDocument()
-      expect(screen.getByText(/构建结果可提供额外证据/)).toBeInTheDocument()
-      expect(screen.getByText(/当前能否启动以下方前置检查为准/)).toBeInTheDocument()
-    }
-  )
-  it.each(['memory-order-analysis', 'floating-point-analysis'])(
     'renders embedded historical source from the detail response: %s',
     async (id) => {
       vi.mocked(api.getSpecializedFinding).mockResolvedValue({
@@ -379,7 +370,7 @@ describe('real specialized analysis', () => {
       vi.mocked(api.getSpecializedAnalysisLatest).mockResolvedValue(latest(failedRun))
       vi.mocked(api.getSpecializedAnalysis).mockResolvedValue(failedRun)
       renderWithQueryClient(surface('floating-point-analysis', presentation, true, onStageChange))
-      expect(await screen.findByText(/暂不能执行(强弱内存序分析|浮点精度扫描)/)).toBeVisible()
+      expect(await screen.findByRole('heading', { name: /x86 构建失败/ })).toBeVisible()
       expect(screen.getByText('x86 构建失败')).toBeVisible()
       expect(screen.queryByText('分析请求适配失败，exitCode=1')).not.toBeInTheDocument()
       expect(screen.getAllByRole('status')).toHaveLength(1)
@@ -391,7 +382,7 @@ describe('real specialized analysis', () => {
       expect(await screen.findByText('分析记录')).toBeVisible()
       fireEvent.click(await screen.findByRole('button', { name: '查看' }))
       expect(await screen.findByText('分析请求适配失败，exitCode=1')).toBeVisible()
-      expect(screen.queryByText(/暂不能执行(强弱内存序分析|浮点精度扫描)/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: /x86 构建失败/ })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: '查看日志' }))
       expect(await screen.findByText('任务日志 task')).toBeVisible()
     }
@@ -454,7 +445,7 @@ describe('real specialized analysis', () => {
       ]
     })
     renderWithQueryClient(surface())
-    expect(await screen.findByText(/暂不能执行(强弱内存序分析|浮点精度扫描)/)).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /不可用/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: '重新分析' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: finding.title! })).not.toBeInTheDocument()
   })
@@ -548,7 +539,7 @@ describe('real specialized analysis', () => {
     expect(screen.queryByRole('button', { name: '启动分析' })).not.toBeInTheDocument()
     vi.mocked(api.getSpecializedAnalysisLatest).mockResolvedValue(latest(null))
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }))
-    expect(await screen.findByText('已满足强弱内存序分析条件')).toBeVisible()
+    expect(await screen.findByText('可以开始强弱内存序分析')).toBeVisible()
   })
   it('clears local navigation on close and switching project stages', async () => {
     const { rerender } = renderWithQueryClient(surface())
@@ -594,9 +585,10 @@ it('replaces ready state with the backend build prerequisite rejection', async (
   const button = await screen.findByRole('button', { name: '启动分析' })
   await waitFor(() => expect(button).toBeEnabled())
   fireEvent.click(button)
-  expect(await screen.findByText(/暂不能执行(强弱内存序分析|浮点精度扫描)/)).toBeVisible()
+  expect(await screen.findByRole('heading', { name: /x86 构建/ })).toBeVisible()
   expect(screen.getByText('需要当前版本的 compile_commands.json')).toBeVisible()
-  expect(screen.queryByText('已满足强弱内存序分析条件')).not.toBeInTheDocument()
+  expect(screen.queryByText(/匹配的 x86 构建结果可补充分析证据/)).not.toBeInTheDocument()
+  expect(screen.queryByText('可以开始强弱内存序分析')).not.toBeInTheDocument()
   expect(screen.queryByText('启动分析失败')).not.toBeInTheDocument()
   await waitFor(() => expect(getProjectStageReadiness).toHaveBeenCalledTimes(2))
   expect(screen.queryByRole('button', { name: '启动分析' })).not.toBeInTheDocument()
@@ -703,3 +695,40 @@ it('does not interpret zero findings as whole-program safety', async () => {
   expect(screen.getByText(/结论限于本次分析的证据和模型范围/)).toBeVisible()
   expect(screen.getByText(/零正式风险不代表迁移安全/)).toBeVisible()
 })
+
+it.each(['memory-order-analysis', 'floating-point-analysis'])(
+  'can launch %s with only optional evidence missing',
+  async (id) => {
+    vi.mocked(api.getSpecializedAnalysisLatest).mockResolvedValue(latest(null))
+    vi.mocked(getProjectStageReadiness).mockResolvedValue({
+      ...readiness,
+      prerequisites: [
+        ...readiness.prerequisites
+          .filter((item) => item.key !== 'SPECIALIZED_ANALYSIS_EVIDENCE')
+          .map((item) =>
+            item.key === 'X86_BUILD'
+              ? { ...item, status: 'MISSING' as const, required: false }
+              : item
+          ),
+        {
+          key: 'SPECIALIZED_ANALYSIS_EVIDENCE',
+          required: false,
+          status: 'MISSING',
+          referenceId: null,
+          reasonCode: 'SOURCE_DISCOVERY',
+          details: {}
+        }
+      ]
+    })
+    renderWithQueryClient(surface(id))
+    const hint = await screen.findByText(/匹配的 x86 构建结果可补充分析证据/)
+    expect(
+      screen
+        .getByText('暂无专项分析证据')
+        .closest('[data-optional="true"]')
+        ?.querySelector('[data-icon="minus-circle"]')
+    ).toBeVisible()
+    expect(hint.closest('[data-optional="true"]')).toHaveTextContent('x86 构建（可选增强）')
+    expect(await screen.findByRole('button', { name: '启动分析' })).toBeEnabled()
+  }
+)

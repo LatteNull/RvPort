@@ -1,0 +1,128 @@
+// 沿用日志块的留白和底色，只取 GitHub Light 的语法颜色。
+.block > code:global(.hljs) {
+  display: block;
+  overflow: visible;
+  padding: 0;
+  background: transparent;
+  font-family: var(--ant-font-family-code);
+  font-size: var(--ant-font-size, 14px);
+  font-weight: normal;
+  line-height: var(--ant-line-height, 1.57);
+  tab-size: 4;
+}
+
+.markdownFile {
+  min-width: 0;
+  margin-block: 4px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-fill-quaternary);
+
+  > pre { margin-block: 8px 0; }
+
+  > details {
+    margin-block: var(--ant-margin-xs);
+    color: var(--ant-color-text-secondary);
+  }
+
+  summary {
+    cursor: pointer;
+  }
+}
+
+.fileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-end: 6px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: var(--ant-font-family-code);
+  }
+}
+.viewSwitch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-fill-tertiary);
+
+  button {
+    padding: 2px 8px;
+    border: 0;
+    border-radius: var(--ant-border-radius-sm);
+    background: transparent;
+    color: var(--ant-color-text-secondary);
+    cursor: pointer;
+    font: inherit;
+    &[aria-pressed='true'] {
+      background: var(--ant-color-bg-container);
+      color: var(--ant-color-primary-text);
+      box-shadow: 0 0 0 1px var(--ant-color-border-secondary);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ant-color-primary);
+    }
+  }
+}
+
+.document {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  color: var(--ant-color-text);
+  line-height: 1.6;
+
+  :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 1em 0.4em;
+    line-height: 1.35;
+  }
+
+  p,
+  ul,
+  ol,
+  blockquote,
+  pre,
+  table {
+    margin-block: 0.65em;
+  }
+
+  blockquote {
+    padding-inline-start: 1em;
+    margin-inline: 0;
+    border-inline-start: 3px solid var(--ant-color-border-secondary);
+    color: var(--ant-color-text-secondary);
+  }
+
+  pre,
+  :not(pre) > code {
+    border-radius: var(--ant-border-radius-sm);
+    background: var(--ant-color-fill-quaternary);
+  }
+
+  pre {
+    padding: var(--ant-padding-sm);
+  }
+
+  :not(pre) > code {
+    padding-inline: 0.25em;
+    font-family: var(--ant-font-family-code);
+  }
+
+  table {
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 0.35em 0.7em;
+    border: 1px solid var(--ant-color-border-secondary);
+    text-align: start;
+  }
+}

@@ -13,6 +13,12 @@ import { sourceWorkspaceQueryKeys } from '../../sourceWorkspaceQueryKeys'
 import { useStageDraft } from '../components/useStageDraft'
 import type { AssetsView, UploadValues } from './types'
 
+function displayRepository(repositoryUrl: string) {
+  if (!URL.canParse(repositoryUrl)) return undefined
+  const { protocol, host, pathname } = new URL(repositoryUrl)
+  return protocol === 'https:' || protocol === 'http:' ? `${host}${pathname}` : undefined
+}
+
 export function useAssetsDrawer(
   projectId: string | undefined,
   visible: boolean,
@@ -24,6 +30,7 @@ export function useAssetsDrawer(
     mode: AssetsView
     projectId: string
     task?: ProjectOverviewTask
+    gitInput?: { taskId: string; repository?: string; ref: string }
   }>()
   const [uploadForm] = Form.useForm<UploadValues>()
   const [gitForm] = Form.useForm<UpdateProjectSourceFromGitRequest>()
@@ -75,6 +82,9 @@ export function useAssetsDrawer(
   const isImportPending = Boolean(
     sourceTask && ['PENDING', 'QUEUED', 'RUNNING'].includes(sourceTask.status)
   )
+  const submittedGitInput =
+    submittedSourceMode?.projectId === projectId ? submittedSourceMode?.gitInput : undefined
+  const gitSyncInput = submittedGitInput?.taskId === sourceTask?.id ? submittedGitInput : undefined
   const isEditing = canImport && !isImportPending && (isEditingSource || !artifact)
   const files = Form.useWatch('file', { form: uploadForm, preserve: true }) as
     UploadValues['file'] | undefined
@@ -136,12 +146,22 @@ export function useAssetsDrawer(
         repositoryUrl: values.repositoryUrl.trim(),
         username: values.username?.trim() || undefined
       }),
-    onSuccess: (task) => {
-      if (projectId) setSubmittedSourceMode({ mode: 'git', projectId, task })
+    onSuccess: (task, values) => {
+      if (projectId) {
+        setSubmittedSourceMode({
+          mode: 'git',
+          projectId,
+          task,
+          gitInput: {
+            taskId: task.id,
+            repository: displayRepository(values.repositoryUrl.trim()),
+            ref: values.ref.trim()
+          }
+        })
+      }
       setView('git')
       setIsEditingSource(false)
       gitForm.setFieldValue('accessToken', undefined)
-      feedback.success('Git 同步任务已提交')
     }
   })
   return {
@@ -157,7 +177,9 @@ export function useAssetsDrawer(
     isUpdatingGit,
     isUploading,
     isEditing,
+    isImportPending,
     sourceTask,
+    gitSyncInput,
     lockedSourceMode,
     refetch,
     setSourceMode,

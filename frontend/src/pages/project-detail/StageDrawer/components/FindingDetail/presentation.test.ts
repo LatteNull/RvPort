@@ -26,3 +26,11 @@ it('keeps legacy findings identifiable by their title or rule ID without V2 data
   )
   expect(findingTitle(createKnowledgeFinding({ ruleId: 'rule-x86' }))).toBe('rule-x86')
 })
+
+it.each([
+  ['Build Selection Unknown', '构建选择条件待确认'],
+  ['Test Selection Unknown', '测试选择条件待确认']
+])('localizes the selected finding title %s', (title, label) => {
+  expect(findingTitle(createKnowledgeFinding({ title }))).toBe(label)
+  expect(findingTitle(createKnowledgeFinding({ conclusion: { title } }))).toBe(label)
+})

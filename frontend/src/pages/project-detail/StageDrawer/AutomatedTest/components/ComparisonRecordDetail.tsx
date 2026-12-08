@@ -1,8 +1,7 @@
-import { Tooltip } from 'antd'
-
 import type { ProjectTestComparison } from '@/types/project'
 import { formatDateTimeRange } from '@/utils/display'
 
+import RunRecordSummary from '../../components/RunRecordSummary'
 import { TaskLogPanel } from '../../components/TaskLogPanel'
 import { renderComparisonStatusTag, renderTestRiskTag } from '../presentation'
 
@@ -16,34 +15,19 @@ export default function ComparisonRecordDetail({
 }) {
   return (
     <div className={styles.root}>
-      <section aria-label="对比概要" className={styles.testSummary}>
-        <div className={styles.summaryGrid}>
-          <div className={styles.summaryItem}>
-            <span>对比状态</span>
-            {renderComparisonStatusTag(comparison.overallStatus ?? comparison.status)}
-          </div>
-          <div className={styles.summaryItem}>
-            <span>风险</span>
-            {renderTestRiskTag(comparison.riskLevel) ?? <strong>--</strong>}
-          </div>
-          <div className={styles.summaryItem}>
-            <span>对比记录 ID</span>
-            <Tooltip title={comparison.id}>
-              <strong>{comparison.id}</strong>
-            </Tooltip>
-          </div>
-          <div className={styles.summaryItem}>
-            <span>执行时间</span>
-            <strong>{formatDateTimeRange(comparison)}</strong>
-          </div>
-          <div className={styles.summaryItem}>
-            <span>测试批次</span>
-            <Tooltip title={comparison.testBatchId}>
-              <strong>{comparison.testBatchId}</strong>
-            </Tooltip>
-          </div>
-        </div>
-      </section>
+      <RunRecordSummary
+        title="对比概要"
+        fields={[
+          {
+            label: '对比状态',
+            value: renderComparisonStatusTag(comparison.overallStatus ?? comparison.status)
+          },
+          { label: '执行时间', value: formatDateTimeRange(comparison) },
+          { label: '风险', value: renderTestRiskTag(comparison.riskLevel) },
+          { label: '对比记录 ID', value: comparison.id },
+          { label: '测试批次', value: comparison.testBatchId }
+        ]}
+      />
       <TaskLogPanel
         ariaLabel="测试结果对比日志"
         className={styles.logSection}

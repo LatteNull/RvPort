@@ -111,16 +111,6 @@ export default function Project({
     visible && drawer.isDescriptionEditing,
     onDirtyChange
   )
-  const drawerTitle = (
-    <Flex align="center" gap={12} className={styles.projectDrawerTitle}>
-      <Flex align="baseline" gap={4}>
-        <span className={styles.projectDrawerTitleText}>项目基础配置</span>
-        <span className={styles.projectDrawerSubTitle}>
-          {stage?.subtitle ?? '展示项目当前迁移进展、风险概况和下一步入口'}
-        </span>
-      </Flex>
-    </Flex>
-  )
   return (
     <StageSurface
       afterOpenChange={(open) => {
@@ -128,12 +118,8 @@ export default function Project({
       }}
       footer={
         presentation === 'panel' ? undefined : (
-          <Flex gap={12}>
-            <Button
-              disabled={drawer.isDescriptionEditing}
-              type="primary"
-              onClick={() => onStageChange?.('env')}
-            >
+          <Flex justify="end" wrap gap={8}>
+            <Button disabled={drawer.isDescriptionEditing} onClick={() => onStageChange?.('env')}>
               进入环境管理
             </Button>
             <Button
@@ -148,7 +134,8 @@ export default function Project({
       }
       visible={visible}
       loading={drawer.isLoading}
-      title={drawerTitle}
+      title={stage?.title ?? '项目基础配置'}
+      formColumn
       onClose={onClose}
     >
       {drawer.isError || !drawer.detail ? (
