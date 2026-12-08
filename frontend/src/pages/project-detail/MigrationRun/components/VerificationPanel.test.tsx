@@ -215,9 +215,10 @@ it('shows the published commit after a successful publish', async () => {
 })
 
 it('warns when the source workspace has moved ahead on publish', async () => {
+  // 后端 GlobalExceptionHandler 实发扁平 {code, message}（非嵌套 error.code）
   api.publishFix.mockRejectedValue({
     isAxiosError: true,
-    response: { status: 409, data: { error: { code: 'SOURCE_WORKSPACE_CHANGED' } } }
+    response: { status: 409, data: { code: 'SOURCE_WORKSPACE_CHANGED', message: 'conflict' } }
   })
   await renderWithFixes()
   await userEvent.click(await screen.findByRole('button', { name: '发布修复' }))
