@@ -19,6 +19,36 @@ from tests.unit.classification_assessment.support import context, knowledge, tes
 
 
 class TestAnalysisTests(unittest.TestCase):
+    def test_cmake_registration_confirms_matching_role_with_provenance_only(self):
+        original = test_facts(input_kind='cmake', target='vectorcalc_tests', include_x86=False)
+        target = replace(original.evidence[0], metadata={'configuration':'cfg','cmake': {'key': 'owner'}})
+        data = {'target': 'vectorcalc_tests', 'configuration': 'cfg', 'role': 'confirmed',
+                'registrationStatus': 'selected', 'buildStatus': 'selected',
+                'reasonCodes': (), 'sourceKeys': ('owner', 'registration')}
+        for update, expected in (({}, True), ({'configuration': 'other'}, False),
+                ({'target': 'other'}, False), ({'role': 'candidate'}, False),
+                ({'registrationStatus': 'unknown'}, False), ({'registrationStatus': 'not_selected'}, False),
+                ({'buildStatus': 'unknown'}, False), ({'reasonCodes': ('conflict',)}, False),
+                ({'sourceKeys': ('absent',)}, False), ({'sourceKeys': ()}, False),
+                ({'configuration': None}, False), ({'sourceKeys': ('registration',)}, False)):
+            registration = replace(target, id=stable_id('registration'), kind='build_configuration',
+                metadata={'configuration':'cfg','cmake': {'key': 'registration', 'testRegistration': {**data, **update}}})
+            # CMake 的 target 在嵌套元数据，不等同于整个 add_executable 文本。
+            nested = tuple(replace(f, canonical_value='add_executable(...)' if f.kind=='build_target' else f.canonical_value,
+                metadata={**{k:v for k,v in f.metadata.items() if k!='target'}, 'cmake':{'target':'vectorcalc_tests'}})
+                for f in original.facts)
+            facts = replace(original, facts=nested, evidence=(target, *original.evidence[1:], registration))
+            result = TestAssetAnalyzer().analyze(context(), facts, knowledge())
+            confirmed = [e for e in result.value.entities if e.kind == 'test_target']
+            self.assertEqual(expected, bool(confirmed), update)
+            self.assertEqual(not expected, any(e.kind == 'test_candidate' for e in result.value.entities), update)
+            if expected:
+                self.assertEqual('cmake-test-registration', confirmed[0].properties['roleBasis'])
+                selected = next(r for r in result.value.relations if r.kind == 'selects_test')
+                self.assertIn(registration.id, selected.evidence_ids)
+                self.assertIn(target.id, selected.evidence_ids)
+                self.assertFalse(any(r.kind == 'covers_candidate' for r in result.value.relations))
+
     def test_missing_source_entity_is_recovered_for_confirmed_test_target(self) -> None:
         facts = test_facts(include_x86=False)
         facts = replace(facts, entities=(facts.entities[0],))

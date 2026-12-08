@@ -17,6 +17,20 @@ def _run(status: str, known: bool = True):
 
 
 class TestSelectionDetectorTests(unittest.TestCase):
+    def test_generic_compile_options_do_not_become_unknown_migration_findings(self):
+        from dataclasses import replace
+        facts, kb = test_facts(), knowledge('-mavx')
+        assets = TestAssetAnalyzer().analyze(context(), facts, kb).value
+        analysis = TestSelectionAnalyzer().analyze(context(), facts, kb, assets).value
+        exercise = next(r for r in analysis.relations if r.kind == 'exercises' and r.metadata['itemKind'] == 'build_argument')
+        for state in ('selected', 'unknown'):
+            for known, shaped, expected in ((False, False, False), (True, False, True), (False, True, True)):
+                changed = replace(exercise, status=state, metadata={**exercise.metadata,
+                    'knowledgeIds': exercise.metadata['knowledgeIds'] if known else (), 'x86Candidate': shaped})
+                snapshot = replace(analysis, relations=tuple(changed if r.id == exercise.id else r for r in analysis.relations))
+                result = TestSelectionDetector().detect(context(), facts, snapshot, kb)
+                self.assertEqual(expected, any(exercise.id in o.relation_ids for o in result.value.observations))
+
     def test_complete_path_does_not_mask_unknown_required_path(self):
         from dataclasses import replace
         facts, kb = test_facts(), knowledge("-mavx")

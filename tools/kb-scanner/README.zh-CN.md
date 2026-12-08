@@ -1,5 +1,7 @@
 # KB Scanner
 
+引用级分支判断、未知宏与 CMake 条件化路径的语义见[分支选择与结果解释](docs/branch-selection.md)。
+
 [English](README.md) | 简体中文
 
 面向 C/C++ x86 → RISC-V 迁移的静态知识扫描器。读取源码、可选编译数据库、已有构建信息及版本化 knowledge bundle；不执行被扫描工程的构建或测试。

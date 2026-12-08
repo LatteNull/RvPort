@@ -12,8 +12,10 @@ from ..core import (
 from ..core.metadata import to_json_compatible
 from .contract import TOP_LEVEL_FIELDS, validate_payload
 from .diagnostics import aggregate_diagnostics
+from .v2.branch_selection import BranchSelectionProjection
 from .policy import DEFAULT_PROJECTION_POLICY, ProjectionPolicy
 from .reference import ReferenceClosureResolver, resolve_symbol
+from .candidates import counts, legacy_conclusion
 
 
 class ProjectionError(ValueError):
@@ -50,6 +52,7 @@ class CompatibilityMapper:
         findings: list[dict[str, Any]] = []
         projection_diagnostics = aggregate_diagnostics(diagnostics)
         closure_resolver = ReferenceClosureResolver(evidence, entities, relations, proofs)
+        branch_view = BranchSelectionProjection(analysis.relations)
         for classification in sorted(classifications.classifications, key=lambda item: item.id):
             linked = [observations[item] for item in classification.observation_ids if item in observations]
             if len(linked) != len(classification.observation_ids) or not linked:
@@ -152,6 +155,9 @@ class CompatibilityMapper:
                 "location": {"file": file_name, "line": line, "column": column},
                 "context": {"snippet": snippet},
             }
+            scope = branch_view.extension(primary.id)
+            if scope:
+                finding['trace']['branchSelection'] = to_json_compatible(scope)
             if finding["symbol"] is None and primary.kind == "include":
                 finding["symbol"] = str(primary.value)
             findings.append(finding)
@@ -194,15 +200,15 @@ def _summary(findings: list[dict[str, Any]], files: int) -> dict[str, int]:
     severity: dict[str, int] = {}
     for finding in findings:
         severity[finding["severity"]] = severity.get(finding["severity"], 0) + 1
-    hints = sum(item["finding_type"] == "hint" for item in findings)
-    issues = len(findings) - hints
+    selected = counts(legacy_conclusion(item) for item in findings)
+    hints, issues = selected['hints'], selected['candidates']
     refs = sum(not item["is_reference_source"] for item in findings if item["finding_type"] != "hint")
     result = {
         "files": files, "findings": len(findings), "issues": issues, "hints": hints,
         "blocking": sum(bool(item["is_blocking"]) for item in findings),
         "portabilityGaps": sum(item["finding_type"] == "portability_gap" for item in findings),
-        "inactiveOrGuarded": sum(item["finding_type"] in {"inactive", "guarded"} for item in findings),
-        "referenceSources": issues - refs, "references": refs,
+        "inactiveOrGuarded": selected['excluded'],
+        "referenceSources": len(findings) - hints - refs, "references": refs,
     }
     result.update(severity)
     return result

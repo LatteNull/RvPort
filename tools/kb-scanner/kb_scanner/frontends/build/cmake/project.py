@@ -8,6 +8,7 @@ from ..vocabulary import BuildRecord
 from .syntax import parse
 from .values import both, condition, either, expand, negate
 from .test_registration import COMMANDS as TEST_COMMANDS, recover as recover_tests
+from .flow import Continuation
 
 
 _TARGETS = {"add_library", "add_executable"}
@@ -18,8 +19,8 @@ _SAFE = {"cmake_minimum_required", "project", "enable_testing", "add_test", "set
          "add_link_options"}
 
 
-def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, max_depth=32):
-    if min(max_commands, max_depth) < 1:
+def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, max_depth=32, max_states=64):
+    if min(max_commands, max_depth, max_states) < 1:
         raise ValueError("cmake-invalid-project-budget")
     parsed, records, diagnostics = {}, {p: [] for p in sources}, {p: [] for p in sources}
     for path, source in sorted(sources.items()):
@@ -30,6 +31,7 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
             diagnostics[path].append(f"cmake-syntax-unavailable:{type(exc).__name__}")
     visited, targets = set(), {}
     count = 0
+    state_count, possible_rejections = 1, []
     uncertain_usage = False
 
     def emit_record(path, command, kind, value, token, active, parents=(), **extra):
@@ -62,7 +64,7 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
         return None if value == ".." or value.startswith("../") else value
 
     def run(path, variables, origin=(), inherited=True, trail=(), isolated=False, source_directory=None, origins=None):
-        nonlocal count, uncertain_usage
+        nonlocal count, uncertain_usage, state_count
         if path not in sources or path in trail or len(trail) >= max_depth:
             return None
         visited.add(path)
@@ -75,9 +77,14 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
         variables["CMAKE_CURRENT_SOURCE_DIR"] = "/__kb_workspace__" + ("/"+directory if directory != "." else "")
         variables["CMAKE_CURRENT_LIST_DIR"] = "/__kb_workspace__" + ("/"+list_directory if list_directory != "." else "")
         stack, parent_keys, terminating, skip = [], origin, False, 0
+        continuations = []
         tainted = bool(diagnostics[path])
         def emit(path, command, kind, value, token, selected, parents=(), **extra):
-            return emit_record(path, command, kind, value, token, None if terminating else selected, parents, **extra)
+            if possible_rejections:
+                extra = {**extra, 'continuationStatus': 'selected' if selected is True else 'inactive' if selected is False else 'unknown',
+                         'possibleRejections': tuple(possible_rejections)}
+            return emit_record(path, command, kind, value, token, None if terminating else selected,
+                               (*parents, *possible_rejections), **extra)
         var_origins = origins if origins is not None else {}
         for cmd in parsed[path]:
             count += 1
@@ -112,6 +119,14 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
             parents = (*parent_keys, *dependencies)
             if name == "if":
                 result = condition(cmd.args, variables)
+                continuations.append(Continuation(dict(variables), dict(var_origins), terminating))
+                if result is None and active is not False and not tainted:
+                    state_count *= 2
+                    if state_count > max_states:
+                        diagnostics[path].append(f'cmake-path-budget:{state_count}/{max_states}')
+                        poison(variables)
+                        tainted = True
+                        active = None
                 key = emit(path, cmd, "build_condition", cmd.token.text, cmd.token, active, parents)
                 stack.append([active, result, parent_keys, key])
                 active, parent_keys = both(active, result), (*parent_keys, key)
@@ -122,6 +137,13 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
                     diagnostics[path].append("cmake-unmatched-branch")
                     continue
                 outer, seen, outer_keys, previous = stack[-1]
+                flow = continuations[-1]
+                flow.save(active, terminating, variables, var_origins)
+                variables.clear()
+                variables.update(flow.variables)
+                var_origins.clear()
+                var_origins.update(flow.origins)
+                terminating = flow.terminating
                 result = condition(cmd.args, variables) if name == "elseif" else True
                 key = emit(path, cmd, "build_condition", cmd.token.text, cmd.token, outer,
                            (*outer_keys, previous, *dependencies))
@@ -132,7 +154,14 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
                 continue
             if name == "endif":
                 if stack:
-                    active, _, parent_keys, _ = stack.pop()
+                    flow = continuations.pop()
+                    flow.save(active, terminating, variables, var_origins)
+                    active, seen, parent_keys, _ = stack.pop()
+                    merged, merged_origins, terminating = flow.merge(negate(seen))
+                    variables.clear()
+                    variables.update(merged)
+                    var_origins.clear()
+                    var_origins.update(merged_origins)
                     if terminating or tainted:
                         active = None
                 else:
@@ -154,7 +183,7 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
                 if variable is None or active is False:
                     continue
                 value = None
-                if active is True and name == "set" and all(v is not None for v in values[1:]) and not set(values[1:]) & {"CACHE", "PARENT_SCOPE"}:
+                if active is not False and name == "set" and all(v is not None for v in values[1:]) and not set(values[1:]) & {"CACHE", "PARENT_SCOPE"}:
                     value = ";".join(values[1:])
                 if active is True and name == "list" and len(values) > 2 and values[0] == "APPEND":
                     variable = values[1]
@@ -170,9 +199,12 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
                     tainted = True
                 continue
             if name == "message" and values and values[0] == "FATAL_ERROR":
-                emit(path, cmd, "build_arch_constraint", "FATAL_ERROR", cmd.args[0], active, (key,),
+                rejection_key = emit(path, cmd, "build_arch_constraint", "FATAL_ERROR", cmd.args[0], active, (key,),
                      rejection=True, required=not isolated, reason="cmake-target-configuration-rejected")
                 if active is not False:
+                    if active is None:
+                        possible_rejections.append(rejection_key)
+                        diagnostics[path].append('cmake-possible-configuration-rejection')
                     terminating = True
                     active = None
                 continue
@@ -207,6 +239,9 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
                     targets[target] = (key, state)
                 owner, owner_state = (key, state) if name in _TARGETS else targets.get(target, (key, state if state is False else None))
                 state = both(state, owner_state)
+                if name == 'target_include_directories' and any(v in {'BEFORE','AFTER','SYSTEM'} for v in values[1:]):
+                    state = None
+                    diagnostics[path].append('cmake-include-order-unsupported')
                 visibility = "INTERFACE" if name in _TARGETS and "INTERFACE" in values else "PRIVATE"
                 for token, value in zip(cmd.args[1:], values[1:]):
                     if value in {"PUBLIC", "PRIVATE", "INTERFACE"} and name not in _TARGETS:
@@ -243,7 +278,7 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
         if tainted:
             uncertain_usage |= not isolated
             for index, record in enumerate(records[path]):
-                if record.kind in {"build_target", "build_source", "build_argument", "build_dependency"}:
+                if record.kind in {"build_target", "build_source", "build_argument", "build_directory", "build_dependency"}:
                     records[path][index] = replace(record,metadata={**record.metadata,"selectionStatus":"unknown",
                                                                  "reason":"cmake-scope-side-effect-unknown"})
         return None if terminating or active is None or stack else True
@@ -259,7 +294,7 @@ def analyze_project(sources, target_arch, *, parser=parse, max_commands=10000, m
         for path in records:
             records[path] = [replace(r, metadata={**r.metadata, "selectionStatus": "unknown",
                                                  "reason": "cmake-project-side-effect-unknown"})
-                             if r.kind in {"build_target", "build_source", "build_argument", "build_dependency"} else r
+                             if r.kind in {"build_target", "build_source", "build_argument", "build_directory", "build_dependency"} else r
                              for r in records[path]]
     recover_tests(records, diagnostics)
     return {path: AdapterResult(tuple(records[path]), tuple(sorted(set(diagnostics[path]))), bool(diagnostics[path]))

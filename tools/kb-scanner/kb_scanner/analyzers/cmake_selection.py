@@ -66,10 +66,14 @@ def analyze_cmake(context, facts, knowledge, base, max_relations, max_paths):
         state = fact.metadata.get("selectionStatus", "unknown")
         incoming = []
         for key in info.get("parents", ()):
+            # 可能拒绝是配置缺口，不是继续路径上的前驱。保留 key 于 cmake
+            # 元数据，单独发布拒绝事件；不能让它抹掉独立的 CPU 选择关系。
             parent = by_key.get(key)
             if parent is None:
                 reasons.add("cmake-proof-parent-missing")
                 state = "unknown"
+                continue
+            if key in info.get('possibleRejections', ()) and parent.metadata['cmake'].get('rejection'):
                 continue
             prefix, parent_state = visit(parent, (*trail, fact.id))
             if not prefix or parent_state == "unknown":

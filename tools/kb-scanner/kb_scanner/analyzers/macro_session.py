@@ -4,9 +4,22 @@
 # 展开文件、按 #if/#elif/#else 分支合并宏环境，并通过回调把每条证据的
 # 活跃性（active）与求值结果交给调用方。不执行任何输入代码。
 from collections import defaultdict
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+import posixpath
 
 from .macro_state import MacroState, Evaluation, evaluate, join
+from .architecture_constraints import ConstraintEnvironment, ARCHES, possible, merge
+from ..normalization.known_headers import header_kind, project_owned, scope_record
+
+
+def condition_text(item):
+    text = str(item.value)
+    kind = item.metadata.get('nodeType')
+    if kind in {'preproc_ifdef', 'preproc_ifndef'}:
+        text = f'defined({text})'
+        if kind == 'preproc_ifndef' or item.metadata.get('conditionNegated'):
+            text = '!' + text
+    return text
 
 
 def condition(item, environment):
@@ -16,13 +29,7 @@ def condition(item, environment):
     取反标记）；结构不完整（structureComplete=False）时强制返回
     partial-condition-structure 的 Evaluation，不做猜测。
     """
-    kind = item.metadata.get('nodeType')
-    text = str(item.value)
-    if kind in {'preproc_ifdef', 'preproc_ifndef'}:
-        text = f'defined({text})'
-        if kind == 'preproc_ifndef' or item.metadata.get('conditionNegated'):
-            text = '!' + text
-    result = evaluate(text, environment)
+    result = evaluate(condition_text(item), environment)
     if item.metadata.get('structureComplete') is False:
         return Evaluation(None, result.evidence_ids, result.names, 'partial-condition-structure')
     return result
@@ -49,32 +56,111 @@ class MacroSession:
     include_depth 包含深度、include_limit 访问文件数），超限通过
     invalidate 把所有宏状态降为未知并记录原因，绝不虚构状态。
     """
-    def __init__(self, evidence, files, *, event_limit=100000, include_depth=16, include_limit=128):
+    def __init__(self, evidence, files, *, event_limit=100000, include_depth=16, include_limit=128, branch_depth=32, observe=None, source_root=None):
         """evidence: 全量证据；files: 文件名 → 实体映射，用于解析 include。"""
         self.files = files
+        self.source_root = Path(source_root).resolve() if source_root is not None else None
+        self.header_records = {}
+        self.project_macros = ()
+        self.include_blocked = False
+        self.observe = observe
+        self.branch_depth = branch_depth
         self.event_limit, self.include_depth, self.include_limit = event_limit, include_depth, include_limit
         self.events, self.visits, self.reasons = 0, 0, set()
+        self.invalidations = {}
         self.processed = set()
+        self.include_directories = ()
+        self.observed_arches, self.observed_origins = ARCHES, ()
         self.by_subject, self.replacements = defaultdict(list), defaultdict(list)
         baseline = {item.subject_id for item in evidence if item.parse_mode == 'tree_sitter_baseline'}
         for item in evidence:
             if item.kind == 'macro_replacement_token':
                 self.replacements[item.metadata.get('macroDefinitionEvidenceId')].append(item)
             if item.location and (item.subject_id not in baseline or item.parse_mode == 'tree_sitter_baseline'):
-                if item.kind in {'preprocessor_condition', 'preprocessor_branch', 'macro_definition', 'include', 'call_expression', 'macro_expansion'}:
+                if item.kind in {'preprocessor_condition', 'preprocessor_branch', 'macro_definition', 'include', 'call_expression', 'macro_expansion', 'type_reference', 'inline_asm'}:
                     self.by_subject[item.subject_id].append(item)
         for items in self.by_subject.values():
             items.sort(key=lambda item: (order(item), item.id))
         for items in self.replacements.values():
             items.sort(key=lambda item: item.metadata.get('ordinal', 0))
 
-    def invalidate(self, environment, reason):
+    def invalidate(self, environment, reason, evidence=None):
         """把环境中所有宏状态降为未知（defined/value 置 None，保留溯源）
         并记录原因；返回降级后的新环境，原环境不被修改。"""
         self.reasons.add(reason)
-        return {name: MacroState(None, None, state.evidence_id, state.origins) for name, state in environment.items()}
+        if evidence is not None:
+            self.invalidations[evidence.id] = (evidence, reason)
+        values = {name: MacroState(None, None, state.evidence_id, state.origins) for name, state in environment.items()}
+        return environment.invalidate(values) if isinstance(environment, ConstraintEnvironment) else values
 
-    def run(self, file, environment, callback, *, active=True, trail=()):
+    def notify(self, item, active, guards, trail, env):
+        if self.observe is not None:
+            self.observed_arches = env.region if isinstance(env, ConstraintEnvironment) else ARCHES
+            self.observed_origins = env.origins if isinstance(env, ConstraintEnvironment) else ()
+            self.observe(item, active, guards, trail, tuple(sorted(self.reasons)))
+
+    def resolve_include(self, file, path):
+        """仅在已收集项目文件内按顺序查找；未知搜索项不得被跳过。"""
+        self.include_blocked = True
+        quoted = path.startswith('"') and path.endswith('"')
+        angled = path.startswith('<') and path.endswith('>')
+        if not (quoted or angled):
+            return None
+        relative = path[1:-1]
+        if not relative or PurePosixPath(relative).is_absolute() or '\\' in relative or ':' in relative:
+            return None
+        roots = ((str(PurePosixPath(file.name).parent),) if quoted else ()) + self.include_directories
+        for root in roots[:64]:
+            if root is None or PurePosixPath(root).is_absolute() or '\\' in root or ':' in root:
+                return None
+            target = posixpath.normpath(str(PurePosixPath(root) / relative))
+            if target == '..' or target.startswith('../'):
+                return None
+            if self.source_root is not None:
+                candidate = self.source_root / target
+                try:
+                    candidate.resolve().relative_to(self.source_root)
+                    if candidate.exists():
+                        with candidate.open('rb') as stream:
+                            stream.read(1)
+                        if target not in self.files:
+                            return None  # 同名项目文件存在但未纳入 parser，不能当成标准头。
+                    elif target in self.files:
+                        return None  # 已收集文件消失，输入不再闭合。
+                except (OSError, ValueError):
+                    return None
+            if target in self.files:
+                self.include_blocked = False
+                return self.files[target]
+        self.include_blocked = len(roots) > 64
+        return None
+
+    def supplied_project_macros(self, source):
+        """仅收集当前 TU 可搜索到的项目来源，预算不足不建立缺省边界。"""
+        pending, visited, names = [source], set(), set()
+        while pending:
+            file = pending.pop()
+            if file.id in visited:
+                continue
+            visited.add(file.id)
+            if len(visited) > self.include_limit:
+                return ()
+            for item in self.by_subject[file.id]:
+                name = item.metadata.get('macroUndefName') or (str(item.value) if item.kind == 'macro_definition' else None)
+                if name and project_owned(name):
+                    names.add(name)
+                if item.kind == 'include':
+                    included = self.resolve_include(file, self.include_path(item))
+                    if included is not None:
+                        pending.append(included)
+        return tuple(sorted(names))
+
+    @staticmethod
+    def include_path(item):
+        path = item.metadata.get('includeSpelling', str(item.value))
+        return '"' + path + '"' if 'includeSpelling' not in item.metadata and not path.startswith(('"', '<')) else path
+
+    def run(self, file, environment, callback, *, active=True, trail=(), guards=()):
         """从 file 开始按序回放预处理事件；返回遍历结束时的宏环境。
 
         callback(item, environment, active, evaluation) 在每个活跃事件处
@@ -89,7 +175,7 @@ class MacroSession:
         trail = (*trail, file.id)
         items = self.by_subject[file.id]
 
-        def sequence(first, last, env, outer):
+        def sequence(first, last, env, outer, guard_path):
             """回放 items[first:last) 区间：处理条件组分支合并与普通事件。
 
             条件组：先据 preprocessorRegion 定位 #if/#elif/#else 各分支的
@@ -97,6 +183,8 @@ class MacroSession:
             回放；不可行分支内的事件仅以 active=False 回调不执行。
             各分支出口环境经 join() 合并（分歧宏降为未知）。
             """
+            if len(guard_path) > self.branch_depth:
+                return self.invalidate(env, 'macro-branch-budget')
             index = first
             while index < last:
                 item = items[index]
@@ -117,17 +205,33 @@ class MacroSession:
                             alternatives.append(finish)
                         finish += 1
                     starts = [index - 1, *alternatives]
-                    outcomes, remaining = [], True
+                    outcomes, remaining, previous = [], True, []
+                    remaining_arches = ARCHES
                     # remaining 累积"前面分支都不可行"的三值判断：
                     # else 分支（is_else）视为恒真，普通分支求条件值。
                     for arm, stop in zip(starts, [*alternatives, finish]):
                         branch = items[arm]
                         is_else = branch.kind == 'preprocessor_branch'
                         result = Evaluation(1) if is_else else condition(branch, env)
+                        arm_env = env.copy()
+                        if isinstance(env, ConstraintEnvironment):
+                            if is_else or result.truth is not None:
+                                yes, no = (ARCHES, frozenset()) if result.truth else (frozenset(), ARCHES)
+                                constraint_origins = ()
+                            elif branch.metadata.get('structureComplete') is False:
+                                yes, no, constraint_origins = ARCHES, ARCHES, ()
+                            else:
+                                (yes, no), constraint_origins = possible(condition_text(branch), env)
+                            arm_env = env.fork(remaining_arches & yes, branch.id)
+                            arm_env.origins = tuple(sorted({*arm_env.origins, *constraint_origins}))
+                            remaining_arches &= no
                         feasible = conjunction(remaining, result.truth)
+                        current_guards = (*guard_path, *previous, (branch, result))
+                        # 条件自身也是候选事实；使用该分支的约束域，不借用分支内部引用。
+                        self.notify(branch, conjunction(outer, feasible), current_guards, trail, arm_env)
                         callback(branch, env, conjunction(outer, feasible), result)
                         if feasible is not False:
-                            outcomes.append(sequence(arm + 1, stop, dict(env), conjunction(outer, feasible)))
+                            outcomes.append(sequence(arm + 1, stop, arm_env, conjunction(outer, feasible), current_guards))
                         else:
                             # Preserve occurrence activity without executing any inactive define/include.
                             for inactive in items[arm+1:stop]:
@@ -136,16 +240,20 @@ class MacroSession:
                                     return self.invalidate(env, 'macro-event-budget')
                                 if inactive.kind == 'call_expression':
                                     callback(inactive, env, False, None)
+                                self.notify(inactive, False, current_guards, trail, arm_env)
                         remaining = conjunction(remaining, None if result.truth is None else not result.truth)
+                        previous.append((branch, result))
                     if remaining is not False:
-                        outcomes.append(dict(env))
-                    env = join(outcomes)
+                        outcomes.append(env.fork(remaining_arches, item.id) if isinstance(env, ConstraintEnvironment) else env.copy())
+                    values = join(outcomes)
+                    env = merge(outcomes, values) if isinstance(env, ConstraintEnvironment) else values
                     index = finish
                     continue
+                self.notify(item, outer, guard_path, trail, env)
                 if item.metadata.get('unsupportedMacroStateDirective'):
-                    env = self.invalidate(env, 'unsupported-macro-state-directive')
+                    env = self.invalidate(env, 'unsupported-macro-state-directive', item)
                 elif item.kind == 'preprocessor_branch' or kind == 'preproc_elif':
-                    env = self.invalidate(env, 'unbound-preprocessor-alternative')
+                    env = self.invalidate(env, 'unbound-preprocessor-alternative', item)
                 elif item.kind == 'macro_definition' or item.metadata.get('macroUndefName'):
                     # 宏定义/#undef：结构完整且替换 token 语义受支持时记录
                     # 布尔值与展开文本；否则 defined=None（未知），不猜测。
@@ -157,21 +265,24 @@ class MacroSession:
                                            value if supported else None, item.id,
                                            function_like=bool(item.metadata.get('functionLike') or kind == 'preproc_function_def'))
                 elif item.kind == 'include':
-                    # #include：仅接受可解析的同项目相对包含；系统头、
-                    # 越界路径或找不到目标时整环境降级（无法确定后续宏状态）。
-                    path = str(item.value)
-                    relative = path.strip('"')
-                    target = PurePosixPath(file.name).parent / relative
-                    included = self.files.get(target.as_posix())
-                    if path.startswith('<') or '..' in target.parts or target.is_absolute() or included is None:
-                        env = self.invalidate(env, 'macro-include-unresolved')
-                    else:
+                    path = self.include_path(item)
+                    included = self.resolve_include(file, path)
+                    kind = 'project' if included is not None else 'unknown' if self.include_blocked else header_kind(path[1:-1])
+                    name = path[1:-1] if path.startswith(('"', '<')) and path.endswith(('"', '>')) else path
+                    self.header_records[item.id] = scope_record(item, kind, name)
+                    if self.include_blocked:
+                        self.header_records[item.id]['projectSearch'] = 'incomplete'
+                    if len(self.header_records) > 128:
+                        return self.invalidate(env, 'macro-header-scope-budget', item)
+                    if kind == 'unknown':
+                        env = self.invalidate(env, 'macro-include-unresolved', item)
+                    elif included is not None:
                         callback(item, env, outer, None)
-                        env = self.run(included, env, callback, active=outer, trail=trail)
+                        env = self.run(included, env, callback, active=outer, trail=trail, guards=guard_path)
                 else:
                     callback(item, env, outer, None)
             return env
 
         if active is False:
-            return dict(environment)
-        return sequence(0, len(items), dict(environment), active)
+            return environment.copy()
+        return sequence(0, len(items), environment.copy(), active, guards)

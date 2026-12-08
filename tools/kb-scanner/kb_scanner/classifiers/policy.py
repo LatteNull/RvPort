@@ -33,6 +33,8 @@ class ClassificationPolicy:
         inactive_reachable: bool = False,
     ) -> ClassificationDecision:
         kind = observation.kind
+        if kind == "target_architecture_compiler_option" and observation.status == "hint":
+            return ClassificationDecision("hint", "explicit-target-architecture-option")
         multiversion = observation.metadata.get("functionMultiversion")
         if multiversion is not None:
             if multiversion.get("sourceExcluded") is True or (inactive_reachable and proof_complete and not relation_unknown):

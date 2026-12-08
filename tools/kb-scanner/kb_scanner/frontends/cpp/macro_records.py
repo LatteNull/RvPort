@@ -23,6 +23,9 @@ def event_metadata(node, source, positions):
     （下一个 alternative 的起点）与行号，供后续按分支归并证据。
     """
     result = {'sourceOrder': int(node.start_byte)}
+    if node.type == 'preproc_include':
+        path = node.child_by_field_name('path')
+        result['includeSpelling'] = source[path.start_byte:path.end_byte].decode('utf-8', errors='replace') if path is not None else ''
     if node.type in _BRANCHES:
         root = node
         while root.type in {'preproc_elif', 'preproc_else'} and root.parent is not None and root.parent.type in _BRANCHES:

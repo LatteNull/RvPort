@@ -73,6 +73,9 @@ _DEPENDENCY_TYPES = frozenset({
 
 
 def select_suggestion(impact: str, status: str, finding_type: str, *, confirmed_local=False, reason="") -> Suggestion:
+    if finding_type == "target_architecture_compiler_option" and impact == "hint" and status == "complete":
+        return Suggestion("参数明确表达目标 RISC-V 架构，不属于 x86 专用依赖；编译器、扩展及 ABI 支持仍须由构建验证。",
+                          "The option explicitly names the target RISC-V architecture, not an x86-specific dependency. Compiler, extension and ABI support still require build validation.")
     if finding_type in {"function_multiversion_fallback_gap", "function_multiversion_unknown"}:
         if status == "inactive" or impact == "guarded_inactive":
             return SUGGESTIONS["inactive"]

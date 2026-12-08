@@ -27,6 +27,7 @@ class ProjectionReachabilityTestQualityTests(unittest.TestCase):
             "classifiers/migration.py",
             "assessors/migration.py",
         }
+        expected.add('projection/v2/source_chain.py')
         self.assertEqual(expected, set(self.inventory["modules"]))
         self.assertEqual({"linePercent": 90.0, "branchPercent": 90.0}, self.inventory["coverageThresholds"])
         self.assertEqual("kb-scanner-test", self.inventory["container"])

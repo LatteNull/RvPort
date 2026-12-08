@@ -60,7 +60,11 @@ class ProjectTests(unittest.TestCase):
         result=project(c('option','OPT','"desc"','OFF'),c('if','OPT',line=2),c('message','FATAL_ERROR',line=3),
                        c('else',line=4),c('set','A','a.cpp',line=5),c('endif',line=6),c('add_library','v','${A}',line=7))
         self.assertEqual([('FATAL_ERROR','unknown')],selected(result,'build_arch_constraint'))
-        self.assertEqual([('${A}','unknown')],selected(result,'build_source'))
+        self.assertEqual([('a.cpp','selected')],selected(result,'build_source'))
+        source = next(r for r in result['CMakeLists.txt'].records if r.kind == 'build_source')
+        self.assertEqual('selected', source.metadata['cmake']['continuationStatus'])
+        self.assertTrue(source.metadata['cmake']['possibleRejections'])
+        self.assertIn('cmake-possible-configuration-rejection', result['CMakeLists.txt'].diagnostics)
         result=project(c('if','OFF'),c('message','FATAL_ERROR',line=2),c('elseif','ON',line=3),
                        c('add_library','v','v.cpp',line=4),c('else',line=5),c('add_library','x','x.cpp',line=6),c('endif',line=7))
         self.assertEqual([('FATAL_ERROR','inactive')],selected(result,'build_arch_constraint'))

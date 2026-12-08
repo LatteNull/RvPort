@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from ..core import (
@@ -72,14 +73,20 @@ class TestAssetAnalyzer:
         assets = 0
 
         confirmed_targets: dict[tuple[str, str], Entity] = {}
+        registrations = _registered_targets(facts)
         target_facts = [item for item in facts.facts if item.kind == "build_target"]
         for fact in target_facts:
             input_kind = _text(fact, "inputKind")
             name = _text(fact, "target", fact.canonical_value)
             configuration = _text(fact, "configuration", "default")
+            registration_ids = registrations.get((name, configuration), ())
+            if not set(fact.evidence_ids).intersection(registration_ids):
+                registration_ids = ()
+            if registration_ids:
+                fact = replace(fact, evidence_ids=tuple(sorted({*fact.evidence_ids, *registration_ids})))
             # Existing explicit build-test scope is not an executable entry proof.
             # TestContentAnalyzer keeps registration/entry applicability separate.
-            confirmed = _text(fact, "testRole") == "confirmed" or explicit_test_target(name, input_kind)
+            confirmed = bool(registration_ids) or _text(fact, "testRole") == "confirmed" or explicit_test_target(name, input_kind)
             candidate = confirmed or candidate_test_path(name)
             if not candidate:
                 continue
@@ -89,6 +96,8 @@ class TestAssetAnalyzer:
             strength = "confirmed" if confirmed else "candidate"
             status = _text(fact, "selectionStatus", "unknown") if confirmed else "unknown"
             basis = "ctest-metadata" if input_kind == "ctest" else "explicit-test-metadata" if _text(fact, "testRole") == "confirmed" else "explicit-build-target" if confirmed else "name-pattern"
+            if registration_ids:
+                basis = "cmake-test-registration"
             suite = _test_entity("test_suite", fact.subject_id, configuration, basis, strength, status)
             target = _test_entity("test_target" if confirmed else "test_candidate", name, configuration, basis, strength, status)
             entities[suite.id] = suite
@@ -160,6 +169,25 @@ class TestAssetAnalyzer:
 
         snapshot = _snapshot(entities, relations, proofs)
         return StageResult(snapshot, CompletionStatus.PARTIAL if diagnostics else CompletionStatus.COMPLETE, tuple(diagnostics))
+
+
+def _registered_targets(facts):
+    """复用已恢复的同配置注册事实，完整 provenance 才能确认测试角色。"""
+    keys = {(e.metadata.get('configuration'), e.metadata.get('cmake', {}).get('key')): e.id for e in facts.evidence
+            if e.metadata.get('cmake', {}).get('key')}
+    registrations = defaultdict(set)
+    for item in facts.evidence:
+        data = item.metadata.get('cmake', {}).get('testRegistration')
+        if not data or data.get('role') != 'confirmed' or data.get('registrationStatus') != 'selected':
+            continue
+        if data.get('buildStatus') != 'selected' or data.get('reasonCodes'):
+            continue
+        sources = data.get('sourceKeys', ())
+        config = data.get('configuration')
+        if not config or config != item.metadata.get('configuration') or not sources or any((config, key) not in keys for key in sources):
+            continue
+        registrations[data.get('target'), config].update((item.id, *(keys[config, key] for key in sources)))
+    return {key: tuple(sorted(ids)) for key, ids in registrations.items()}
 
 
 class TestSelectionAnalyzer:
@@ -411,7 +439,7 @@ def _validate_inputs(facts: NormalizedSnapshot, base: AnalysisSnapshot) -> Stage
 
 
 def _text(fact: NormalizedFact, field: str, default: str = "") -> str:
-    value = fact.metadata.get(field, default)
+    value = fact.metadata.get(field, fact.metadata.get('cmake', {}).get(field, default))
     return value if isinstance(value, str) else default
 
 

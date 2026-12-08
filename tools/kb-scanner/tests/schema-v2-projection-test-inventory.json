@@ -14,7 +14,8 @@
       "supportingUnits": [
         "tests/unit/cmake/test_risk.py",
         "tests/unit/test_function_multiversion_pipeline.py",
-        "tests/unit/test_usage_projection.py"
+        "tests/unit/test_usage_projection.py",
+        "tests/unit/cmake/test_graph.py"
       ]
     },
     "projection/versioned.py": {
@@ -42,7 +43,8 @@
         "tests/unit/candidate_semantics/test_projection.py",
         "tests/unit/schema_v2_projection/test_rpm_projection.py",
         "tests/unit/test_source_evidence_chain.py",
-        "tests/unit/test_source_chain_quality_edges.py"
+        "tests/unit/test_source_chain_quality_edges.py",
+        "tests/unit/test_branch_selection_projection.py"
       ]
     },
     "projection/v2/mapper.py": {
@@ -53,7 +55,8 @@
         "tests/unit/schema_v2_projection/test_rpm_projection.py",
         "tests/unit/test_function_multiversion_pipeline.py",
         "tests/unit/test_macro_effect_projection.py",
-        "tests/unit/test_usage_projection.py"
+        "tests/unit/test_usage_projection.py",
+        "tests/unit/test_branch_selection_projection.py"
       ]
     },
     "projection/v2/diagnostics.py": {
@@ -72,7 +75,8 @@
     "projection/v2/renderers.py": {
       "unit": "tests/unit/schema_v2_projection/test_serializer.py",
       "supportingUnits": [
-        "tests/unit/schema_v2_projection/test_renderers.py"
+        "tests/unit/schema_v2_projection/test_renderers.py",
+        "tests/unit/test_input_scope.py"
       ]
     },
     "projection/v2/projector.py": {
@@ -83,6 +87,24 @@
       "supportingUnits": [
         "tests/unit/compatible_cutover/test_bundle_cli.py"
       ]
+    },
+    "projection/v2/branch_selection.py": {
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "unit": "tests/unit/test_branch_selection_projection.py",
+      "supportingUnits": [
+        "tests/unit/test_branch_selection_projection.py"
+      ]
+    },
+    "projection/v2/source_chain.py": {
+      "unit": "tests/unit/test_source_chain_query.py",
+      "supportingUnits": [
+        "tests/unit/test_function_multiversion_pipeline.py"
+      ]
+    },
+    "projection/candidates.py": {
+      "unit": "tests/unit/test_candidate_selection.py"
     }
   }
 }

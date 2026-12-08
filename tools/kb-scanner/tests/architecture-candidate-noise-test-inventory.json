@@ -58,7 +58,8 @@
       "supportingUnits": [
         "tests/unit/candidate_semantics/test_admission.py",
         "tests/unit/classification_assessment/test_classifier.py",
-        "tests/unit/cmake/test_risk.py"
+        "tests/unit/cmake/test_risk.py",
+        "tests/unit/test_branch_selection.py"
       ]
     },
     "classifiers/policy.py": {
@@ -71,7 +72,8 @@
         "tests/unit/cmake/test_risk.py",
         "tests/unit/test_architecture_family.py",
         "tests/unit/test_function_multiversion_pipeline.py",
-        "tests/unit/test_test_content.py"
+        "tests/unit/test_test_content.py",
+        "tests/unit/cmake/test_graph.py"
       ]
     },
     "projection/projector.py": {
