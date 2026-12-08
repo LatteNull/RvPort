@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Tag } from 'antd'
+import { Button } from 'antd'
 
 import { listSourceCommits } from '@/api/project/source-workspace'
 import ContentState from '@/components/ContentState'
@@ -18,6 +18,36 @@ const origins: Record<string, string> = {
   AI_REPAIR: 'AI 修复',
   AI_REVERT: 'AI 修复回滚',
   VERIFY_REPAIR: 'AI 构建验证修复'
+}
+
+export function CommitSummary({
+  commit,
+  baseline,
+  head,
+  pending
+}: {
+  commit: SourceCommit
+  baseline: boolean
+  head: boolean
+  pending: boolean
+}) {
+  return (
+    <>
+      <span className={styles.rowTitle}>
+        <strong>v{commit.sequence}</strong> {commit.summary}
+      </span>
+      <span className={styles.badges}>
+        {baseline ? <span data-role="baseline">当前基线</span> : null}
+        {head ? <span>最新提交</span> : null}
+        {pending ? <span data-role="pending">待确认</span> : null}
+        {commit.isInitial ? <span>初始提交</span> : null}
+      </span>
+      <span className={styles.meta}>
+        {origins[commit.origin] ?? commit.origin} <code>{commit.commit.slice(0, 7)}</code>
+        <time dateTime={commit.createdAt}>{formatDateTime(commit.createdAt)}</time>
+      </span>
+    </>
+  )
 }
 
 export function SourceCommitHistory({
@@ -46,6 +76,9 @@ export function SourceCommitHistory({
   const commits = history.data?.pages.flatMap((page) => page.items) ?? []
   const selected =
     commits.find((commit) => commit.commit === selection?.commit) ?? selection ?? commits[0]
+  const parent = selected?.parentCommit
+    ? commits.find((commit) => commit.commit === selected.parentCommit)
+    : undefined
   const headSequence = history.data?.pages[0]?.snapshotSequence
   const pendingSequence =
     headSequence === undefined ? Infinity : headSequence - workspace.pendingCommitCount
@@ -55,8 +88,8 @@ export function SourceCommitHistory({
       : history.refetch()
 
   return (
-    <div className={styles.historyLayout}>
-      <section aria-label="版本历史">
+    <div className={styles.historyLayout} hidden={!visible}>
+      <section aria-label="版本历史" className={styles.historyPane}>
         <h3 className={styles.sectionTitle}>版本历史</h3>
         {history.isPending && visible ? (
           <ContentState kind="loading" description="正在读取提交历史" />
@@ -81,20 +114,12 @@ export function SourceCommitHistory({
                   type="button"
                   onClick={() => select(commit)}
                 >
-                  <span className={styles.rowTitle}>
-                    <strong>v{commit.sequence}</strong> {commit.summary}
-                  </span>
-                  <span className={styles.badges}>
-                    {baseline ? <Tag color="blue">当前基线</Tag> : null}
-                    {head ? <Tag>最新提交</Tag> : null}
-                    {commit.sequence > pendingSequence ? <Tag color="gold">待确认</Tag> : null}
-                    {commit.isInitial ? <Tag>初始提交</Tag> : null}
-                  </span>
-                  <span className={styles.meta}>
-                    {origins[commit.origin] ?? commit.origin}{' '}
-                    <code>{commit.commit.slice(0, 7)}</code>
-                    <time dateTime={commit.createdAt}>{formatDateTime(commit.createdAt)}</time>
-                  </span>
+                  <CommitSummary
+                    commit={commit}
+                    baseline={baseline}
+                    head={head}
+                    pending={commit.sequence > pendingSequence}
+                  />
                 </button>
               </li>
             )
@@ -107,11 +132,10 @@ export function SourceCommitHistory({
         ) : null}
       </section>
       {selected ? (
-        <section className={styles.detail} aria-label="版本详情">
-          <h3 className={styles.sectionTitle}>版本详情</h3>
-          <p className={styles.detailTitle}>
+        <section aria-label="版本详情" className={styles.detail}>
+          <h3 className={styles.detailTitle}>
             <strong>v{selected.sequence}</strong> {selected.summary}
-          </p>
+          </h3>
           <p className={styles.meta}>
             {origins[selected.origin] ?? selected.origin}
             <code>{selected.commit}</code>
@@ -121,6 +145,7 @@ export function SourceCommitHistory({
             key={selected.commit}
             projectId={projectId}
             commit={selected}
+            parentSequence={parent?.sequence}
             visible={visible}
           />
         </section>

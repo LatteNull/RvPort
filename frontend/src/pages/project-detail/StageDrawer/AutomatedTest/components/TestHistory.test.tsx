@@ -28,6 +28,19 @@ function Harness() {
 }
 
 describe('automated test history', () => {
+  it('shows the standalone empty state until records are available', () => {
+    const columns = [{ title: '批次', dataIndex: 'id' }]
+    const { rerender } = render(<TestHistory columns={columns} data={[]} />)
+    expect(screen.getByRole('status', { name: '暂无自动化测试记录' })).toHaveAttribute(
+      'data-state',
+      'empty'
+    )
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    rerender(<TestHistory columns={columns} data={rows} />)
+    expect(screen.getByRole('table')).toBeVisible()
+    expect(screen.queryByRole('status', { name: '暂无自动化测试记录' })).not.toBeInTheDocument()
+  })
+
   it('restores the client-side page when returning from a batch detail', async () => {
     const user = userEvent.setup()
     render(<Harness />)

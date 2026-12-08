@@ -2,6 +2,7 @@ import { Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 
 import { useTableViewState } from '@/components/BaseTable/TableViewStateContext'
+import ContentState from '@/components/ContentState'
 
 export default function TestHistory<T extends { id: string }>({
   columns,
@@ -16,11 +17,12 @@ export default function TestHistory<T extends { id: string }>({
     ['automated-test-batch-history', projectId],
     { current: 1, pageSize: 10 }
   )
+  if (!data.length) return <ContentState compact standalone description="暂无自动化测试记录" />
+
   return (
     <Table
       columns={columns}
       dataSource={data}
-      locale={{ emptyText: '暂无自动化测试记录' }}
       pagination={{
         ...pagination,
         onChange: (current, pageSize) => updatePagination(() => ({ current, pageSize }))

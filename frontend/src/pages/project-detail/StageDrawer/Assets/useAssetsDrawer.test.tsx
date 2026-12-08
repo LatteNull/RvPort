@@ -34,6 +34,7 @@ function Harness() {
     <AssetsOverview
       artifact={drawer.artifact}
       gitForm={drawer.gitForm}
+      gitSyncInput={drawer.gitSyncInput}
       uploadForm={drawer.uploadForm}
       isEditing={drawer.isEditing}
       isSaving={drawer.isUploading || drawer.isUpdatingGit}
@@ -44,7 +45,6 @@ function Harness() {
       onGitSubmit={drawer.handleGitUpdate}
       onUploadSubmit={drawer.handleUpload}
       onSourceModeChange={drawer.setSourceMode}
-      onStartUpdate={drawer.startSourceUpdate}
     />
   )
 }
@@ -75,21 +75,29 @@ describe('source import recovery', () => {
       updateProjectSourceFromGit.mockResolvedValue(task)
       const user = userEvent.setup()
       const { rerender } = renderWithQueryClient(<Harness />)
-      if (!sourceInputType) await user.click(screen.getByText('从 Git 更新代码'))
-      await user.type(screen.getByLabelText('仓库地址'), 'https://example.com/repo.git')
+      if (!sourceInputType) await user.click(screen.getByText('从 Git 导入'))
+      await user.type(
+        screen.getByLabelText('仓库地址'),
+        'https://example.com/repo.git?token=hidden-query'
+      )
       await user.type(screen.getByLabelText('Ref'), 'main')
       await user.type(screen.getByLabelText('Access Token（可选）'), 'temporary-token')
-      await user.click(screen.getByRole('button', { name: /更\s*新/ }))
+      await user.click(screen.getByRole('button', { name: '导入 Git 源码' }))
       await waitFor(() => expect(screen.queryByLabelText('仓库地址')).not.toBeInTheDocument())
-      expect(screen.getByText('Git 同步正在执行，请等待任务完成。')).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('等待同步 Git 源码')
+      expect(screen.getByRole('status')).toHaveTextContent('example.com/repo.git · main')
+      expect(screen.getByRole('status')).not.toHaveTextContent('hidden-query')
+      expect(screen.getByRole('status')).not.toHaveTextContent('temporary-token')
       act(() => {
         overviewState.data!.recentTasks = [{ ...task, status: 'FAILED', message: '认证失败' }]
       })
       rerender(<Harness />)
-      expect(screen.getByLabelText('仓库地址')).toHaveValue('https://example.com/repo.git')
+      expect(screen.getByLabelText('仓库地址')).toHaveValue(
+        'https://example.com/repo.git?token=hidden-query'
+      )
       expect(screen.getByLabelText('Ref')).toHaveValue('main')
       expect(screen.getByLabelText('Access Token（可选）')).toHaveValue('')
-      expect(screen.getByRole('button', { name: /更\s*新/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: '导入 Git 源码' })).toBeEnabled()
       expect(updateProjectSourceFromGit).toHaveBeenCalledOnce()
       overviewState.data!.recentTasks = []
       rerender(<Harness />)

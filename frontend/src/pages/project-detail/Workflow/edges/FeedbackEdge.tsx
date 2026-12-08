@@ -1,5 +1,4 @@
-import { Fragment } from 'react'
-import { BaseEdge, EdgeLabelRenderer, type EdgeProps, Position } from '@xyflow/react'
+import { BaseEdge, type EdgeProps, Position } from '@xyflow/react'
 
 import { useWorkflowHover } from '../useWorkflowHover'
 import { getEmphasizedEndpoint, getFeedbackRoute } from './routing'
@@ -24,41 +23,21 @@ export function FeedbackEdge({
   const source = getEmphasizedEndpoint(sourceX, sourceY, Position.Top, sourceProgress)
   const target = getEmphasizedEndpoint(targetX, targetY, Position.Top, targetProgress)
   const route = getFeedbackRoute(source.x, source.y, target.x, target.y)
-  const onResubmitSource = data?.onResubmitSource
 
   return (
-    <Fragment>
+    <>
       <BaseEdge id={id} markerEnd={markerEnd} path={route.path} style={style} />
       <WorkflowEdgeSignal
-        active={sourceHovered || targetHovered}
+        active
+        baselineFlow
         path={route.path}
         color={style?.stroke}
       />
-      {label ? (
-        <EdgeLabelRenderer>
-          <div
-            className={styles.feedbackLabelPosition}
-            style={{
-              transform: `translate(${route.labelX}px, ${route.laneY}px) translate(-50%, calc(-100% - 8px))`
-            }}
-          >
-            {typeof onResubmitSource === 'function' ? (
-              <button
-                className={`nodrag nopan ${styles.feedbackLabel}`}
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onResubmitSource()
-                }}
-              >
-                {String(label)}
-              </button>
-            ) : (
-              <span className={styles.feedbackLabel}>{String(label)}</span>
-            )}
-          </div>
-        </EdgeLabelRenderer>
-      ) : null}
-    </Fragment>
+      {label && (
+        <text className={styles.feedbackCaption} x={(source.x + target.x) / 2} y={route.laneY - 8} textAnchor="middle">
+          {label}
+        </text>
+      )}
+    </>
   )
 }

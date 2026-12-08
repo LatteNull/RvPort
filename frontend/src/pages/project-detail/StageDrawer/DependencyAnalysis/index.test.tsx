@@ -229,8 +229,8 @@ describe('DependencyAnalysis', () => {
         onClose={vi.fn()}
       />
     )
-    expect(await screen.findByText('暂不能执行依赖分析')).toBeInTheDocument()
-    expect(screen.getByText('请完成下方未满足的前置条件。')).toBeInTheDocument()
+    expect(await screen.findByText('还需完成 2 项准备')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '还需完成 2 项准备' })).toBeVisible()
     expect(screen.getByText('尚无成功构建')).toBeInTheDocument()
     expect(screen.getByText('未满足')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '前往 x86 构建' })).toBeInTheDocument()
@@ -279,7 +279,7 @@ describe('DependencyAnalysis', () => {
     )
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
-    expect(await screen.findByText('已满足依赖分析条件')).toBeInTheDocument()
+    expect(await screen.findByText('可以开始依赖分析')).toBeInTheDocument()
     expect(screen.getByText('x86 构建')).toBeInTheDocument()
     expect(screen.getByText('RISC-V 目标环境')).toBeInTheDocument()
     expect(screen.getByText('已完成')).toBeInTheDocument()
@@ -442,7 +442,7 @@ describe('DependencyAnalysis', () => {
       <DependencyAnalysis onStageChange={vi.fn()} projectId="project-1" visible onClose={vi.fn()} />
     )
 
-    expect(await screen.findByText('已满足依赖分析条件')).toBeInTheDocument()
+    expect(await screen.findByText('可以开始依赖分析')).toBeInTheDocument()
     expect(screen.getByText('当前版本暂无有效结果，旧结果可从历史记录查看。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /自动修复依赖/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '执行依赖分析' })).toBeInTheDocument()

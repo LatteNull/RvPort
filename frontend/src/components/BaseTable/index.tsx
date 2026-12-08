@@ -136,6 +136,22 @@ function BaseTableInner<TRecord, TFilters extends object, TSortField extends str
   const selectionContent = typeof selection === 'function' ? selection(selectionContext) : selection
   const hasFooter = pagination !== false || (rowSelection && selection)
   const tableScroll = autoHeight ? scroll : { ...scroll, y: viewportHeight ?? scroll?.y }
+  const emptyNotice = (
+    <ContentState
+      standalone={emptyPresentation === 'standalone'}
+      compact
+      kind={hasActiveFilters ? 'filtered' : 'empty'}
+      description={hasActiveFilters ? filteredEmptyDescription : emptyDescription}
+    >
+      {hasActiveFilters ? (
+        <Button size="small" type="link" onClick={handleClearFilters}>
+          清空筛选
+        </Button>
+      ) : (
+        emptyAction
+      )}
+    </ContentState>
+  )
   const emptyText =
     query.isError && !displayedData ? (
       <ContentState compact kind="error" description={errorDescription}>
@@ -144,11 +160,7 @@ function BaseTableInner<TRecord, TFilters extends object, TSortField extends str
         </Button>
       </ContentState>
     ) : (
-      <ContentState
-        compact
-        kind={hasActiveFilters ? 'filtered' : 'empty'}
-        description={hasActiveFilters ? filteredEmptyDescription : emptyDescription}
-      />
+      emptyNotice
     )
   const showStandaloneError = emptyPresentation === 'standalone' && query.isError && !displayedData
   const showStandaloneEmpty =
@@ -157,7 +169,6 @@ function BaseTableInner<TRecord, TFilters extends object, TSortField extends str
     !query.isLoading &&
     !query.isFetching &&
     displayedData?.items.length === 0
-  const showStandaloneState = showStandaloneError || showStandaloneEmpty
 
   return (
     <div
@@ -183,40 +194,24 @@ function BaseTableInner<TRecord, TFilters extends object, TSortField extends str
         </div>
       )}
       <div
-        className={[styles.viewport, showStandaloneState && styles.emptyViewport]
+        className={[styles.viewport, showStandaloneError && styles.emptyViewport]
           .filter(Boolean)
           .join(' ')}
         ref={viewportRef}
       >
-        {showStandaloneState ? (
+        {showStandaloneError ? (
           <ContentState
-            className={styles.standaloneEmpty}
-            kind={showStandaloneError ? 'error' : hasActiveFilters ? 'filtered' : 'empty'}
-            description={
-              showStandaloneError
-                ? errorDescription
-                : hasActiveFilters
-                  ? filteredEmptyDescription
-                  : emptyDescription
-            }
-            details={
-              showStandaloneError
-                ? '请检查网络连接后重新加载'
-                : hasActiveFilters
-                  ? '没有找到与当前筛选条件匹配的记录'
-                  : '当前列表还没有可展示的内容'
-            }
+            standalone
+            kind="error"
+            description={errorDescription}
+            details="请检查网络连接后重新加载"
           >
-            {showStandaloneError ? (
-              <Button type="primary" onClick={() => void query.refetch()}>
-                重新加载
-              </Button>
-            ) : hasActiveFilters ? (
-              <Button onClick={handleClearFilters}>清空筛选</Button>
-            ) : (
-              emptyAction
-            )}
+            <Button type="primary" onClick={() => void query.refetch()}>
+              重新加载
+            </Button>
           </ContentState>
+        ) : showStandaloneEmpty ? (
+          emptyNotice
         ) : (
           <Table<TRecord>
             {...tableProps}
@@ -233,7 +228,7 @@ function BaseTableInner<TRecord, TFilters extends object, TSortField extends str
           />
         )}
       </div>
-      {hasFooter && !showStandaloneState && (
+      {hasFooter && !showStandaloneError && !showStandaloneEmpty && (
         <div className={styles.footer} ref={footerRef}>
           <div className={styles.selection}>
             {rowSelection && selection && (

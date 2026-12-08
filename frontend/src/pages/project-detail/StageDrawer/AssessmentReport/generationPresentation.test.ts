@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { reportGenerationFailureText } from './generationPresentation'
+import { reportGenerationFailureText, reportResourceLimitDetails } from './generationPresentation'
 
 describe('report generation failure descriptions', () => {
   it.each([
@@ -29,5 +29,27 @@ describe('report generation failure descriptions', () => {
     ['  模型服务不可用  ', '模型服务不可用']
   ])('describes %s without exposing an internal code', (message, expected) => {
     expect(reportGenerationFailureText(message)).toBe(expected)
+  })
+
+  it('uses known error codes and displays just the Chinese text for an unclassified bilingual error', () => {
+    const bilingual =
+      '复核输入或执行资源不符合限制 / Review input or execution resources exceed the limit'
+    expect(reportGenerationFailureText(bilingual, 'REPORT_AI_REVIEW_INPUT_TOO_LARGE')).toContain(
+      'AI 复核输入超出处理上限'
+    )
+    expect(reportGenerationFailureText(bilingual, 'UNKNOWN')).toBe('复核输入或执行资源不符合限制')
+  })
+
+  it('describes a measured limit only when diagnostic values are available', () => {
+    expect(
+      reportResourceLimitDetails({
+        limitKind: 'ITEM_COUNT',
+        actual: 828,
+        limit: 500,
+        unit: 'ITEMS',
+        actualRelation: 'AT_LEAST'
+      })
+    ).toBe('候选条目数至少 828 项，上限为 500 项。')
+    expect(reportResourceLimitDetails({ limitKind: 'ITEM_COUNT', unit: 'ITEMS' })).toBeUndefined()
   })
 })

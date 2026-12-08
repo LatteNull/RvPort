@@ -46,6 +46,7 @@ export interface ProjectContextSnapshot {
 
 export interface ProjectStagePrerequisite {
   key: string
+  required?: boolean
   status: ProjectStagePrerequisiteStatus
   referenceId: string | null
   reasonCode: string
@@ -284,6 +285,7 @@ export interface ProjectEvaluationReport {
   reportDiffSummary?: ProjectEvaluationReportUpdateSummary | null
   taskId: string
   title: string
+  sourceGitCommit?: string | null
 }
 
 export interface ProjectEvaluationReportUpdateSummary {

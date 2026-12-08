@@ -1,14 +1,15 @@
 import { lazy, Suspense, useCallback, useState } from 'react'
-import { ReloadOutlined } from '@ant-design/icons'
-import { Button, Form, Tooltip } from 'antd'
+import { Form } from 'antd'
+
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
 import { projectQueryKeys } from '../../queryKeys'
-import AnalysisInputNotice from '../components/AnalysisInputNotice'
+import PreviousAnalysis from '../components/PreviousAnalysis'
 import StageOverview from '../components/StageOverview'
 import StageStateNotice from '../components/StageStateNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
-import { presentPrerequisites } from '../stagePresentation'
+import { isStageActive, presentPrerequisites } from '../stagePresentation'
 import type { StageDrawerProps } from '../types'
 import { KnowledgeBaseFooter, KnowledgeBaseTitle } from './components/drawer-chrome'
 import { ScanResults } from './components/ScanResults'
@@ -43,6 +44,7 @@ export default function Kb({
   onStageChange,
   onDirtyChange
 }: StageDrawerProps) {
+  const [expandedScanId, setExpandedScanId] = useState<string>()
   const [configReady, setConfigReady] = useState(false)
   const {
     latestScan,
@@ -77,7 +79,10 @@ export default function Kb({
     showScanInfo,
     showResults,
     scan,
+    previousScan,
+    newBaselineConfirmed,
     scanArtifacts,
+    sourceBlocker,
     sourceReady,
     availableBuildId,
     isReadinessLoading,
@@ -89,15 +94,34 @@ export default function Kb({
     setConfigReady(true)
   }, [form])
   const openConfig = () => {
+    if (!sourceReady || isStageError || isReadinessLoading) return
     setConfigReady(false)
     showConfig()
   }
-  const scanReady = sourceReady
+  const scanStatus = latestScan?.execution?.status ?? latestScan?.result?.status
+  const scanInProgress = isCreating || submitted || isStageActive(scanStatus)
+  const hasCompletedResult = sourceReady && scan?.status === 'SUCCEEDED' && !scanInProgress
+  const inlineScan =
+    !hasCompletedResult && !newBaselineConfirmed && !scanInProgress ? previousScan : undefined
+  const standardDrawer =
+    view.type === 'config' ||
+    view.type === 'scan-info' ||
+    view.type === 'history' ||
+    (view.type === 'results' && !hasCompletedResult && !inlineScan)
+  const drawerWidth = standardDrawer ? WORKFLOW_DRAWER_WIDTHS.standard : WORKFLOW_DRAWER_WIDTHS.wide
+  const manageSource = onStageChange ? () => onStageChange('assets') : undefined
   const scanPrerequisites = presentPrerequisites(
-    readinessQuery.data?.prerequisites ?? [],
+    readinessQuery.data?.prerequisites.filter((item) => item.key !== 'SOURCE_BASELINE') ?? [],
     onStageChange
   ).map((item) =>
-    item.key === 'X86_BUILD' ? { ...item, label: 'x86 构建（可选增强）', optional: true } : item
+    item.key === 'X86_BUILD'
+      ? {
+          ...item,
+          label: 'x86 构建（可选增强）',
+          optional: true,
+          hint: '匹配的编译数据库会自动用于增强扫描。'
+        }
+      : item
   )
   const showParentView = () => {
     if (view.type === 'record') return showHistory()
@@ -112,7 +136,8 @@ export default function Kb({
 
   return (
     <StageSurface
-      formColumn={view.type === 'config'}
+      executionLogs
+      size={drawerWidth}
       onHistory={view.type === 'results' ? showHistory : undefined}
       afterOpenChange={(open) => {
         if (open) return
@@ -120,34 +145,26 @@ export default function Kb({
         setConfigReady(false)
         setView({ type: 'results' })
       }}
-      extra={
-        view.type === 'history' ? (
-          <Tooltip title="刷新扫描记录">
-            <Button
-              aria-label="刷新扫描记录"
-              icon={<ReloadOutlined />}
-              loading={isHistoryFetching}
-              type="text"
-              onClick={() => void refreshHistory()}
-            />
-          </Tooltip>
-        ) : view.type === 'results' ? (
-          <Tooltip title="刷新知识库扫描">
-            <Button
-              aria-label="刷新知识库扫描"
-              icon={<ReloadOutlined />}
-              loading={isStageLoading}
-              type="text"
-              onClick={() => void refetchStage()}
-            />
-          </Tooltip>
-        ) : undefined
+      refresh={
+        view.type === 'history'
+          ? {
+              label: '刷新扫描记录',
+              loading: isHistoryFetching,
+              onClick: () => void refreshHistory()
+            }
+          : view.type === 'results'
+            ? {
+                label: '刷新知识库扫描',
+                loading: isStageLoading,
+                onClick: () => void refetchStage()
+              }
+            : undefined
       }
       footer={
         view.type === 'config' && configReady ? (
           <KnowledgeBaseFooter
             isCreating={isCreating}
-            sourceReady={sourceReady && !isReadinessLoading}
+            sourceReady={sourceReady && !isReadinessLoading && !isStageError}
             view={view}
             onCreateScan={() => void handleCreateScan()}
             onShowResults={showResults}
@@ -190,9 +207,11 @@ export default function Kb({
           >
             <ScanConfig
               sourceReady={sourceReady || isReadinessLoading}
+              sourceBlocker={sourceBlocker}
+              readinessError={isStageError}
               preview={preview}
               availableBuildId={availableBuildId}
-              onManageSource={() => onStageChange?.('assets')}
+              onManageSource={manageSource}
               onReady={markConfigReady}
             />
           </Form>
@@ -275,8 +294,9 @@ export default function Kb({
       ) : null}
       {view.type === 'results' ? (
         <>
-          <AnalysisInputNotice kind="knowledge-base" />
           <StageOverview
+            compact
+            executionProjectId={projectId ?? ''}
             label="知识库扫描"
             request={{
               loading: isStageLoading || isReadinessLoading,
@@ -286,20 +306,36 @@ export default function Kb({
             }}
 
             gate={{
-              ready: scanReady,
-              prerequisites: scanPrerequisites
+              ready: sourceReady,
+              prerequisites: sourceBlocker?.title
+                ? scanPrerequisites.filter((item) => item.optional)
+                : scanPrerequisites,
+              blockedTitle: sourceBlocker?.title ?? '导入源码后即可扫描',
+              blockedDescription: sourceBlocker?.title ? sourceBlocker.description : undefined,
+              blockedAction: manageSource
+                ? { label: '前往源码管理', onClick: manageSource }
+                : undefined,
+              readyTitle: newBaselineConfirmed ? '新基线待扫描' : '可以开始扫描',
+              readyDescription: newBaselineConfirmed
+                ? '新基线已确认，请重新扫描当前源码。'
+                : '扫描当前源码，识别架构相关实现和迁移风险。',
+              staleDescription: newBaselineConfirmed
+                ? '新基线已确认，请重新扫描当前源码。'
+                : inlineScan
+                  ? '当前基线暂无扫描结果。'
+                  : undefined
             }}
             result={{
               record: latestScan?.result ?? undefined,
               execution: latestScan?.execution,
-              status: latestScan?.execution?.status ?? latestScan?.result?.status,
+              status: scanStatus,
               freshness: latestScan?.freshness,
               hasResult: Boolean(scan)
             }}
             operation={{
               submitting: isCreating || submitted,
               start: {
-                label: '新建扫描',
+                label: newBaselineConfirmed ? '重新扫描当前基线' : '新建扫描',
                 onClick: openConfig
               }
             }}
@@ -311,7 +347,7 @@ export default function Kb({
                 onOpenFinding={(findingId) =>
                   setView({ findingId, returnTo: 'results', scanId: scan.id, type: 'detail' })
                 }
-                onRescan={isStageError ? undefined : openConfig}
+                onRescan={sourceReady && !isStageError ? openConfig : undefined}
                 newerBuildAvailable={
                   preview
                     ? Boolean(scan.inputX86BuildId === null && availableBuildId)
@@ -321,6 +357,31 @@ export default function Kb({
               />
             ) : null}
           </StageOverview>
+          {inlineScan ? (
+            <PreviousAnalysis
+              title="最近一次成功扫描"
+              expanded={expandedScanId === inlineScan.id}
+              onToggle={() =>
+                setExpandedScanId(expandedScanId === inlineScan.id ? undefined : inlineScan.id)
+              }
+            >
+              <ScanResults
+                key={inlineScan.id}
+                projectId={projectId ?? ''}
+                scan={inlineScan}
+                readOnly
+                onOpenFinding={(findingId) =>
+                  setView({
+                    findingId,
+                    returnTo: 'previous',
+                    scanId: inlineScan.id,
+                    type: 'detail'
+                  })
+                }
+                onShowScanInfo={() => showScanInfo(inlineScan.id)}
+              />
+            </PreviousAnalysis>
+          ) : null}
         </>
       ) : null}
     </StageSurface>

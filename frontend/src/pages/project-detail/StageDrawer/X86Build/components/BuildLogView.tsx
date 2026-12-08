@@ -1,8 +1,10 @@
-import { Tag, Tooltip } from 'antd'
+import { Tag } from 'antd'
 
+import ShortIdentifier from '@/components/ShortIdentifier'
 import type { ProjectBuildValidation } from '@/types/project'
 import { formatDateTimeRange, getTaskStatusPresentation } from '@/utils/display'
 
+import RunRecordSummary from '../../components/RunRecordSummary'
 import { TaskLogPanel } from '../../components/TaskLogPanel'
 import { BitcodeResult } from './BitcodeResult'
 
@@ -24,34 +26,20 @@ export default function BuildLogView({
 }) {
   return (
     <div className={styles.logContent}>
-      <section aria-label="构建概要" className={styles.buildSummary}>
-        <div className={styles.summaryGrid}>
-          <div className={styles.summaryItem}>
-            <span>构建状态</span>
-            {taskStatusTag(build.status)}
-          </div>
-          <div className={styles.summaryItem}>
-            <span>退出码</span>
-            <strong>{build.exitCode ?? '--'}</strong>
-          </div>
-          <div className={styles.summaryItem}>
-            <span>构建记录 ID</span>
-            <Tooltip title={build.id}>
-              <strong>{build.id}</strong>
-            </Tooltip>
-          </div>
-          <div className={styles.summaryItem}>
-            <span>执行时间</span>
-            <strong>{formatDateTimeRange(build)}</strong>
-          </div>
-          <div className={styles.summaryItem}>
-            <span>构建目录</span>
-            <Tooltip title={build.workingDirectory}>
-              <strong>{build.workingDirectory}</strong>
-            </Tooltip>
-          </div>
-        </div>
-      </section>
+      <RunRecordSummary
+        title="构建概要"
+        fields={[
+          { label: '构建状态', value: taskStatusTag(build.status) },
+          { label: '执行时间', value: formatDateTimeRange(build) },
+          {
+            label: '源码版本',
+            value: build.sourceRevisionId && <ShortIdentifier value={build.sourceRevisionId} />
+          },
+          { label: '退出码', value: build.exitCode },
+          { label: '构建记录 ID', value: build.id },
+          { label: '构建目录', value: build.workingDirectory }
+        ]}
+      />
       <BitcodeResult build={build} />
       <TaskLogPanel
         ariaLabel="x86 构建日志"

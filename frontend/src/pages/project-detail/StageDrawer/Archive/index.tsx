@@ -1,5 +1,4 @@
 import { lazy, Suspense } from 'react'
-import { ReloadOutlined } from '@ant-design/icons'
 import { Button, Flex } from 'antd'
 
 import { getProjectArchiveDownloadUrl } from '@/api/project/archive'
@@ -122,19 +121,16 @@ export default function Archive({
           (stage?.title ?? '归档')
         )
       }
-      extra={
-        !isDetail ? (
-          <Button
-            type="text"
-            aria-label={drawer.view.type === 'history' ? '刷新归档记录' : '刷新归档信息'}
-            icon={<ReloadOutlined />}
-            onClick={() =>
-              void (drawer.view.type === 'history'
-                ? drawer.refreshHistory()
-                : drawer.refreshCurrent())
+      refresh={
+        !isDetail
+          ? {
+              label: drawer.view.type === 'history' ? '刷新归档记录' : '刷新归档信息',
+              onClick: () =>
+                void (drawer.view.type === 'history'
+                  ? drawer.refreshHistory()
+                  : drawer.refreshCurrent())
             }
-          />
-        ) : undefined
+          : undefined
       }
     >
       {isDetail ? (

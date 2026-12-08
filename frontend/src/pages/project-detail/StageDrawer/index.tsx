@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useContext, useEffect, useState, useSyncExternalStore } from 'react'
+import { ConfigProvider } from 'antd'
 import type { ComponentType, CSSProperties, LazyExoticComponent } from 'react'
 
 import { getAuthGeneration, subscribeAuthSession } from '@/store/authSession'
+import { WORKFLOW_DRAWER_WIDTHS, workflowStageTheme } from '@/theme'
 
+import { ProjectOverviewContext } from '../ProjectOverviewContext'
 import { StagePresentationContext } from './components/StagePresentationContext'
 import StageViewLoading from './components/StageViewLoading'
 import Default from './Default'
@@ -107,6 +110,7 @@ export default function StageDrawer({
   onDirtyChange,
   workflowStages
 }: StageDrawerProps) {
+  const overview = useContext(ProjectOverviewContext)
   const generation = useSyncExternalStore(
     subscribeAuthSession,
     getAuthGeneration,
@@ -116,44 +120,55 @@ export default function StageDrawer({
   if (stage && stage !== retainedStage) setRetainedStage(stage)
   const renderedStage = stage ?? retainedStage
   const Stage = renderedStage ? (stageDrawerById[renderedStage.id] ?? Default) : Default
-  const width = getStageDrawerWidth(renderedStage?.id)
+  const firstSourceImport =
+    renderedStage?.id === 'assets' &&
+    overview?.projectId === projectId &&
+    overview?.data?.sourceWorkspace?.state === 'UNINITIALIZED' &&
+    !overview.data.currentContext.activeSourceRevision
+  const width = firstSourceImport
+    ? WORKFLOW_DRAWER_WIDTHS.standard
+    : renderedStage?.id === 'report' && assessmentReportId
+      ? WORKFLOW_DRAWER_WIDTHS.wide
+      : getStageDrawerWidth(renderedStage?.id)
 
   return (
-    <Suspense
-      fallback={
-        presentation === 'panel' ? (
-          <StageViewLoading
-            description={`正在加载${renderedStage?.title ?? '阶段内容'}`}
-            variant="detail"
-          />
-        ) : (
-          <StageDrawerLoading
-            stage={renderedStage}
-            visible={visible}
-            width={width}
-            onClose={onClose}
-          />
-        )
-      }
-    >
-      <StagePresentationContext.Provider value={presentation}>
-        <StageDrawerWidthContext.Provider value={width}>
-          <Stage
-            key={`${generation}:${projectId}:${renderedStage?.id}:${assessmentReportId ?? ''}:${Boolean(regenerateAssessment)}`}
-            projectId={projectId}
-            migrationRunId={migrationRunId}
-            assessmentReportId={assessmentReportId}
-            regenerateAssessment={regenerateAssessment}
-            visible={visible}
-            presentation={presentation}
-            stage={renderedStage}
-            onClose={onClose}
-            onStageChange={onStageChange}
-            onDirtyChange={onDirtyChange}
-            workflowStages={workflowStages}
-          />
-        </StageDrawerWidthContext.Provider>
-      </StagePresentationContext.Provider>
-    </Suspense>
+    <ConfigProvider theme={workflowStageTheme}>
+      <Suspense
+        fallback={
+          presentation === 'panel' ? (
+            <StageViewLoading
+              description={`正在加载${renderedStage?.title ?? '阶段内容'}`}
+              variant="detail"
+            />
+          ) : (
+            <StageDrawerLoading
+              stage={renderedStage}
+              visible={visible}
+              width={width}
+              onClose={onClose}
+            />
+          )
+        }
+      >
+        <StagePresentationContext.Provider value={presentation}>
+          <StageDrawerWidthContext.Provider value={width}>
+            <Stage
+              key={`${generation}:${projectId}:${renderedStage?.id}:${assessmentReportId ?? ''}:${Boolean(regenerateAssessment)}`}
+              projectId={projectId}
+              migrationRunId={migrationRunId}
+              assessmentReportId={assessmentReportId}
+              regenerateAssessment={regenerateAssessment}
+              visible={visible}
+              presentation={presentation}
+              stage={renderedStage}
+              onClose={onClose}
+              onStageChange={onStageChange}
+              onDirtyChange={onDirtyChange}
+              workflowStages={workflowStages}
+            />
+          </StageDrawerWidthContext.Provider>
+        </StagePresentationContext.Provider>
+      </Suspense>
+    </ConfigProvider>
   )
 }

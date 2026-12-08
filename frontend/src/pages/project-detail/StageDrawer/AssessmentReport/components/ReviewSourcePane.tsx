@@ -5,13 +5,9 @@ import { Button } from 'antd'
 import ContentState from '@/components/ContentState'
 import type { ManualReviewItemRequest } from '@/types/project/assessment-review'
 
+import { reviewItemTitle } from '../../utils/findingTitle'
 import { type ManualSelectionSnapshot, manualSourceSelection } from '../manualSourceSelection'
-import {
-  reviewLocations,
-  reviewTitle,
-  sourceReason,
-  validSourceContext
-} from '../reviewPresentation'
+import { reviewLocations, sourceReason, validSourceContext } from '../reviewPresentation'
 import type { AssessmentReviewBrowser } from '../useAssessmentReviewBrowser'
 import { useContinuousSource } from '../useContinuousSource'
 import AssessmentSourceEditor, { type SourceSelection } from './AssessmentSourceEditor'
@@ -245,7 +241,7 @@ export default function ReviewSourcePane({
             issues={fileIssues.map(({ item, entry }) => ({
               id: item.id,
               line: entry.line,
-              titleZh: reviewTitle(item.title),
+              titleZh: reviewItemTitle(item),
               sourceZh: '报告问题定位',
               status:
                 item.reviewState === 'EXCLUDED'

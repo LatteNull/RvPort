@@ -9,6 +9,7 @@ export interface SourceWorkspace {
   headCommit: string | null
   baselineRevisionId: string | null
   headRevisionId: string | null
+  hasPendingBaseline?: boolean
   pendingCommitCount: number
   canConfirmBaseline: boolean
   canStartAnalysis: boolean

@@ -55,6 +55,7 @@ describe('main layout account menu', () => {
     const actor = userEvent.setup()
     showLayout()
     await actor.click(screen.getByRole('button', { name: '账户菜单' }))
+    expect(screen.queryByText('新手引导')).not.toBeInTheDocument()
     expect(screen.queryByText('管理中心')).not.toBeInTheDocument()
     await actor.click(screen.getByText('个人设置'))
     expect(await screen.findByText('个人资料页')).toBeInTheDocument()

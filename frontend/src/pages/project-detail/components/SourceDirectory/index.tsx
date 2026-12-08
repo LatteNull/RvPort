@@ -12,6 +12,7 @@ import styles from './index.module.scss'
 
 export default function SourceDirectory({
   heading,
+  label = '源码目录树',
   hint,
   compact = false,
   search,
@@ -19,29 +20,32 @@ export default function SourceDirectory({
   children
 }: {
   heading: string
+  label?: string
   hint?: string
   compact?: boolean
-  search: { value: string; onChange: (value: string) => void; onSearch: (value: string) => void }
+  search?: { value: string; onChange: (value: string) => void; onSearch: (value: string) => void }
   actions?: ReactNode
   children: ReactNode
 }) {
   return (
-    <nav data-compact={compact || undefined} className={styles.directory} aria-label="源码目录树">
+    <nav data-compact={compact || undefined} className={styles.directory} aria-label={label}>
       <header className={styles.heading}>
         <strong>{heading}</strong>
         {hint ? <small>{hint}</small> : null}
       </header>
-      <div className={styles.search}>
-        <Input.Search
-          allowClear
-          size={compact ? 'small' : undefined}
-          aria-label="搜索源码文件"
-          placeholder="搜索文件名或路径"
-          value={search.value}
-          onChange={(event) => search.onChange(event.target.value)}
-          onSearch={search.onSearch}
-        />
-      </div>
+      {search ? (
+        <div className={styles.search}>
+          <Input.Search
+            allowClear
+            size={compact ? 'small' : undefined}
+            aria-label="搜索源码文件"
+            placeholder="搜索文件名或路径"
+            value={search.value}
+            onChange={(event) => search.onChange(event.target.value)}
+            onSearch={search.onSearch}
+          />
+        </div>
+      ) : null}
       {actions ? <div className={styles.actions}>{actions}</div> : null}
       <div className={styles.scroll} tabIndex={0} aria-label="源码目录内容">
         {children}
@@ -57,6 +61,7 @@ export function SourceDirectoryList({ children }: { children: ReactNode }) {
 export function SourceDirectoryRow({
   path,
   label,
+  accessibleLabel,
   expanded,
   current,
   trailing,
@@ -66,6 +71,7 @@ export function SourceDirectoryRow({
 }: {
   path: string
   label: string
+  accessibleLabel?: string
   expanded?: boolean
   current?: boolean
   trailing?: ReactNode
@@ -83,6 +89,7 @@ export function SourceDirectoryRow({
         title={path}
         className={styles.row}
         aria-expanded={expanded}
+        aria-label={accessibleLabel}
         aria-current={current ? 'true' : undefined}
         data-review-state={reviewState}
         onClick={onClick}

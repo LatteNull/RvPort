@@ -20,6 +20,47 @@
   gap: 12px;
   overflow: auto;
 
+  container: migration-run / inline-size;
+
+  &:has(> .workspace[data-running]) {
+    overflow: hidden;
+
+    .workspace[data-running] {
+      min-height: 0;
+    }
+  }
+
+  &[data-inline-review] {
+    overflow: visible;
+
+    .workspace:not([data-review]) {
+      display: block;
+      flex: none;
+      min-height: 0;
+
+      .activityFrame {
+        display: block;
+      }
+
+      .activity {
+        overflow: visible;
+      }
+
+      .activityJump {
+        position: sticky;
+        width: fit-content;
+        margin-inline: auto;
+        inset-inline-start: auto;
+        transform: none;
+      }
+    }
+
+    .workspace[data-review] {
+      flex: none;
+      height: calc(100dvh - 88px);
+    }
+  }
+
   .history {
     display: flex;
     flex-direction: column;
@@ -79,16 +120,48 @@
     padding-block: 4px;
 
     &[data-active] {
-      padding-block: 4px 12px;
-      border-bottom: 1px solid var(--ant-color-border-secondary);
+      padding-block-end: 12px;
+      border-block-end: 1px solid var(--ant-color-border-secondary);
+    }
+  }
 
-      .statusLine {
-        @include mixins.helper-text;
-      }
+  .runInputs {
+    @include mixins.helper-text;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
 
-      .statusLine:empty {
-        display: none;
-      }
+    > div {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    dt {
+      color: var(--ant-color-text-secondary);
+    }
+
+    dd {
+      margin: 0;
+    }
+  }
+
+  .outcome {
+    @include mixins.body-text;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 16px;
+    p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    a {
+      flex: none;
+      font-weight: 600;
     }
   }
 
@@ -108,6 +181,10 @@
       margin: 0;
       color: var(--ant-color-text);
 
+      &[data-status='processing'] > :global(.anticon) {
+        color: var(--ant-color-primary-text);
+      }
+
       &[data-status='success'] > :global(.anticon) {
         color: var(--ant-color-success-text);
         font-size: var(--ant-font-size-heading-4);
@@ -124,19 +201,75 @@
     display: grid;
     min-height: 380px;
     flex: 1 1 0;
-    grid-template-columns: minmax(168px, 17.5fr) minmax(0, 64fr) minmax(184px, 18.5fr);
+    grid-template-columns: minmax(168px, 22fr) minmax(0, 59.5fr) minmax(184px, 18.5fr);
     grid-template-rows: minmax(0, 1fr);
     border: 1px solid var(--ant-color-border-secondary);
     border-radius: var(--ant-border-radius-lg);
 
-    @media (width < 1200px) {
-      grid-template-columns: minmax(160px, 21fr) minmax(0, 79fr);
+    &[data-review][data-layout='three'] {
+      --flow-heading-height: 64px;
+
+      .paneHeading {
+        block-size: var(--flow-heading-height);
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px 4px;
+        align-content: center;
+        padding-inline: 10px;
+      }
+
+      .paneHeading > button {
+        grid-column: 2;
+        grid-row: 1;
+      }
+
+      .flowProgress {
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+
+      .flowStepToggle[aria-expanded='true'] {
+        position: sticky;
+        inset-block-start: var(--flow-heading-height);
+        z-index: 1;
+        background:
+          linear-gradient(var(--ant-color-fill-tertiary), var(--ant-color-fill-tertiary)),
+          var(--ant-color-bg-container);
+      }
+
+      .flowStep > div > section {
+        padding-inline: 10px;
+      }
     }
 
-    @media (width < 720px) {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 178px) minmax(380px, 1fr);
-      min-height: 558px;
+    &[data-review]:not([data-layout='three']) {
+      grid-template-columns: minmax(0, 1fr) clamp(180px, 22%, 250px);
+      grid-template-rows: auto minmax(0, 1fr);
+
+      .flowSummary {
+        grid-column: 1 / -1;
+        text-align: start;
+        padding: 8px 12px;
+        cursor: pointer;
+        font: inherit;
+        color: var(--ant-color-text);
+        border: 0;
+        border-bottom: 1px solid var(--ant-color-border-secondary);
+        background: var(--ant-color-fill-quaternary);
+      }
+
+      .activityFrame:not([hidden]) {
+        grid-column: 1 / -1;
+        max-height: 160px;
+      }
+
+      &:has(.activityFrame:not([hidden])) {
+        grid-template-rows: auto minmax(0, 160px) minmax(0, 1fr);
+      }
+
+      &[data-layout='single'] {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     &:not([data-review]) {
@@ -144,6 +277,15 @@
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       border: 0;
+
+      &[data-ended] {
+        min-height: 0;
+        flex: 0 0 auto;
+
+        .activityFrame {
+          grid-template-rows: auto auto;
+        }
+      }
 
       .activityFrame {
         grid-template-rows: auto minmax(0, 1fr);
@@ -156,16 +298,12 @@
       }
 
       .paneHeading {
+        position: static;
         min-height: 42px;
         padding-inline: 0;
         border-bottom: 0;
       }
 
-      .activityTimeline {
-        padding: 0 0 8px;
-      }
-
-      .logMessage,
       .connection {
         padding-inline: 0;
       }
@@ -192,6 +330,10 @@
     border-radius: inherit;
   }
 
+  .activityFrame[hidden] {
+    display: none;
+  }
+
   .activityJump {
     position: absolute;
     inset-inline-start: 50%;
@@ -203,17 +345,8 @@
     transform: translateX(-50%);
     white-space: nowrap;
 
-    > button,
-    > span {
+    > button {
       box-shadow: var(--ant-box-shadow-tertiary);
-    }
-
-    > span {
-      @include mixins.helper-text;
-      border-radius: var(--ant-border-radius-lg);
-      padding: 2px 8px;
-      background: var(--ant-color-primary-bg);
-      color: var(--ant-color-primary-text);
     }
   }
 
@@ -256,7 +389,19 @@
     }
   }
 
+  .stepStatus {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    time {
+      @include mixins.helper-text;
+      color: var(--ant-color-text-secondary);
+    }
+  }
+
   .flowProgress {
+    margin-inline-start: auto;
     @include mixins.helper-text;
     color: var(--ant-color-text-secondary);
     white-space: nowrap;
@@ -306,14 +451,9 @@
   }
 
   .flowStepNumber {
-    @include mixins.helper-text;
-    display: grid;
-    place-items: center;
-    inline-size: 18px;
-    block-size: 18px;
-    border-radius: 50%;
-    background: var(--ant-color-primary-bg);
-    color: var(--ant-color-primary-text);
+    color: var(--ant-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
   }
 
   .flowStatus {
@@ -321,8 +461,10 @@
   }
 
   .flowStepAction {
-    display: grid;
-    gap: 6px;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 12px;
     padding: 8px 12px 12px;
 
     small {
@@ -332,15 +474,17 @@
   }
 
   .flowActionLink {
-    display: block;
-    padding: 5px 8px;
-    border-radius: var(--ant-border-radius);
-    background: var(--ant-color-primary-bg);
-    color: var(--ant-color-primary-text);
-    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    white-space: nowrap;
+    color: var(--ant-color-link);
 
     &:hover {
-      background: var(--ant-color-primary-bg-hover);
+      color: var(--ant-color-link-hover);
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
 
     &:focus-visible {
@@ -349,176 +493,11 @@
     }
   }
 
-  .activityTimeline {
-    --timeline-marker-color: var(--ant-color-text-quaternary);
-
-    margin: 0;
-    padding: 6px 12px 12px;
-    list-style: none;
-
-    p {
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
-
-    time,
-    small {
-      @include mixins.helper-text;
-      color: var(--ant-color-text-secondary);
-    }
-
-    time {
-      font-variant-numeric: tabular-nums;
-      line-height: var(--ant-line-height);
-    }
-  }
-
-  .timelineEvent {
-    display: grid;
-    grid-template-columns: 42px 12px minmax(0, 1fr);
-    column-gap: 8px;
-
-    &[data-state='active'] .timelineRail {
-      --timeline-marker-color: var(--ant-color-primary);
-    }
-
-    &[data-state='success'] .timelineRail {
-      --timeline-marker-color: var(--ant-color-success);
-    }
-
-    &[data-state] .timelineBody > p:first-child {
-      font-weight: 600;
-    }
-
-    &:last-child .timelineRail::before {
-      inset-block-end: auto;
-      height: 10px;
-    }
-
-    > time {
-      padding-block-start: 8px;
-    }
-  }
-
-  .timelineRail {
-    position: relative;
-
-    &::before,
-    &::after {
-      position: absolute;
-      inset-inline-start: 50%;
-      transform: translateX(-50%);
-      content: '';
-    }
-
-    &::before {
-      inset-block: 0;
-      width: 1px;
-      background: var(--ant-color-border-secondary);
-    }
-
-    &::after {
-      inset-block-start: 14px;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--timeline-marker-color);
-    }
-  }
-
-  .timelineEvent:first-child .timelineRail::before {
-    inset-block-start: 17px;
-  }
-
-  .timelineBody {
-    min-width: 0;
-    padding: 7px 0 9px;
-  }
-
-  .replyDetail {
-    color: var(--ant-color-text-secondary);
-  }
-
-  .logMessage {
-    padding: 0 12px 12px;
-  }
-
-  .logMessage:empty {
-    display: none;
-  }
-
-  .logs {
-    height: 240px;
-    min-height: 150px;
-    max-height: 300px;
-  }
-  .logEditor {
-    min-height: 0;
-  }
-
   .connection {
     @include mixins.helper-text;
     margin: 0;
     padding: 0 12px 12px;
     color: var(--ant-color-text-secondary);
-  }
-
-  .liveReply {
-    display: grid;
-    justify-items: start;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .liveEvents {
-    @include mixins.helper-text;
-    min-width: 0;
-    max-width: 100%;
-    color: var(--ant-color-text-secondary);
-
-    summary {
-      width: fit-content;
-      cursor: pointer;
-
-      &:hover {
-        color: var(--ant-color-text);
-      }
-    }
-
-    ul {
-      display: grid;
-      gap: 4px;
-      margin: 6px 0 0;
-      padding: 4px 0 4px 10px;
-      border-inline-start: 1px solid var(--ant-color-border-secondary);
-      list-style: none;
-    }
-  }
-
-  .liveEvent {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
-  }
-
-  .activityStatus {
-    @include mixins.section-title;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ant-color-text);
-
-    > :global(.anticon) {
-      color: var(--ant-color-primary-text);
-      font-size: var(--ant-font-size);
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      :global(.anticon-spin) {
-        animation: none;
-      }
-    }
   }
 
   .activityResult {
@@ -694,9 +673,8 @@
   }
 
   .reviewToolbar {
-    justify-content: space-between;
-    column-gap: 12px;
-    border-bottom: 1px solid var(--ant-color-border-secondary);
+    @include mixins.evidence-toolbar;
+    min-height: 64px;
     padding-block: 6px;
   }
 
@@ -727,11 +705,6 @@
       @include mixins.helper-text;
       color: var(--ant-color-text-secondary);
     }
-  }
-
-  .reviewBack {
-    margin-inline-start: -8px;
-    color: var(--ant-color-text-secondary);
   }
 
   .filePath {
@@ -783,7 +756,7 @@
     }
   }
 
-  @media (width < 760px) {
+  @container migration-run (width < 760px) {
     .reviewToolbar {
       align-items: start;
       flex-direction: column;
@@ -863,37 +836,18 @@
     &[hidden] {
       display: none;
     }
-
-    @media (width < 1200px) {
-      position: absolute;
-      z-index: 2;
-      inset-block-start: 68px;
-      inset-inline-end: 8px;
-      width: min(320px, 90%);
-      height: calc(100% - 76px);
-      border-radius: var(--ant-border-radius-lg);
-      border: 1px solid var(--ant-color-border-secondary);
-      box-shadow: var(--ant-box-shadow-secondary);
-    }
   }
 
-  @media (720px <= width < 760px) {
-    .files {
-      inset-block-start: 94px;
-      height: calc(100% - 102px);
-    }
-  }
-
-  @media (width < 720px) {
-    .activity {
-      border-inline-end: 0;
-      border-bottom: 1px solid var(--ant-color-border-secondary);
-    }
-
-    .files {
-      inset-block-start: 272px;
-      height: calc(100% - 280px);
-    }
+  .workspace[data-layout='single'] .files {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 68px;
+    inset-inline-end: 8px;
+    width: min(320px, 90%);
+    height: calc(100% - 76px);
+    border-radius: var(--ant-border-radius-lg);
+    border: 1px solid var(--ant-color-border-secondary);
+    box-shadow: var(--ant-box-shadow-secondary);
   }
 
   .conclusions {

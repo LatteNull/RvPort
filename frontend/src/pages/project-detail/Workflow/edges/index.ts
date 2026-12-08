@@ -1,7 +1,9 @@
 import { type Edge, type EdgeTypes, MarkerType } from '@xyflow/react'
 import type { CSSProperties } from 'react'
 
+import { workflowPalette } from '@/theme'
 import type { ProjectWorkflowStatus } from '@/types/project'
+import type { SourceWorkspace } from '@/types/project/source-workspace'
 
 import {
   assessmentJunction,
@@ -29,8 +31,10 @@ function edgeStyle(relation: WorkflowEdgeRelation, state: EdgeState): CSSPropert
         ? '#27818d'
         : relation === 'required'
           ? requiredColors[state]
-          : '#155bf3',
-    strokeWidth: relation === 'recommended' ? 2.3 : 1.55,
+          : relation === 'recommended'
+            ? workflowPalette.line
+            : '#155bf3',
+    strokeWidth: relation === 'feedback' ? 3 : relation === 'recommended' ? 2.3 : 1.55,
     strokeDasharray: relation === 'evidence' || relation === 'feedback' ? '5 4' : undefined
   }
 }
@@ -56,11 +60,15 @@ function getRequiredState(
 
 export function createWorkflowEdges(
   workflowStatus?: ProjectWorkflowStatus,
+  workspace?: Pick<SourceWorkspace, 'hasPendingBaseline' | 'canConfirmBaseline'>,
   previousEdges?: Edge[]
 ): Edge[] {
   const presentation = workflowStatus ? deriveWorkflowPresentation(workflowStatus) : undefined
   const previousById = new Map(previousEdges?.map((edge) => [edge.id, edge]))
-  const nextEdges = workflowEdges.map((edge): Edge => {
+  const definitions = workspace?.hasPendingBaseline === true
+    ? workflowEdges
+    : workflowEdges.filter((edge) => edge.relation !== 'feedback')
+  const nextEdges = definitions.map((edge): Edge => {
     const { id, relation } = edge
     const state =
       relation === 'required' && presentation ? getRequiredState(edge, presentation) : 'waiting'
@@ -69,7 +77,7 @@ export function createWorkflowEdges(
     if (previous?.className === className) return previous
 
     const style = styleByState.get(`${relation}-${state}`)
-    const markerSize = relation === 'recommended' ? 26 : 24
+    const markerSize = relation === 'feedback' ? 32 : relation === 'recommended' ? 26 : 24
     return {
       id,
       source: edge.source,
@@ -94,7 +102,7 @@ export function createWorkflowEdges(
       style
     }
   })
-  return previousEdges && nextEdges.every((edge) => previousById.get(edge.id) === edge)
+  return previousEdges?.length === nextEdges.length && nextEdges.every((edge) => previousById.get(edge.id) === edge)
     ? previousEdges
     : nextEdges
 }

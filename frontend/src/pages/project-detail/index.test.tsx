@@ -31,13 +31,13 @@ vi.mock('./Workflow', () => ({
     onStageClick,
     focusedStageId,
     focusRequest,
-    onResubmitSource,
+    onOpenSourceWorkspace,
     selectedStageId
   }: {
     onStageClick: (stageId: string) => void
     focusedStageId?: string
     focusRequest?: number
-    onResubmitSource?: () => void
+    onOpenSourceWorkspace?: () => void
     selectedStageId?: string
   }) => (
     <div
@@ -50,7 +50,7 @@ vi.mock('./Workflow', () => ({
       <button onClick={() => onStageClick('assets')}>打开源码</button>
       <button onClick={() => onStageClick('report')}>打开报告</button>
       <button onClick={() => onStageClick('manual')}>打开迁移修复</button>
-      {onResubmitSource && <button onClick={onResubmitSource}>重新提交源码</button>}
+      {onOpenSourceWorkspace && <button onClick={onOpenSourceWorkspace}>确认新基线</button>}
     </div>
   )
 }))
@@ -441,7 +441,7 @@ describe('ProjectPipelineWorkbenchPage view navigation', () => {
   it('opens the source management drawer from the repair feedback action', async () => {
     renderPage('/projects/project-1/workflow')
 
-    fireEvent.click(await screen.findByRole('button', { name: '重新提交源码' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认新基线' }))
 
     expect(await screen.findByLabelText('阶段抽屉')).toHaveTextContent('assets:done')
     expect(screen.getByLabelText('当前地址')).toHaveTextContent('/workflow/assets')

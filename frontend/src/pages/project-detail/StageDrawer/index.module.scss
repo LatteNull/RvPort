@@ -62,19 +62,6 @@
   }
 }
 
-.projectDrawerTitle {
-  .projectDrawerTitleText {
-    @include type.panel-title;
-    color: var(--ant-color-text);
-  }
-
-  .projectDrawerSubTitle {
-    color: var(--ant-color-text-secondary);
-    font-size: var(--ant-font-size, 14px);
-    font-weight: 400;
-  }
-}
-
 .projectDrawerSection {
   display: flex;
   flex-direction: column;
@@ -89,7 +76,7 @@
 
 .projectInfoGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 24px 32px;
 }
 

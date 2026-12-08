@@ -16,6 +16,7 @@ import { feedback } from '@/utils/feedback'
 
 import { projectQueryKeys } from '../../queryKeys'
 import { useStageSubmission } from '../components/useStageSubmission'
+import { isBlockingPrerequisite } from '../stagePresentation'
 import { isAnalysisActive } from './presentation'
 
 const buildPrerequisiteErrorCodes = new Set([
@@ -94,7 +95,7 @@ export function useRiskAnalysis(
     !readiness.isError &&
     !readiness.isFetching &&
     Boolean(readiness.data?.prerequisites.length) &&
-    readiness.data!.prerequisites.every((item) => item.status === 'SATISFIED')
+    !readiness.data!.prerequisites.some(isBlockingPrerequisite)
   const create = useSessionMutation({
     sessionKey: `specialized-analysis:${projectId}:${stageId}:${readiness.data?.context.sourceRevisionId}:${readiness.data?.context.runtimeEnvironmentVersion}`,
     active: enabled,

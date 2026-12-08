@@ -7,6 +7,8 @@ import type { ProjectOverviewTask, ProjectWorkflowStatus } from '@/types/project
 
 import Workflow from './index'
 
+import nodeStyles from './nodes/node.module.scss'
+
 describe('Workflow desktop canvas', () => {
   const workflowStatus: ProjectWorkflowStatus = {
     projectId: 'project-1',
@@ -18,6 +20,52 @@ describe('Workflow desktop canvas', () => {
     activeEdgeIds: [],
     updatedAt: ''
   }
+
+  it('offers one source-card action for pending versions and clears it after confirmation', () => {
+    const openSource = vi.fn()
+    const view = (pending: boolean, canConfirm: boolean) => (
+      <Workflow
+        workflowStatus={workflowStatus}
+        sourceWorkspace={{ hasPendingBaseline: pending, canConfirmBaseline: canConfirm }}
+        onOpenSourceWorkspace={openSource}
+      />
+    )
+    const { rerender } = render(view(true, true))
+    const action = screen.getByRole('button', { name: '去确认' })
+    expect(action.closest('[data-id="assets"]')).toHaveTextContent('新提交待确认')
+    fireEvent.click(action)
+    expect(openSource).toHaveBeenCalledOnce()
+    rerender(view(true, false))
+    expect(screen.getByRole('button', { name: '查看版本' })).toBeVisible()
+    rerender(view(false, false))
+    expect(screen.queryByText('新提交待确认')).toBeNull()
+    expect(screen.queryByRole('button', { name: '查看版本' })).toBeNull()
+  })
+
+  it('places the completed main-line check on the stage icon and retains a readable hint', () => {
+    const status: ProjectWorkflowStatus = {
+      ...workflowStatus,
+      currentStageId: 'kb',
+      stages: [
+        { id: 'assets', status: 'DONE' },
+        { id: 'env', status: 'DONE' },
+        { id: 'kb', status: 'RUNNING' }
+      ]
+    }
+    const { container } = render(<Workflow workflowStatus={status} />)
+    const source = container.querySelector('[data-id="assets"]')
+    const environment = container.querySelector('[data-id="env"]')
+    const scan = container.querySelector('[data-id="kb"]')
+
+    expect(source?.querySelector(`.${nodeStyles.completionMark}`)?.parentElement).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+    expect(source?.querySelector(`.${nodeStyles.stageHint}`)).toHaveTextContent('已完成')
+    expect(source?.querySelector(`.${nodeStyles.stageHint} svg`)).not.toBeInTheDocument()
+    expect(environment?.querySelector(`.${nodeStyles.stageHint} svg`)).toBeInTheDocument()
+    expect(scan?.querySelector(`.${nodeStyles.completionMark}`)).not.toBeInTheDocument()
+  })
 
   it('shows the approved grouping and locates the common prerequisite without navigating', async () => {
     const onStageClick = vi.fn()
@@ -224,7 +272,10 @@ describe('Workflow desktop canvas', () => {
     }
     const { rerender } = render(<Workflow workflowStatus={available} />)
     expect(screen.getAllByText('建议下一步')).toHaveLength(1)
-    expect(screen.getByText('建议下一步').closest('[data-id]')).toHaveAttribute('data-id', 'report')
+    const recommendation = screen.getByText('建议下一步')
+    expect(recommendation.closest('[data-id]')).toHaveAttribute('data-id', 'report')
+    expect(recommendation.parentElement).toHaveAttribute('aria-current', 'step')
+    expect(recommendation.nextElementSibling).toHaveTextContent('可以开始')
     rerender(
       <Workflow
         workflowStatus={{

@@ -594,7 +594,8 @@ describe('X86Build', () => {
       'false'
     )
 
-    await userEvent.click(screen.getByRole('button', { name: '展开构建配置' }))
+    await userEvent.click(screen.getByRole('button', { name: '查看构建配置' }))
+    expect(screen.getByRole('heading', { name: '构建配置' })).toHaveFocus()
     expect(screen.getByRole('button', { name: '开始 x86 构建' })).toBeInTheDocument()
   })
 

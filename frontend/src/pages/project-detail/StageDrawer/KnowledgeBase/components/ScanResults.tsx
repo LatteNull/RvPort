@@ -1,10 +1,8 @@
 import { LinkOutlined } from '@ant-design/icons'
 import { Button, Flex, Popconfirm, Tag, Tooltip } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
 
 import { getProjectKnowledgeBaseFindings } from '@/api/project/knowledge-base'
 import BaseTable from '@/components/BaseTable'
-import EllipsisText from '@/components/EllipsisText'
 import ShortIdentifier from '@/components/ShortIdentifier'
 import type {
   ProjectKnowledgeBaseFinding,
@@ -14,21 +12,13 @@ import { formatDateTime } from '@/utils/display'
 
 import { projectViewPath } from '../../../projectView'
 import { projectQueryKeys } from '../../../queryKeys'
-import {
-  knowledgeBaseSeverityOptions,
-  renderFindingStatusTag,
-  renderSeverityTag
-} from '../../components/FindingDetail/tags'
+import { knowledgeBaseSeverityOptions } from '../../components/FindingDetail/tags'
 import { getExecutionStatusText } from '../../utils'
-import {
-  backendPendingText,
-  getKnowledgeBaseOverview,
-  getKnowledgeBaseScanInput
-} from '../presentation'
+import { getKnowledgeBaseOverview, getKnowledgeBaseScanInput } from '../presentation'
 import type { FindingFilters } from '../types'
+import { findingColumns } from './findingColumns'
 
 import styles from '../index.module.scss'
-import tableButtons from '@/styles/tableButtons.module.scss'
 
 export function ScanResults({
   projectId,
@@ -51,68 +41,21 @@ export function ScanResults({
 }) {
   const overview = getKnowledgeBaseOverview(scan.summary)
   const input = getKnowledgeBaseScanInput(scan)
-  const columns: ColumnsType<ProjectKnowledgeBaseFinding> = [
-    {
-      title: '文件',
-      dataIndex: 'filePath',
-      fixed: 'left',
-      width: 168,
-      render: (value: string | null, record) => (
-        <Tooltip title={value || backendPendingText}>
-          <Button
-            className={`${tableButtons.textButton} ${styles.tableLink}`}
-            type="link"
-            onClick={() => onOpenFinding(record.id)}
-          >
-            {value || backendPendingText}
-          </Button>
-        </Tooltip>
-      )
-    },
-    {
-      title: '风险',
-      dataIndex: 'severity',
-      fixed: 'left',
-      width: 88,
-      render: renderSeverityTag
-    },
-    { title: '行号', dataIndex: 'lineStart', width: 80 },
-    {
-      title: '说明',
-      dataIndex: 'description',
-      width: 240,
-      render: (value: string) => <EllipsisText>{value}</EllipsisText>
-    },
-    {
-      title: '建议',
-      dataIndex: 'suggestion',
-      width: 260,
-      render: (value: string) => <EllipsisText>{value}</EllipsisText>
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 112,
-      render: renderFindingStatusTag
-    }
-  ]
+  const columns = findingColumns(onOpenFinding)
 
   return (
     <div className={styles.content}>
       <section>
-        {newerBuildAvailable && onRescan ? (
-          <div className={styles.helpPanel} role="status">
-            当前有可用的 x86 构建结果，本次基础扫描未使用。可手动重新扫描以增强分析。
-            <Button type="link" onClick={onRescan}>
-              使用构建结果重新扫描
-            </Button>
-          </div>
-        ) : null}
-        <Flex align="center" justify="space-between">
+        <Flex align="center" justify="space-between" gap={8} wrap>
           <h3>概览</h3>
-          <Flex gap={8}>
+          <Flex align="center" gap={8} wrap>
             {readOnly ? <Tag>只读记录</Tag> : null}
-            {onRescan ? (
+            {onRescan && newerBuildAvailable ? (
+              <>
+                <span className={styles.prerequisiteHint}>可用 x86 构建可增强下次扫描</span>
+                <Button onClick={onRescan}>使用构建结果重新扫描</Button>
+              </>
+            ) : onRescan ? (
               <Popconfirm
                 cancelText="取消"
                 description="重新扫描会生成新的扫描结果。"

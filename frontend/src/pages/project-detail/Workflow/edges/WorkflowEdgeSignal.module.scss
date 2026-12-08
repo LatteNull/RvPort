@@ -36,6 +36,11 @@
       }
     }
 
+    &[data-baseline-flow='true'] > path {
+      stroke-dasharray: 6 106;
+      animation: baselineFlow 3.8s linear infinite;
+    }
+
     &[data-single-pass='true'][data-sweeping='true'] {
       --workflow-sweep-duration: 880ms;
 
@@ -96,5 +101,15 @@
 
   18% {
     opacity: 1;
+  }
+}
+
+@keyframes baselineFlow {
+  from {
+    stroke-dashoffset: 6;
+  }
+
+  55%, to {
+    stroke-dashoffset: -100;
   }
 }

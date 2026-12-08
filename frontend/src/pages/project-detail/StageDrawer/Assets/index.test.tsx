@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import Assets from '.'
 import { uninitializedWorkspace } from './workspace.fixtures'
 
@@ -11,6 +12,8 @@ const { drawer, useAssetsDrawer } = vi.hoisted(() => {
     workspace: undefined,
     gitForm: {},
     uploadForm: {},
+    canImport: false,
+    isImportPending: false,
     isEditing: false,
     isFetching: false,
     isLoading: false,
@@ -32,27 +35,40 @@ const { drawer, useAssetsDrawer } = vi.hoisted(() => {
 
 vi.mock('./useAssetsDrawer', () => ({ useAssetsDrawer }))
 vi.mock('./components/SourceWorkspacePanel', () => ({
-  SourceWorkspacePanel: ({ children }: { children: React.ReactNode }) => children
+  SourceWorkspacePanel: ({
+    children,
+    importAction
+  }: {
+    children: React.ReactNode
+    importAction?: React.ReactNode
+  }) => (
+    <>
+      {importAction}
+      {children}
+    </>
+  )
 }))
 vi.mock('../components/StageSurface', () => ({
   default: ({
     afterOpenChange,
     children,
-    extra,
+    refresh,
     loading,
     onClose,
+    size,
     title
   }: {
     afterOpenChange?: (open: boolean) => void
     children: React.ReactNode
-    extra: React.ReactNode
+    refresh?: StageRefreshAction
+    size?: string
     loading: boolean
     onClose: () => void
     title: React.ReactNode
   }) => (
-    <section aria-label="源码管理" data-loading={loading}>
+    <section aria-label="源码管理" data-loading={loading} data-width={size}>
       {title}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       {children}
       <button onClick={() => afterOpenChange?.(false)}>关闭后</button>
       <button onClick={onClose}>关闭</button>
@@ -62,16 +78,16 @@ vi.mock('../components/StageSurface', () => ({
 vi.mock('./components/content', () => ({
   AssetsOverview: ({
     isSaving,
-    sourceModeLocked,
-    onStartUpdate
+    sourceModeLocked
   }: {
     isSaving: boolean
     sourceModeLocked: boolean
-    onStartUpdate: () => void
   }) => (
-    <div data-testid="assets-overview" data-saving={isSaving} data-mode-locked={sourceModeLocked}>
-      <button onClick={onStartUpdate}>更新源码</button>
-    </div>
+    <div
+      data-testid="assets-overview"
+      data-saving={isSaving}
+      data-mode-locked={sourceModeLocked}
+    ></div>
   )
 }))
 
@@ -87,6 +103,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(drawer, {
     workspace: undefined,
+    canImport: false,
+    isImportPending: false,
     isEditing: false,
     isFetching: false,
     isLoading: false,
@@ -129,8 +147,10 @@ describe('source stage composition', () => {
     Object.assign(drawer, {
       isFetching: true,
       isUploading: true,
+      canImport: true,
+      isImportPending: true,
       lockedSourceMode: 'git',
-      workspace: uninitializedWorkspace
+      workspace: { ...uninitializedWorkspace, state: 'READY' }
     })
     const view = render(
       <Assets
@@ -145,9 +165,10 @@ describe('source stage composition', () => {
     expect(screen.getByTestId('assets-overview')).toHaveAttribute('data-saving', 'true')
     expect(screen.getByTestId('assets-overview')).toHaveAttribute('data-mode-locked', 'true')
     expect(screen.getByRole('button', { name: '刷新' })).toHaveClass('ant-btn-loading')
-    await user.click(screen.getByRole('button', { name: '更新源码' }))
-    expect(drawer.startSourceUpdate).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: '新增源码版本' })).toBeDisabled()
     drawer.isFetching = false
+    drawer.isUploading = false
+    drawer.isImportPending = false
     view.rerender(
       <Assets
         projectId="project-1"
@@ -157,7 +178,23 @@ describe('source stage composition', () => {
         onDirtyChange={onDirtyChange}
       />
     )
+    await user.click(screen.getByRole('button', { name: '新增源码版本' }))
+    expect(drawer.startSourceUpdate).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: '刷新' }))
     expect(drawer.refetch).toHaveBeenCalledOnce()
   })
+})
+
+it('changes width only when switching between the workspace and the import form', () => {
+  Object.assign(drawer, { workspace: { ...uninitializedWorkspace, state: 'READY' } })
+  const props = { projectId: 'project-1', stage, visible: true, onClose: vi.fn() }
+  const view = render(<Assets {...props} />)
+  const surface = screen.getByRole('region', { name: '源码管理' })
+  expect(surface).toHaveAttribute('data-width', 'min(100vw, 1440px)')
+  drawer.isEditing = true
+  view.rerender(<Assets {...props} />)
+  expect(surface).toHaveAttribute('data-width', 'min(100vw, 1040px)')
+  drawer.isFetching = true
+  view.rerender(<Assets {...props} />)
+  expect(surface).toHaveAttribute('data-width', 'min(100vw, 1040px)')
 })

@@ -22,13 +22,16 @@ const api = vi.hoisted(() => ({
   getAssessmentInputPreview: vi.fn(),
   generateAssessment: vi.fn(),
   getProjectTask: vi.fn(),
-  getProjectEvaluationReport: vi.fn()
+  getProjectEvaluationReport: vi.fn(),
+  getProjectEvaluationReports: vi.fn(),
+  getAssessmentConfirmations: vi.fn()
 }))
 vi.mock('@/api/admin/models', () => ({ getModelStageAssignments: api.getModelStageAssignments }))
 vi.mock('@/api/project/assessment-review', () => api)
 vi.mock('@/api/project/build-validation', () => ({ getProjectTask: api.getProjectTask }))
 vi.mock('@/api/project/assessment-report', () => ({
   getProjectEvaluationReport: api.getProjectEvaluationReport,
+  getProjectEvaluationReports: api.getProjectEvaluationReports,
   getProjectEvaluationReportDownloadUrl: (id: string, format: string) =>
     `/api/reports/${id}/download?format=${format}`
 }))
@@ -39,7 +42,15 @@ vi.mock('./AssessmentReviewBrowser', () => ({
   )
 }))
 
-const props = { projectId: 'p', live: true, onConfirmedChange: vi.fn(), onFooterChange: vi.fn() }
+const props = {
+  projectId: 'p',
+  live: true,
+  onOpenSource: vi.fn(),
+  onOpenKnowledgeBase: vi.fn(),
+  onConfirmedChange: vi.fn(),
+  onReportVisibleChange: vi.fn(),
+  onFooterChange: vi.fn()
+}
 const render = () => renderWithQueryClient(<AssessmentWorkspace {...props} />)
 beforeEach(() => {
   vi.clearAllMocks()
@@ -60,6 +71,7 @@ beforeEach(() => {
     reportId: 'report-1'
   })
   api.getProjectTask.mockResolvedValue({ ...createReportTask(), id: 'task-1', status: 'RUNNING' })
+  api.getProjectEvaluationReports.mockResolvedValue({ items: [] })
   api.getProjectEvaluationReport.mockResolvedValue(
     createEvaluationReport({
       id: 'report-1',
@@ -89,8 +101,133 @@ describe('existing assessment workspace with server generation', () => {
     expect(screen.queryByText('已完成 · 6 项发现')).not.toBeInTheDocument()
     await userEvent.click(generate)
     expect(await screen.findByText('正在生成评估报告')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '运行流程' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '正在生成评估报告' }).closest('header')).toContainElement(
+      screen.getByText('本次生成方式')
+    )
+    expect(
+      screen
+        .getByText('本次生成方式')
+        .compareDocumentPosition(screen.getByRole('log', { name: '执行过程' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getByText('分析基线')).toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '修改配置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '生成评估报告' })).not.toBeInTheDocument()
     expect(api.generateAssessment.mock.calls[0][1].mode).toBe('STANDARD')
     expect(props.onConfirmedChange).toHaveBeenCalledWith(false)
+    expect(props.onReportVisibleChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('hides old candidates while a commit is pending, then waits for analysis on the confirmed baseline', async () => {
+    const ready = createAssessmentReadiness()
+    const workspace = {
+      state: 'READY',
+      workspaceVersion: 2,
+      initialCommit: 'old',
+      baselineCommit: 'new',
+      headCommit: 'new',
+      baselineRevisionId: 'source-2',
+      headRevisionId: 'source-2',
+      pendingCommitCount: 0,
+      canConfirmBaseline: false,
+      canStartAnalysis: true,
+      canGenerateReport: true,
+      reason: null,
+      analysisChain: null
+    } as const
+    api.getAssessmentReadiness.mockResolvedValue({
+      ...ready,
+      sourceBaseline: { status: 'UNAVAILABLE', reasonCode: 'SOURCE_BASELINE_PENDING' }
+    })
+    const previousReport = createEvaluationReport({
+      projectId: 'p',
+      id: 'previous-report',
+      sourceRevisionId: 'source-1',
+      review: { ...createAssessmentRun({ reportId: 'previous-report' }), writable: false }
+    })
+    api.getProjectEvaluationReport.mockResolvedValueOnce(previousReport)
+    api.getProjectEvaluationReports.mockResolvedValue({ items: [previousReport] })
+    api.getAssessmentConfirmations.mockResolvedValue({ items: [], total: 0 })
+    const { queryClient } = render()
+    expect(await screen.findByText('有新提交待确认')).toBeInTheDocument()
+    const previous = await screen.findByRole('button', { name: '最近一次成功评估' })
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: '历史报告只读详情' })).not.toBeInTheDocument()
+    await userEvent.click(previous)
+    const fullReport = await screen.findByRole('region', { name: '历史报告只读详情' })
+    expect(within(fullReport).getByLabelText('报告问题浏览')).toHaveAttribute(
+      'data-read-only',
+      'true'
+    )
+    expect(within(fullReport).getByLabelText('报告问题浏览')).toHaveAttribute(
+      'data-report-id',
+      'previous-report'
+    )
+    expect(within(fullReport).getByRole('heading', { name: '评估报告' })).toBeVisible()
+    expect(within(fullReport).getByText('只读')).toBeVisible()
+    expect(within(fullReport).getByRole('link', { name: '下载 HTML' })).toHaveAttribute(
+      'href',
+      '/api/reports/previous-report/download?format=HTML'
+    )
+    const confirmations = within(fullReport).getByRole('button', { name: '确认记录' })
+    expect(confirmations).toHaveAttribute('aria-expanded', 'false')
+    expect(api.getAssessmentConfirmations).not.toHaveBeenCalled()
+    await userEvent.click(confirmations)
+    expect(confirmations).toHaveAttribute('aria-expanded', 'true')
+    expect(await within(fullReport).findByText('暂无确认记录，草稿尚未确认。')).toBeVisible()
+    expect(within(fullReport).getByLabelText('报告问题浏览')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '查看评估报告' })).not.toBeInTheDocument()
+    expect(screen.queryByText('已完成 · 0 项候选')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '生成评估报告' })).not.toBeInTheDocument()
+    expect(api.getAssessmentInputPreview).not.toHaveBeenCalled()
+    await userEvent.click(previous)
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: '历史报告只读详情' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '前往源码管理' }))
+    expect(props.onOpenSource).toHaveBeenCalledOnce()
+
+    const confirmed = {
+      ...ready,
+      sourceRevisionId: 'source-2',
+      sourceBaseline: { status: 'SATISFIED', reasonCode: null },
+      sourceWorkspace: workspace
+    }
+    api.getAssessmentReadiness.mockResolvedValue({
+      ...confirmed,
+      canGenerateStandard: false,
+      sources: ready.sources.map((source) => ({ ...source, available: false }))
+    })
+    await act(() => queryClient.invalidateQueries({ queryKey: keys.project('p') }))
+    expect(await screen.findByText('等待新基线的分析结果')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '历史报告只读详情' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '前往知识库扫描' }))
+    expect(props.onOpenKnowledgeBase).toHaveBeenCalledOnce()
+
+    api.getAssessmentReadiness.mockResolvedValue(confirmed)
+    await act(() => queryClient.invalidateQueries({ queryKey: keys.project('p') }))
+    expect(await screen.findByRole('button', { name: '生成评估报告' })).toBeEnabled()
+    expect(screen.queryByRole('region', { name: '历史报告只读详情' })).not.toBeInTheDocument()
+    expect(api.getAssessmentInputPreview).toHaveBeenLastCalledWith('p', {
+      sourceRevisionId: 'source-2',
+      pageSize: 5
+    })
+    const latestGeneration = createAssessmentRun({
+      taskId: 'new-baseline-task',
+      sourceRevisionId: 'source-2',
+      status: 'RUNNING'
+    })
+    api.getProjectTask.mockResolvedValue({
+      ...createReportTask(),
+      id: latestGeneration.taskId,
+      status: 'RUNNING'
+    })
+    act(() =>
+      queryClient.setQueryData(keys.latest('p'), createAssessmentLatest({ latestGeneration }))
+    )
+    expect(await screen.findByText('正在生成评估报告')).toBeVisible()
+    expect(screen.queryByRole('region', { name: '历史报告只读详情' })).not.toBeInTheDocument()
   })
 
   it('explains unavailable analysis and keeps zero candidates distinct from missing prerequisites', async () => {
@@ -103,15 +240,16 @@ describe('existing assessment workspace with server generation', () => {
       })
     )
     const { queryClient } = render()
-    expect(await screen.findByText('等待分析结果')).toBeInTheDocument()
-    expect(screen.getByText('完成任一项分析后即可生成。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '生成评估报告' })).toBeDisabled()
+    expect(await screen.findByText('当前基线暂无可用分析结果')).toBeInTheDocument()
+    expect(screen.getByText('完成任一项分析后即可生成报告。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往知识库扫描' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '生成评估报告' })).not.toBeInTheDocument()
     expect(screen.queryByText(/本次候选共 0 项/)).not.toBeInTheDocument()
     api.getAssessmentReadiness.mockResolvedValue(ready)
     await act(() => queryClient.invalidateQueries({ queryKey: keys.project('p') }))
     await waitFor(() => expect(screen.getByRole('button', { name: '生成评估报告' })).toBeEnabled())
-    expect(screen.getByText('分析结果已就绪')).toBeInTheDocument()
-    expect(screen.getByText('本次候选共 0 项，可生成当前版本报告。')).toBeInTheDocument()
+    expect(screen.getByText('可以生成评估报告')).toBeInTheDocument()
+    expect(await screen.findByText('本次候选共 0 项，可生成当前版本报告。')).toBeInTheDocument()
   })
 
   it.each([false, true])('omits AI migration from analysis readiness (%s)', async (available) => {
@@ -129,10 +267,15 @@ describe('existing assessment workspace with server generation', () => {
     )
     render()
     const analysis = within(await screen.findByRole('region', { name: '本次可用的分析结果' }))
-    expect(analysis.getByText('1 / 4 项就绪')).toBeVisible()
+    expect(analysis.getByText('已有 1 项可用')).toBeVisible()
     expect(analysis.getAllByRole('listitem')).toHaveLength(4)
     expect(analysis.queryByText('AI 迁移结果')).not.toBeInTheDocument()
-    expect(analysis.getByText('已完成 · 64 项候选')).toBeVisible()
+    expect(
+      analysis.getByText('已完成 · 64 项候选').querySelector('[data-icon="check-circle"]')
+    ).toBeVisible()
+    for (const missing of analysis.getAllByText('未就绪')) {
+      expect(missing.querySelector('[data-icon="minus-circle"]')).toBeVisible()
+    }
     expect(screen.getByRole('button', { name: '生成评估报告' })).toBeEnabled()
   })
 
@@ -141,11 +284,13 @@ describe('existing assessment workspace with server generation', () => {
     await screen.findByRole('button', { name: '生成评估报告' })
     await userEvent.click(screen.getByRole('radio', { name: 'AI 增强报告' }))
     expect(screen.getByText('请配置个人报告复核模型')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '生成评估报告' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '生成评估报告' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '立即配置' })).toHaveAttribute(
       'href',
       '/settings/models#REPORT_AI_REVIEW-title'
     )
+    await userEvent.click(screen.getByRole('button', { name: '切换普通报告' }))
+    expect(screen.getByRole('button', { name: '生成评估报告' })).toBeEnabled()
   })
 
   it('shows the bound model and Agent with an edit link', async () => {
@@ -219,7 +364,7 @@ describe('existing assessment workspace with server generation', () => {
     expect(api.generateAssessment).not.toHaveBeenCalled()
   })
 
-  it('keeps the previous report read-only through regeneration and until the new report arrives', async () => {
+  it('shows progress through regeneration and waits for the new report before showing results', async () => {
     const task = {
       ...createReportTask(),
       id: 'new-task',
@@ -242,22 +387,16 @@ describe('existing assessment workspace with server generation', () => {
     )
     const { queryClient } = render()
     expect(await screen.findByText('正在重新生成评估报告')).toBeVisible()
+    expect(props.onReportVisibleChange).toHaveBeenLastCalledWith(false)
     expect(await screen.findByText('读取分析输入')).toBeVisible()
-    const header = within(screen.getByLabelText('报告操作'))
-    expect(header.getByRole('heading', { name: '上一份报告' })).toBeVisible()
-    expect(header.getByText('#report-1')).toBeVisible()
-    expect(header.getByText('只读')).toBeVisible()
-    expect(header.queryByText('普通报告已生成')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('报告操作')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新生成报告' })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('报告问题浏览')).toHaveAttribute('data-read-only', 'true')
-    expect(header.getByRole('link', { name: '下载 JSON' })).toHaveAttribute(
-      'href',
-      '/api/reports/report-1/download?format=JSON'
-    )
+    expect(screen.queryByLabelText('报告问题浏览')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载 JSON' })).not.toBeInTheDocument()
 
     act(() => queryClient.setQueryData(keys.task(task.id), { ...task, status: 'SUCCEEDED' }))
     expect(await screen.findByText('正在载入新报告')).toBeVisible()
-    expect(screen.getByLabelText('报告问题浏览')).toHaveAttribute('data-read-only', 'true')
+    expect(screen.queryByLabelText('报告问题浏览')).not.toBeInTheDocument()
 
     const newReport = { ...latestGeneration, status: 'SUCCEEDED' as const }
     const latest = createAssessmentLatest({
@@ -272,6 +411,7 @@ describe('existing assessment workspace with server generation', () => {
     expect(browser).toHaveAttribute('data-report-id', 'report-2')
     expect(browser).toHaveAttribute('data-read-only', 'false')
     expect(screen.queryByText('正在载入新报告')).not.toBeInTheDocument()
+    const header = within(screen.getByLabelText('报告操作'))
     expect(header.getByRole('link', { name: '下载 JSON' })).toHaveAttribute(
       'href',
       '/api/reports/report-2/download?format=JSON'
@@ -299,10 +439,12 @@ describe('existing assessment workspace with server generation', () => {
   })
 
   it.each(['REPORT_AI_REVIEW_INPUT_TOO_LARGE', '   '])(
-    'shows the input limit and keeps generation as the only footer action (%j)',
+    'offers the standard report for an AI resource limit without submitting automatically (%j)',
     async (errorMessage) => {
       api.getAssessmentLatest.mockResolvedValue(
-        createAssessmentLatest({ latestGeneration: createAssessmentRun({ status: 'FAILED' }) })
+        createAssessmentLatest({
+          latestGeneration: createAssessmentRun({ status: 'FAILED', mode: 'AI_ENHANCED' })
+        })
       )
       api.getProjectTask.mockResolvedValue({
         ...createReportTask(),
@@ -315,7 +457,6 @@ describe('existing assessment workspace with server generation', () => {
       render()
       const failure = within(await screen.findByRole('alert'))
       expect(failure.getByText('最近一次报告生成未成功')).toBeInTheDocument()
-      expect(failure.queryByRole('button')).not.toBeInTheDocument()
       expect(
         await failure.findByText(
           'AI 复核输入超出处理上限。可切换到普通报告，或联系管理员检查 AI 复核输入限制。'
@@ -323,6 +464,9 @@ describe('existing assessment workspace with server generation', () => {
       ).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /刷新生成/ })).not.toBeInTheDocument()
       expect(screen.queryByText('REPORT_AI_REVIEW_INPUT_TOO_LARGE')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '生成评估报告' })).not.toBeInTheDocument()
+      await userEvent.click(failure.getByRole('button', { name: '切换普通报告' }))
+      expect(screen.getByRole('radio', { name: '普通报告' })).toBeChecked()
       const generate = screen.getByRole('button', { name: '生成评估报告' })
       expect(generate).toBeEnabled()
       expect(api.generateAssessment).not.toHaveBeenCalled()

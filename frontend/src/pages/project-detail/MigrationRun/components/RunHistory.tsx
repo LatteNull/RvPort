@@ -8,7 +8,7 @@ import type { AiMigrationRollbackRequest, AiMigrationRun } from '@/types/project
 import { formatDateTime } from '@/utils/display'
 
 import { isActiveMigration } from '../runs'
-import { useMigrationHistory } from '../useMigrationHistory'
+import { useMigrationHistory, type useMigrationVersion } from '../useMigrationHistory'
 
 import styles from '../index.module.scss'
 
@@ -33,36 +33,71 @@ const rollbackModes = [
 export default function RunHistory({
   projectId,
   run,
-  initialPath
+  initialPath,
+  version,
+  readOnly
 }: {
   projectId: string
   run: AiMigrationRun
+  version: ReturnType<typeof useMigrationVersion>
   initialPath?: string
+  readOnly?: boolean
 }) {
   const [pathOverride, setPath] = useState<string>()
   const [dialog, setDialog] = useState<'source' | 'rollback'>()
   const [target, setTarget] = useState<AiMigrationRollbackRequest['target']>()
   const path = pathOverride ?? initialPath ?? ''
-  const model = useMigrationHistory(projectId, run, dialog === 'source' ? path : '')
-  const { entry, history, rollback } = model
+  const model = useMigrationHistory(projectId, run, dialog === 'source' ? path : '', version)
+  const { entry, history, rollback, workspace, attempt } = model
   const active = isActiveMigration(run.status)
-  const preparing = active && isAxiosError(history.error) && history.error.response?.status === 409
-  const locked = active || rollback.isPending || history.isFetching || history.isError || !entry
-  const canConfirm = !locked && Boolean(target) && (target === 'working-tree' || !entry?.current)
-  const historyMessage = history.isPending
-    ? '正在读取版本历史'
-    : preparing
-      ? '版本历史将在迁移工作区就绪后显示'
-      : history.isError
-        ? '版本历史不可用，旧运行可能未保留 Git 仓库。'
-        : '此运行暂无版本记录'
+  if (!entry) {
+    const errorStatus = isAxiosError(history.error) ? history.error.response?.status : undefined
+    if (
+      !active &&
+      (errorStatus === 404 || errorStatus === 409 || (history.isSuccess && !history.data.length))
+    ) {
+      return <Alert type="info" title="此运行没有可用的版本历史。" />
+    }
+    return run.status === 'SUCCEEDED' && history.isError ? (
+      <Alert
+        type="warning"
+        title="版本历史读取失败"
+        action={
+          <Button size="small" onClick={() => void history.refetch()}>
+            重新读取
+          </Button>
+        }
+      />
+    ) : null
+  }
+  const locked = readOnly || active || rollback.isPending || history.isFetching || history.isError
+  const snapshot = workspace.isSuccess && !workspace.isFetching ? workspace.data : undefined
+  const hasSnapshot = Boolean(snapshot?.headCommit) && Number.isInteger(snapshot?.workspaceVersion)
+  const canConfirm =
+    !locked &&
+    (Boolean(attempt) ||
+      (hasSnapshot && Boolean(target) && (target === 'working-tree' || !entry.current)))
 
   const confirmRollback = () => {
-    if (!canConfirm || !target || !entry) return
-    rollback.mutate(
-      { target, ...(target === 'working-tree' ? {} : { commitHash: entry.hash }) },
-      { onSuccess: () => setDialog(undefined) }
-    )
+    if (!canConfirm) return
+    let submission = attempt
+    if (!submission) {
+      if (!target || !snapshot) return
+      submission = {
+        key: crypto.randomUUID(),
+        body: {
+          target,
+          ...(target === 'working-tree' ? {} : { commitHash: entry.hash }),
+          expectedProjectHeadCommit: snapshot.headCommit,
+          expectedWorkspaceVersion: snapshot.workspaceVersion
+        }
+      }
+    }
+    rollback.mutate(submission, {
+      onSuccess: (result) => {
+        if (result.state === 'COMPLETED') setDialog(undefined)
+      }
+    })
   }
 
   return (
@@ -72,73 +107,57 @@ export default function RunHistory({
           <HistoryOutlined aria-hidden />
           版本历史
         </h3>
-        {entry ? (
-          <>
-            <Select
-              className={styles.historySelect}
+        <Select
+          className={styles.historySelect}
+          size="small"
+          aria-label="历史提交"
+          value={entry.hash}
+          onChange={model.select}
+          disabled={rollback.isPending || Boolean(attempt)}
+          options={history.data?.map((item) => ({
+            value: item.hash,
+            label: `${item.shortHash} · ${item.structured ? item.label : item.message}${item.current ? ' · 当前版本' : ''}`
+          }))}
+        />
+        <span className={styles.historyTime} title={entry.hash}>
+          {formatDateTime(entry.time)}
+        </span>
+        <div className={styles.historyActions}>
+          {entry.current ? null : (
+            <Button type="text" size="small" onClick={() => setDialog('source')}>
+              查看该版本文件
+            </Button>
+          )}
+          {active || readOnly ? null : (
+            <Button
+              type="text"
               size="small"
-              aria-label="历史提交"
-              value={entry.hash}
-              onChange={model.select}
-              disabled={rollback.isPending}
-              options={history.data?.map((item) => ({
-                value: item.hash,
-                label: `${item.shortHash} · ${item.structured ? item.label : item.message}${item.current ? ' · 当前版本' : ''}`
-              }))}
-            />
-            <span className={styles.historyTime} title={entry.hash}>
-              {formatDateTime(entry.time)}
-            </span>
-            <div className={styles.historyActions}>
-              {entry.current ? null : (
-                <Button type="text" size="small" onClick={() => setDialog('source')}>
-                  查看该版本文件
-                </Button>
-              )}
-              {active ? null : (
-                <Button
-                  type="text"
-                  size="small"
-                  disabled={locked}
-                  onClick={() => {
-                    setTarget(entry.current ? undefined : 'hard')
-                    setDialog('rollback')
-                  }}
-                >
-                  回滚版本
-                </Button>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <p className={styles.historyTime} role="status">
-              {historyMessage}
-            </p>
-            {history.isError && !preparing ? (
-              <Button type="text" size="small" onClick={() => void history.refetch()}>
-                重新读取历史
-              </Button>
-            ) : null}
-          </>
-        )}
+              disabled={locked}
+              onClick={() => {
+                setTarget(attempt?.body.target ?? (entry.current ? undefined : 'hard'))
+                model.prepareRollback()
+                setDialog('rollback')
+              }}
+            >
+              回滚版本
+            </Button>
+          )}
+        </div>
       </div>
       {model.rolledBack ? (
         <Alert type="success" title="回滚请求已完成，版本与产物已重新读取。" showIcon />
       ) : null}
       <BaseModal
-        visible={dialog === 'source' && entry?.current === false}
+        visible={dialog === 'source' && !entry.current}
         title="查看历史版本文件"
         width={800}
         footer={null}
         onCancel={() => setDialog(undefined)}
       >
         <Flex vertical gap={12}>
-          {entry ? (
-            <code title={entry.hash}>
-              {entry.shortHash} · {formatDateTime(entry.time)}
-            </code>
-          ) : null}
+          <code title={entry.hash}>
+            {entry.shortHash} · {formatDateTime(entry.time)}
+          </code>
           <label>
             源码相对路径
             <Input
@@ -161,7 +180,7 @@ export default function RunHistory({
         </Flex>
       </BaseModal>
       <BaseModal
-        visible={dialog === 'rollback'}
+        visible={!readOnly && dialog === 'rollback'}
         title="确认回滚迁移版本"
         busy={rollback.isPending}
         onCancel={() => setDialog(undefined)}
@@ -177,17 +196,35 @@ export default function RunHistory({
               loading={rollback.isPending}
               onClick={confirmRollback}
             >
-              确认回滚
+              {attempt ? '重试同一请求' : '确认回滚'}
             </Button>
           </Flex>
         }
       >
         <Flex vertical gap={12}>
-          {entry ? (
+          <div>
+            所选提交：<code>{entry.shortHash}</code>
+          </div>
+          {attempt || hasSnapshot ? (
             <div>
-              所选提交：<code>{entry.shortHash}</code>
+              项目源码版本：
+              <code>
+                {(attempt?.body.expectedProjectHeadCommit ?? snapshot?.headCommit)?.slice(0, 8)}
+              </code>
             </div>
-          ) : null}
+          ) : workspace.isFetching ? (
+            <div role="status">正在读取项目源码版本…</div>
+          ) : (
+            <Alert
+              type="warning"
+              title="无法确认项目源码版本。"
+              action={
+                <Button size="small" onClick={() => void workspace.refetch()}>
+                  重新读取
+                </Button>
+              }
+            />
+          )}
           <Radio.Group
             aria-label="回滚方式"
             value={target}
@@ -198,7 +235,11 @@ export default function RunHistory({
                 <Radio
                   key={mode.value}
                   value={mode.value}
-                  disabled={rollback.isPending || (entry?.current && mode.value !== 'working-tree')}
+                  disabled={
+                    rollback.isPending ||
+                    Boolean(attempt) ||
+                    (entry.current && mode.value !== 'working-tree')
+                  }
                 >
                   {mode.label}
                 </Radio>

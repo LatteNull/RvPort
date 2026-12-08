@@ -18,6 +18,7 @@ vi.mock('../components/StageSurface', () => ({
     title,
     footer,
     onHistory,
+    refresh,
     afterOpenChange
   }: {
     children: ReactNode
@@ -25,11 +26,13 @@ vi.mock('../components/StageSurface', () => ({
     title: ReactNode
     footer: ReactNode
     onHistory?: () => void
+    refresh?: { label: string; onClick: () => void }
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
       {extra}
+      {refresh ? <button onClick={refresh.onClick}>{refresh.label}</button> : null}
       {children}
       {footer}
       {onHistory && <button onClick={onHistory}>历史入口</button>}
@@ -197,6 +200,11 @@ describe('knowledge scan view routing', () => {
         ],
         [
           { type: 'detail', scanId: 'scan-1', findingId: 'finding-1', returnTo: 'results' },
+          '返回知识库扫描',
+          'showResults'
+        ],
+        [
+          { type: 'detail', scanId: 'scan-1', findingId: 'finding-1', returnTo: 'previous' },
           '返回知识库扫描',
           'showResults'
         ],

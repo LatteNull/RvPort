@@ -1,18 +1,52 @@
 import type { ThemeConfig } from 'antd'
-
-export const DRAWER_WIDTH = 'min(100vw, clamp(1000px, 85vw, 1800px))'
+import type { CSSProperties } from 'react'
 
 export const WORKFLOW_DRAWER_WIDTHS = {
-  compact: 'min(100vw, 800px)',
   standard: 'min(100vw, 1040px)',
   wide: 'min(100vw, 1440px)'
 } as const
+
+export const DRAWER_WIDTH = WORKFLOW_DRAWER_WIDTHS.standard
 
 const themeToken = {
   colorPrimary: '#1F70EA',
   colorBorder: 'rgba(224, 224, 224, 0.9333)',
   borderRadius: 2
 } as const
+
+export const workflowPalette = {
+  primary: '#245BFF',
+  link: '#194EDC',
+  line: '#5879B5',
+  lane: '#EDF2FF',
+  laneBorder: '#D6E4FF',
+  completed: '#FBFCFE',
+  completedBorder: '#DBE3EE',
+  completedIconSurface: '#DFF3E9',
+  completedText: '#175940',
+  running: '#E7F5FA',
+  runningBorder: '#91D6E4',
+  runningText: '#006B78',
+  runningSignal: '#00A6BA'
+} as const
+
+export const workflowPaletteStyle = {
+  '--workflow-primary': workflowPalette.primary,
+  '--workflow-lane': workflowPalette.lane,
+  '--workflow-lane-border': workflowPalette.laneBorder,
+  '--workflow-completed': workflowPalette.completed,
+  '--workflow-completed-border': workflowPalette.completedBorder,
+  '--workflow-completed-icon-surface': workflowPalette.completedIconSurface,
+  '--workflow-completed-text': workflowPalette.completedText,
+  '--workflow-running': workflowPalette.running,
+  '--workflow-running-border': workflowPalette.runningBorder,
+  '--workflow-running-text': workflowPalette.runningText,
+  '--workflow-running-signal': workflowPalette.runningSignal
+} as CSSProperties
+
+export const workflowStageTheme: ThemeConfig = {
+  token: { colorPrimary: workflowPalette.primary, colorLink: workflowPalette.link }
+}
 
 export const antdTheme: ThemeConfig = {
   cssVar: { prefix: 'ant' },

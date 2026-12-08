@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 
 import { renderWithQueryClient } from '@/test/test-utils'
 
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import Archive from '.'
 
 const hook = vi.hoisted(() => ({ useArchiveDrawer: vi.fn() }))
@@ -12,20 +13,20 @@ vi.mock('../components/StageSurface', () => ({
   default: ({
     title,
     children,
-    extra,
+    refresh,
     onClose,
     afterOpenChange
   }: {
     title: ReactNode
     children: ReactNode
-    extra: ReactNode
+    refresh?: StageRefreshAction
     onClose: () => void
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
       {children}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       <button onClick={onClose}>关闭</button>
       <button onClick={() => afterOpenChange(true)}>打开结束</button>
       <button onClick={() => afterOpenChange(false)}>关闭结束</button>

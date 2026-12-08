@@ -23,11 +23,13 @@ vi.mock('@/components/BaseDrawer', () => ({
     children,
     title,
     footer,
+    extra,
     afterOpenChange
   }: {
     visible: boolean
     children: React.ReactNode
     title?: React.ReactNode
+    extra?: React.ReactNode
     footer?: React.ReactNode
     afterOpenChange?: (open: boolean) => void
   }) {
@@ -38,6 +40,7 @@ vi.mock('@/components/BaseDrawer', () => ({
     return visible ? (
       <div data-testid="stage-drawer">
         {title}
+        {extra}
         {children}
         {footer}
       </div>
@@ -108,20 +111,46 @@ describe('environment presentation and history scope', () => {
     api.getProjectEnvironmentScriptExecution.mockRejectedValue(new Error('unavailable'))
   })
 
-  it('replaces stale environment rows after refreshing the list', async () => {
-    const actor = userEvent.setup()
-    setup('panel')
-    expect(await screen.findByText('second')).toBeInTheDocument()
-    api.getProjectEnvironments.mockResolvedValue({
-      items: [createEnvironment({ id: 'env-3', name: 'replacement' })],
-      total: 1,
-      page: 1,
-      pageSize: 20
+  it.each(['drawer', 'panel'] as const)(
+    'opens the first configuration from the empty inventory in %s',
+    async (presentation) => {
+      api.getProjectEnvironments.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 1 })
+      setup(presentation)
+      expect(await screen.findByRole('heading', { name: '可以开始配置运行环境' })).toBeVisible()
+      expect(screen.queryByText('环境列表')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '新建环境' }))
+      await waitFor(() => expect(screen.getByLabelText('服务器名称')).toBeVisible())
+      expect(screen.queryByText('环境列表')).not.toBeInTheDocument()
+    }
+  )
+
+  it('retains the list if inventory lookup fails', async () => {
+    api.getProjectEnvironments.mockImplementation(async (_, params) => {
+      if (params.pageSize === 1) throw new Error('unavailable')
+      return { items: [createEnvironment({ name: '已有环境' })], total: 1, page: 1, pageSize: 20 }
     })
-    await actor.click(screen.getByRole('button', { name: '刷新环境列表' }))
-    expect(await screen.findByText('replacement')).toBeInTheDocument()
-    expect(screen.queryByText('second')).not.toBeInTheDocument()
+    setup('drawer')
+    expect(await screen.findByText('已有环境')).toBeVisible()
+    expect(screen.queryByText('可以开始配置运行环境')).not.toBeInTheDocument()
   })
+
+  it.each(['panel', 'drawer'] as const)(
+    'replaces stale environment rows using one refresh action in %s',
+    async (presentation) => {
+      const actor = userEvent.setup()
+      setup(presentation)
+      expect(await screen.findByText('second')).toBeInTheDocument()
+      api.getProjectEnvironments.mockResolvedValue({
+        items: [createEnvironment({ id: 'env-3', name: 'replacement' })],
+        total: 1,
+        page: 1,
+        pageSize: 20
+      })
+      await actor.click(screen.getByRole('button', { name: '刷新环境列表' }))
+      expect(await screen.findByText('replacement')).toBeInTheDocument()
+      expect(screen.queryByText('second')).not.toBeInTheDocument()
+    }
+  )
 
   it.each(['drawer', 'panel'] as const)(
     'preserves a dirty environment draft when continuing and clears it only after discard in %s',

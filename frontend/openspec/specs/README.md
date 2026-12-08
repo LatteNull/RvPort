@@ -51,6 +51,7 @@
 | ------------------------------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------- |
 | [environment-management](environment-management/spec.md)                 | 环境资源、当前环境、连接检查与脚本     | `src/pages/project-detail/StageDrawer/Environment/`              |
 | [source-artifact-management](source-artifact-management/spec.md)         | 源码导入、来源锁定与分析基线确认       | `src/pages/project-detail/StageDrawer/Assets/`                   |
+| [source-management-workspace](source-management-workspace/spec.md)       | 源码版本历史、提交差异与显式确认基线   | `src/pages/project-detail/StageDrawer/Assets/`                   |
 | [knowledge-base-scan](knowledge-base-scan/spec.md)                       | 当前扫描、结果与历史                   | `src/pages/project-detail/StageDrawer/KnowledgeBase/`            |
 | [knowledge-base-finding-detail](knowledge-base-finding-detail/spec.md)   | Finding 判断、代码证据与多位置         | `src/pages/project-detail/StageDrawer/KnowledgeBase/components/` |
 | [build-readiness-stages](build-readiness-stages/spec.md)                 | x86 单端构建与记录                     | `src/pages/project-detail/StageDrawer/X86Build/`                 |

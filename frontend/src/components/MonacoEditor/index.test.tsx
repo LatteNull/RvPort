@@ -470,6 +470,41 @@ it('restores the viewport after prepending old logs and then follows new output 
   expect(editor.setScrollTop).toHaveBeenLastCalledWith(1600)
 })
 
+it('pauses live log follow while reading earlier lines and resumes at the end', async () => {
+  let scroll!: (event: {
+    scrollTopChanged: boolean
+    scrollHeight: number
+    scrollTop: number
+  }) => void
+  const view = render(<MonacoEditor value="first" scrollToBottomOnValueChange="follow" />)
+  await screen.findByTestId('monaco-implementation')
+  const props = implementation.render.mock.calls.at(-1)![0] as {
+    onMount: (editor: Record<string, unknown>, monaco: Record<string, unknown>) => void
+  }
+  const setScrollTop = vi.fn()
+  props.onMount(
+    {
+      deltaDecorations: () => [],
+      getLayoutInfo: () => ({ height: 200 }),
+      getScrollHeight: () => 800,
+      getScrollTop: () => 100,
+      setScrollTop,
+      onDidScrollChange(listener: typeof scroll) {
+        scroll = listener
+        return { dispose: vi.fn() }
+      }
+    },
+    { Range: vi.fn() }
+  )
+  setScrollTop.mockClear()
+  scroll({ scrollTopChanged: true, scrollHeight: 800, scrollTop: 100 })
+  view.rerender(<MonacoEditor value="second" scrollToBottomOnValueChange="follow" />)
+  expect(setScrollTop).not.toHaveBeenCalled()
+  scroll({ scrollTopChanged: true, scrollHeight: 800, scrollTop: 600 })
+  view.rerender(<MonacoEditor value="third" scrollToBottomOnValueChange="follow" />)
+  expect(setScrollTop).toHaveBeenCalledWith(800)
+})
+
 it('updates gap retry/loading controls, hides offscreen zones and removes zones on unmount', async () => {
   const load = vi.fn()
   const gap = {

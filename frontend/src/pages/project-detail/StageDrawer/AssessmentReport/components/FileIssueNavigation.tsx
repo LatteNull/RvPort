@@ -3,7 +3,8 @@ import { Button, Dropdown } from 'antd'
 
 import type { ReviewItem } from '@/types/project/assessment-review'
 
-import { fileIssuePageIndices, type ReviewLocation, reviewTitle } from '../reviewPresentation'
+import { reviewItemTitle } from '../../utils/findingTitle'
+import { fileIssuePageIndices, type ReviewLocation } from '../reviewPresentation'
 import type { AssessmentReviewBrowser } from '../useAssessmentReviewBrowser'
 
 import browserStyles from './AssessmentReviewBrowser.module.scss'
@@ -86,7 +87,7 @@ export default function FileIssueNavigation({
                     {...common}
                     aria-label={`第 ${line} 行的问题`}
                     data-review-state={target.item.reviewState}
-                    title={reviewTitle(target.item.title)}
+                    title={reviewItemTitle(target.item)}
                     onClick={() => browser.selectLocatedItem(target.item.id, target.entry)}
                   >
                     {line}
@@ -101,7 +102,7 @@ export default function FileIssueNavigation({
                     selectedKeys: browser.itemId ? [browser.itemId] : [],
                     items: group.map(({ item }, i) => ({
                       key: item.id,
-                      label: `${i + 1}. ${reviewTitle(item.title)}`
+                      label: `${i + 1}. ${reviewItemTitle(item)}`
                     })),
                     onClick: ({ key }) => {
                       const selected = group.find(({ item }) => item.id === key)

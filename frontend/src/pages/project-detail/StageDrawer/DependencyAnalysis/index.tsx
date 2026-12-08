@@ -1,5 +1,6 @@
-import { ReloadOutlined } from '@ant-design/icons'
-import { Button } from 'antd'
+import { useState } from 'react'
+
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageOverview from '../components/StageOverview'
@@ -19,6 +20,7 @@ export default function RvDependencyAnalysis({
   onClose,
   onStageChange
 }: StageDrawerProps) {
+  const [showingResults, setShowingResults] = useState(false)
   const state = useDependencyAnalysisDrawer(projectId, visible)
   const {
     view,
@@ -63,6 +65,11 @@ export default function RvDependencyAnalysis({
     )
   return (
     <StageSurface
+      size={
+        view.type === 'history' || (view.type === 'latest' && !showingResults)
+          ? WORKFLOW_DRAWER_WIDTHS.standard
+          : WORKFLOW_DRAWER_WIDTHS.wide
+      }
       visible={visible}
       onClose={onClose}
       title={title}
@@ -73,19 +80,16 @@ export default function RvDependencyAnalysis({
       }}
       onHistory={view.type === 'latest' ? () => setView({ type: 'history' }) : undefined}
       loading={selectedResultQuery.isLoading}
-      extra={
-        view.type === 'latest' || view.type === 'history' ? (
-          <Button
-            type="text"
-            aria-label={view.type === 'history' ? '刷新分析记录' : '刷新依赖分析信息'}
-            icon={<ReloadOutlined />}
-            onClick={() =>
-              void (view.type === 'latest'
-                ? state.refetch()
-                : state.queryClient.invalidateQueries({ queryKey: state.analysisKey }))
+      refresh={
+        view.type === 'latest' || view.type === 'history'
+          ? {
+              label: view.type === 'history' ? '刷新分析记录' : '刷新依赖分析信息',
+              onClick: () =>
+                void (view.type === 'latest'
+                  ? state.refetch()
+                  : state.queryClient.invalidateQueries({ queryKey: state.analysisKey }))
             }
-          />
-        ) : undefined
+          : undefined
       }
       footer={
         view.type === 'latest-result' && isCurrentAnalysisContext(view.analysis) ? (
@@ -124,6 +128,7 @@ export default function RvDependencyAnalysis({
       {view.type === 'latest' ? (
         <StageOverview
           label="依赖分析"
+          onResultVisibleChange={setShowingResults}
           request={{
             loading: state.isLoading,
             error: state.isError,

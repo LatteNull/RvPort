@@ -11,18 +11,29 @@ on:
 #   2. unittest  — 各组件单元测试与覆盖率门槛（90% 行/分支）
 #   3. compile   — 各组件生产构建校验
 #   4. build     — 构建镜像（push 事件推送 GHCR；PR 事件仅构建不推送）
-#   5. deploy    — 部署 dev / test（并行，需 environment 人工审批）
+#   5. reset     — dev / test PostgreSQL 备份+清库（独立审批，与 deploy 无依赖）
+#   6. deploy    — 部署 dev / test（并行，需 environment 人工审批）
 #
 # 触发策略：
-#   - push（任意分支）：跑完 1→5，build 推送镜像，deploy 等待人工审批
-#   - pull_request    ：只跑 1→4 的构建校验，不推送镜像，不出现 deploy
+#   - push（任意分支）：跑完 1→4，build 推送镜像，reset/deploy 等待人工审批
+#   - pull_request    ：只跑 1→4 的构建校验，不推送镜像，不出现 reset/deploy
 #   - workflow_dispatch：同 push
+#
+# reset 与 deploy 相互独立：可先批准 reset_postgres_dev/test 完成备份+清库，
+# 之后再批准 dev/test 执行部署。请按“先 reset、跑完再 deploy”的顺序审批；
+# 不要给同环境的 reset/deploy 共用 concurrency 组（同组待审批 job 会互相取消）。
 # ============================================================================
 
 env:
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ghcr.io/rvport/rvport-backend
-  FRONTEND_IMAGE: ghcr.io/rvport/rvport-frontend
+  # 仓库名故意不与 compose 插值的 BACKEND_IMAGE/FRONTEND_IMAGE 同名：
+  # shell 环境变量优先级高于 .env，同名会让 compose 忽略 .env 里的带 tag 引用。
+  BACKEND_REPO: ghcr.io/rvport/rvport-backend
+  FRONTEND_REPO: ghcr.io/rvport/rvport-frontend
+  # 与 compose 插值的 RVPORT_AI_EXECUTOR_IMAGE 不同名，避免 shell 覆盖 .env。
+  EXECUTOR_REPO: ghcr.io/rvport/rvport-ai-executor
+  # 构建期拉取迁移技能的仓库；CI 解析其 HEAD 并固定到镜像。
+  SKILLS_REPO_URL: https://github.com/zte-riscv/rvport-skills.git
 
 jobs:
   # ==========================================================================
@@ -401,8 +412,8 @@ jobs:
           file: backend/Dockerfile
           push: ${{ steps.pushflag.outputs.PUSH }}
           tags: |
-            ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.TAG }}
-            ${{ env.BACKEND_IMAGE }}:latest
+            ${{ env.BACKEND_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.BACKEND_REPO }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -413,10 +424,37 @@ jobs:
           file: frontend/deploy/docker/Dockerfile
           push: ${{ steps.pushflag.outputs.PUSH }}
           tags: |
-            ${{ env.FRONTEND_IMAGE }}:${{ steps.tags.outputs.TAG }}
-            ${{ env.FRONTEND_IMAGE }}:latest
+            ${{ env.FRONTEND_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.FRONTEND_REPO }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Resolve skills revision
+        id: skills
+        run: |
+          rev=$(git ls-remote "${SKILLS_REPO_URL}" HEAD | cut -f1)
+          if ! echo "${rev}" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error:: 无法解析技能仓库 HEAD: ${SKILLS_REPO_URL}"
+            exit 1
+          fi
+          echo "REV=${rev}" >> "$GITHUB_OUTPUT"
+          echo "技能仓库 HEAD: ${rev}"
+
+      - name: Build and push executor image
+        uses: docker/build-push-action@v6
+        with:
+          # 执行器 Dockerfile 依赖仓库根的 backend/executor 与技能构建上下文。
+          context: .
+          file: backend/executor/Dockerfile
+          push: ${{ steps.pushflag.outputs.PUSH }}
+          tags: |
+            ${{ env.EXECUTOR_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.EXECUTOR_REPO }}:latest
+          cache-from: type=gha,scope=executor
+          cache-to: type=gha,mode=max,scope=executor
+          build-args: |
+            SKILLS_REPO_URL=${{ env.SKILLS_REPO_URL }}
+            SKILLS_REVISION=${{ steps.skills.outputs.rev }}
 
       - name: Summary
         run: |
@@ -427,21 +465,198 @@ jobs:
             echo "  镜像构建校验完成（PR 事件，未推送）"
           fi
           echo "  Tag: ${{ steps.tags.outputs.TAG }}"
-          echo "  后端: ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.TAG }}"
-          echo "  前端: ${{ env.FRONTEND_IMAGE }}:${{ steps.tags.outputs.TAG }}"
+          echo "  后端: ${{ env.BACKEND_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  前端: ${{ env.FRONTEND_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  执行器: ${{ env.EXECUTOR_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  技能版本: ${{ steps.skills.outputs.rev }}"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
   # ==========================================================================
-  # 阶段 5 — deploy（并行，需 environment 人工审批）
+  # 阶段 5 — reset（依赖 build 仅用于与 deploy 同层展示，需 environment 人工审批）
+  #   审批通过后只做：备份 PostgreSQL 到 /tmp → 停止该环境 → 删除 PG 数据卷。
+  #   不做部署，备份保留不删除；之后可再单独批准 dev/test 执行部署。
+  # ==========================================================================
+  reset-postgres-dev:
+    name: Reset PostgreSQL / dev
+    # 依赖 build 只为与 deploy 同层展示；reset 自身不需要镜像，也不依赖 deploy。
+    needs: build
+    # 与 deploy 无依赖：单独出现在审批面板，可先批准 reset、稍后再批准 deploy。
+    if: needs.build.result == 'success' && github.event_name != 'pull_request'
+    runs-on: self-hosted
+    environment: reset_postgres_dev
+    env:
+      DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
+      PROJECT: ryport-dev
+    steps:
+      - name: Confirm target
+        run: |
+          echo "重置目标: dev PostgreSQL（仅备份与清库，不部署）"
+          echo "部署目录: ${DEPLOY_DIR}"
+          echo "备份目录: /tmp（保留不删除）"
+
+      - name: Pre-check deployment files
+        run: |
+          cd "${DEPLOY_DIR}"
+          for f in .env docker-compose.yml; do
+            if [ ! -f "${f}" ]; then
+              echo "::error:: 缺少 ${DEPLOY_DIR}/${f}，请先完成一次部署"
+              exit 1
+            fi
+          done
+          echo "[OK] .env 与 docker-compose.yml 存在"
+
+      - name: Ensure infra network exists
+        run: |
+          NET="${PROJECT}-infra"
+          if docker network inspect "${NET}" >/dev/null 2>&1; then
+            echo "[OK] 网络 ${NET} 已存在，保持不变"
+          else
+            docker network create "${NET}"
+            echo "[OK] 网络 ${NET} 已创建"
+          fi
+
+      - name: Backup and clear PostgreSQL
+        run: |
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+          user=$(sed -n 's/^POSTGRES_USER=//p' .env | tail -n1)
+          vol=$(sed -n 's/^RVPORT_POSTGRES_DATA_VOLUME=//p' .env | tail -n1)
+          [ -n "${user}" ] || { echo "::error:: .env 缺少 POSTGRES_USER"; exit 1; }
+          vol=${vol:-${PROJECT}_rvport-postgres-data}
+          echo "POSTGRES_USER=${user}"
+          echo "PG 数据卷=${vol}"
+
+          # 备份前确保 postgres 在线；--wait 等待健康检查通过。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            up -d --wait --wait-timeout 180 postgres
+
+          umask 077
+          backup="/tmp/${PROJECT}_pg_$(date +%Y%m%d-%H%M%S).sql"
+          partial="${backup}.partial"
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            exec -T postgres pg_dumpall -U "${user}" > "${partial}"
+          if [ ! -s "${partial}" ] || ! grep -q "PostgreSQL database cluster dump complete" "${partial}"; then
+            rm -f "${partial}"
+            echo "::error:: 备份不完整，已中止（未删除任何数据）"
+            exit 1
+          fi
+          mv "${partial}" "${backup}"
+          sha256sum "${backup}"
+          echo "::notice::PostgreSQL 备份文件（保留不删除）: ${backup}"
+
+          # 先停整个环境再删卷；down 不带 -v，避免连带删除其他数据卷。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" down
+          if docker volume inspect "${vol}" >/dev/null 2>&1; then
+            docker volume rm "${vol}"
+            echo "[OK] 已删除数据卷 ${vol}"
+          else
+            echo "[WARN] 数据卷 ${vol} 不存在，跳过删除"
+          fi
+
+      - name: Summary
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "  dev PostgreSQL 已清空（该环境已停止）"
+          echo "  备份: ls -lh /tmp/${PROJECT}_pg_*.sql"
+          echo "  下一步: 在审批面板批准 dev 执行部署（空库由 Liquibase 重建）"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  reset-postgres-test:
+    name: Reset PostgreSQL / test
+    # 依赖 build 只为与 deploy 同层展示；reset 自身不需要镜像，也不依赖 deploy。
+    needs: build
+    # 与 deploy 无依赖：单独出现在审批面板，可先批准 reset、稍后再批准 deploy。
+    if: needs.build.result == 'success' && github.event_name != 'pull_request'
+    runs-on: self-hosted
+    environment: reset_postgres_test
+    env:
+      DEPLOY_DIR: /opt/ryport/deploy/ryport-test
+      PROJECT: ryport-test
+    steps:
+      - name: Confirm target
+        run: |
+          echo "重置目标: test PostgreSQL（仅备份与清库，不部署）"
+          echo "部署目录: ${DEPLOY_DIR}"
+          echo "备份目录: /tmp（保留不删除）"
+
+      - name: Pre-check deployment files
+        run: |
+          cd "${DEPLOY_DIR}"
+          for f in .env docker-compose.yml; do
+            if [ ! -f "${f}" ]; then
+              echo "::error:: 缺少 ${DEPLOY_DIR}/${f}，请先完成一次部署"
+              exit 1
+            fi
+          done
+          echo "[OK] .env 与 docker-compose.yml 存在"
+
+      - name: Ensure infra network exists
+        run: |
+          NET="${PROJECT}-infra"
+          if docker network inspect "${NET}" >/dev/null 2>&1; then
+            echo "[OK] 网络 ${NET} 已存在，保持不变"
+          else
+            docker network create "${NET}"
+            echo "[OK] 网络 ${NET} 已创建"
+          fi
+
+      - name: Backup and clear PostgreSQL
+        run: |
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+          user=$(sed -n 's/^POSTGRES_USER=//p' .env | tail -n1)
+          vol=$(sed -n 's/^RVPORT_POSTGRES_DATA_VOLUME=//p' .env | tail -n1)
+          [ -n "${user}" ] || { echo "::error:: .env 缺少 POSTGRES_USER"; exit 1; }
+          vol=${vol:-${PROJECT}_rvport-postgres-data}
+          echo "POSTGRES_USER=${user}"
+          echo "PG 数据卷=${vol}"
+
+          # 备份前确保 postgres 在线；--wait 等待健康检查通过。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            up -d --wait --wait-timeout 180 postgres
+
+          umask 077
+          backup="/tmp/${PROJECT}_pg_$(date +%Y%m%d-%H%M%S).sql"
+          partial="${backup}.partial"
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" \
+            exec -T postgres pg_dumpall -U "${user}" > "${partial}"
+          if [ ! -s "${partial}" ] || ! grep -q "PostgreSQL database cluster dump complete" "${partial}"; then
+            rm -f "${partial}"
+            echo "::error:: 备份不完整，已中止（未删除任何数据）"
+            exit 1
+          fi
+          mv "${partial}" "${backup}"
+          sha256sum "${backup}"
+          echo "::notice::PostgreSQL 备份文件（保留不删除）: ${backup}"
+
+          # 先停整个环境再删卷；down 不带 -v，避免连带删除其他数据卷。
+          docker compose -f docker-compose.yml --project-name "${PROJECT}" down
+          if docker volume inspect "${vol}" >/dev/null 2>&1; then
+            docker volume rm "${vol}"
+            echo "[OK] 已删除数据卷 ${vol}"
+          else
+            echo "[WARN] 数据卷 ${vol} 不存在，跳过删除"
+          fi
+
+      - name: Summary
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "  test PostgreSQL 已清空（该环境已停止）"
+          echo "  备份: ls -lh /tmp/${PROJECT}_pg_*.sql"
+          echo "  下一步: 在审批面板批准 test 执行部署（空库由 Liquibase 重建）"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  # ==========================================================================
+  # 阶段 6 — deploy（并行，需 environment 人工审批）
   # ==========================================================================
   deploy-dev:
     name: Deploy / dev
     needs: build
     # 任意分支推送均可部署（不限 ci/master）；PR 事件只跑到 build，不出现 deploy。
-    # 仍需 environment: dev 的人工审批。
+    # 仍需 environment: deploy_dev 的人工审批。
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
-    environment: dev
+    environment: deploy_dev
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
       PROJECT: ryport-dev
@@ -509,8 +724,9 @@ jobs:
       - name: Write .env (from repository env file + image tag)
         run: |
           cp .github/env/dev.env "${DEPLOY_DIR}/.env"
-          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
-          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'RVPORT_AI_EXECUTOR_IMAGE=%s:%s\n' "${EXECUTOR_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -522,8 +738,9 @@ jobs:
 
       - name: Pull images (verify tag exists)
         run: |
-          docker pull "${BACKEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
-          docker pull "${FRONTEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
+          docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${EXECUTOR_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 执行器镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -532,6 +749,50 @@ jobs:
           docker compose -f docker-compose.yml --project-name "${PROJECT}" \
             up -d --wait --wait-timeout 120 --no-build
           docker compose -f docker-compose.yml --project-name "${PROJECT}" ps
+
+      # 旧容器健康检查通过不代表本次镜像已生效，必须断言运行镜像就是本次 tag。
+      - name: Verify running images match release tag
+        run: |
+          cd "${DEPLOY_DIR}"
+          tag="${{ needs.build.outputs.tag }}"
+          expected_backend_id=$(docker image inspect "${BACKEND_REPO}:${tag}" --format '{{.Id}}')
+          expected_frontend_id=$(docker image inspect "${FRONTEND_REPO}:${tag}" --format '{{.Id}}')
+          for entry in "backend:${expected_backend_id}" \
+                       "backend-worker:${expected_backend_id}" \
+                       "frontend:${expected_frontend_id}"; do
+            svc="${entry%%:*}"
+            want="${entry#*:}"
+            cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q "${svc}")
+            if [ -z "${cid}" ]; then
+              echo "::error:: 服务 ${svc} 没有运行中的容器"
+              exit 1
+            fi
+            got=$(docker inspect --format '{{.Image}}' "${cid}")
+            if [ "${got}" != "${want}" ]; then
+              echo "::error:: 服务 ${svc} 未使用本次镜像 tag=${tag}（want=${want} got=${got}）"
+              exit 1
+            fi
+            echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
+          done
+
+          # 执行器由 worker 动态 docker run，需确认引用为本次 tag 且镜像已在宿主机。
+          executor_ref="${EXECUTOR_REPO}:${tag}"
+          worker_cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q backend-worker)
+          if [ -z "${worker_cid}" ]; then
+            echo "::error:: backend-worker 没有运行中的容器"
+            exit 1
+          fi
+          got_executor=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${worker_cid}" \
+            | sed -n 's/^RVPORT_AI_EXECUTOR_IMAGE=//p')
+          if [ "${got_executor}" != "${executor_ref}" ]; then
+            echo "::error:: backend-worker 执行器镜像引用不符（want=${executor_ref} got=${got_executor}）"
+            exit 1
+          fi
+          if ! docker image inspect "${executor_ref}" >/dev/null 2>&1; then
+            echo "::error:: 宿主机缺少执行器镜像 ${executor_ref}"
+            exit 1
+          fi
+          echo "[OK] backend-worker 执行器镜像引用与宿主镜像一致"
 
       - name: Health check backend
         run: |
@@ -558,10 +819,10 @@ jobs:
     name: Deploy / test
     needs: build
     # 任意分支推送均可部署（不限 ci/master）；PR 事件只跑到 build，不出现 deploy。
-    # 仍需 environment: test 的人工审批。
+    # 仍需 environment: deploy_test 的人工审批。
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
-    environment: test
+    environment: deploy_test
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-test
       PROJECT: ryport-test
@@ -629,8 +890,9 @@ jobs:
       - name: Write .env (from repository env file + image tag)
         run: |
           cp .github/env/test.env "${DEPLOY_DIR}/.env"
-          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
-          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_IMAGE}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'RVPORT_AI_EXECUTOR_IMAGE=%s:%s\n' "${EXECUTOR_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -642,8 +904,9 @@ jobs:
 
       - name: Pull images (verify tag exists)
         run: |
-          docker pull "${BACKEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
-          docker pull "${FRONTEND_IMAGE}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
+          docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${EXECUTOR_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 执行器镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -652,6 +915,50 @@ jobs:
           docker compose -f docker-compose.yml --project-name "${PROJECT}" \
             up -d --wait --wait-timeout 120 --no-build
           docker compose -f docker-compose.yml --project-name "${PROJECT}" ps
+
+      # 旧容器健康检查通过不代表本次镜像已生效，必须断言运行镜像就是本次 tag。
+      - name: Verify running images match release tag
+        run: |
+          cd "${DEPLOY_DIR}"
+          tag="${{ needs.build.outputs.tag }}"
+          expected_backend_id=$(docker image inspect "${BACKEND_REPO}:${tag}" --format '{{.Id}}')
+          expected_frontend_id=$(docker image inspect "${FRONTEND_REPO}:${tag}" --format '{{.Id}}')
+          for entry in "backend:${expected_backend_id}" \
+                       "backend-worker:${expected_backend_id}" \
+                       "frontend:${expected_frontend_id}"; do
+            svc="${entry%%:*}"
+            want="${entry#*:}"
+            cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q "${svc}")
+            if [ -z "${cid}" ]; then
+              echo "::error:: 服务 ${svc} 没有运行中的容器"
+              exit 1
+            fi
+            got=$(docker inspect --format '{{.Image}}' "${cid}")
+            if [ "${got}" != "${want}" ]; then
+              echo "::error:: 服务 ${svc} 未使用本次镜像 tag=${tag}（want=${want} got=${got}）"
+              exit 1
+            fi
+            echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
+          done
+
+          # 执行器由 worker 动态 docker run，需确认引用为本次 tag 且镜像已在宿主机。
+          executor_ref="${EXECUTOR_REPO}:${tag}"
+          worker_cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q backend-worker)
+          if [ -z "${worker_cid}" ]; then
+            echo "::error:: backend-worker 没有运行中的容器"
+            exit 1
+          fi
+          got_executor=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${worker_cid}" \
+            | sed -n 's/^RVPORT_AI_EXECUTOR_IMAGE=//p')
+          if [ "${got_executor}" != "${executor_ref}" ]; then
+            echo "::error:: backend-worker 执行器镜像引用不符（want=${executor_ref} got=${got_executor}）"
+            exit 1
+          fi
+          if ! docker image inspect "${executor_ref}" >/dev/null 2>&1; then
+            echo "::error:: 宿主机缺少执行器镜像 ${executor_ref}"
+            exit 1
+          fi
+          echo "[OK] backend-worker 执行器镜像引用与宿主镜像一致"
 
       - name: Health check backend
         run: |

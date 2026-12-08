@@ -7,6 +7,8 @@ import type { ProjectTaskLogContentType } from '@/types/project/task-log'
 import { assessmentReviewQueryKeys } from './assessmentReviewQueryKeys'
 
 export const projectQueryKeys = {
+  taskActivity: (projectId: string, taskId?: string) =>
+    ['project-task-activity', projectId, taskId] as const,
   specializedAnalyses: (projectId?: string, stageId?: string) =>
     stageId
       ? (['project-specialized-analysis', projectId, stageId] as const)
@@ -32,7 +34,11 @@ export const projectQueryKeys = {
   environments: (projectId?: string) => ['project-environments', projectId] as const,
   environmentOptions: (projectId?: string) => ['project-environment-options', projectId] as const,
   knowledgeBaseScans: (projectId?: string) => ['project-knowledge-base-scans', projectId] as const,
+  recentSuccessfulScan: (projectId?: string) =>
+    [...projectQueryKeys.knowledgeBaseScans(projectId), 'recent-success'] as const,
   aiMigrations: (projectId?: string) => ['project-ai-migrations', projectId] as const,
+  recentSuccessfulMigration: (projectId: string) =>
+    [...projectQueryKeys.aiMigrations(projectId), 'recent-success'] as const,
   aiMigrationPage: (projectId: string, page: number) =>
     [...projectQueryKeys.aiMigrations(projectId), 'page', page] as const,
   aiMigrationCurrent: (projectId: string, sourceId?: string) =>
@@ -47,6 +53,8 @@ export const projectQueryKeys = {
     [...projectQueryKeys.aiMigrationRun(projectId, runId), 'verifications'] as const,
   aiMigrationHistory: (projectId: string, runId: string) =>
     [...projectQueryKeys.aiMigrationRun(projectId, runId), 'history'] as const,
+  aiMigrationManualCommits: (projectId: string, runId: string, head?: string) =>
+    [...projectQueryKeys.aiMigrationHistory(projectId, runId), 'manual', head] as const,
   aiMigrationRepoFile: (projectId: string, runId: string, path: string, ref?: string) =>
     [...projectQueryKeys.aiMigrationRun(projectId, runId), 'file', path, ref] as const,
   aiMigrationEditor: (projectId: string, runId: string) =>
@@ -69,11 +77,15 @@ export const projectQueryKeys = {
     ['project-knowledge-base-finding', findingId] as const,
   knowledgeBaseFindingCodeContext: (findingId?: string) =>
     [...projectQueryKeys.knowledgeBaseFinding(findingId), 'code-context'] as const,
+  reportMigrationSummary: (projectId: string, reportId: string) =>
+    ['project-evaluation-report', reportId, 'migration-summary', projectId] as const,
   evaluationReport: (reportId?: string) => ['project-evaluation-report', reportId] as const,
   evaluationReports: (projectId?: string, sourceRevisionId?: string) =>
     sourceRevisionId
       ? (['project-evaluation-reports', projectId, sourceRevisionId] as const)
       : (['project-evaluation-reports', projectId] as const),
+  recentSuccessfulAssessment: (projectId: string) =>
+    [...projectQueryKeys.evaluationReports(projectId), 'recent-success'] as const,
   buildValidations: (projectId?: string) => ['project-build-validations', projectId] as const,
   automatedTestBuildInputs: (projectId?: string) =>
     [...projectQueryKeys.buildValidations(projectId), 'automated-test-inputs'] as const,
@@ -117,6 +129,8 @@ export const projectQueryKeys = {
     ['dependency-auto-fix-candidates', analysisId] as const,
   taskLog: (taskId?: string, contentType?: ProjectTaskLogContentType) =>
     ['project-task-log-content', taskId, contentType] as const,
+  taskLogTranscript: (taskId: string, generation: number) =>
+    ['project-task-log-transcript', taskId, generation] as const,
   taskLogIncrements: (taskId?: string) => ['project-task-log-increments', taskId] as const
 }
 

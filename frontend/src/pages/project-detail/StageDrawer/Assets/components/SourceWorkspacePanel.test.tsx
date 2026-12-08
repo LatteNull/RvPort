@@ -76,8 +76,10 @@ const binary = {
 
 function Panel({
   workspace = pending,
+  editingSource,
   revisionId
 }: {
+  editingSource?: boolean
   workspace?: SourceWorkspace
   revisionId?: string
 }) {
@@ -85,6 +87,7 @@ function Panel({
     <SourceWorkspacePanel
       projectId="project-1"
       workspace={workspace}
+      editingSource={editingSource}
       revisionId={revisionId}
       visible
     >
@@ -120,9 +123,46 @@ beforeEach(() => {
 })
 
 describe('source workspace drawer', () => {
+  it('distinguishes a file without text changes from the version change count and opens the next file', async () => {
+    const noText = {
+      ...modified,
+      diffFileKey: 'no-text',
+      newPath: '.gitignore',
+      oldPath: '.gitignore'
+    }
+    api.listSourceDiffFiles.mockResolvedValue({
+      items: [noText, modified],
+      total: 2,
+      nextCursor: null
+    })
+    api.getSourceDiffContent.mockImplementation(async (_, __, fileKey) => ({
+      ...(fileKey === 'no-text' ? noText : modified),
+      lines:
+        fileKey === 'no-text'
+          ? []
+          : [
+              { hunk: 1, kind: 'ADDED', oldLine: null, newLine: 2, text: 'first change' },
+              { hunk: 2, kind: 'ADDED', oldLine: null, newLine: 7, text: 'another change' }
+            ],
+      nextCursor: null
+    }))
+    renderWithQueryClient(<Panel />)
+    const preview = await screen.findByRole('region', { name: '选中文件差异' })
+    expect(await within(preview).findByText('此文件无文本行改动')).toBeVisible()
+    expect(screen.getByText(/2 个变更文件/)).toBeVisible()
+    await userEvent.click(within(preview).getByRole('button', { name: '下一个文件' }))
+    expect(await within(preview).findByText('another change')).toBeVisible()
+    expect(within(preview).getByText('变更块 2')).toBeVisible()
+    expect(within(preview).getByRole('button', { name: '下一个文件' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '修改 CMakeLists.txt' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
   it('loads a fixed parent pair before its row is paged in and preserves the baseline while browsing', async () => {
     const user = userEvent.setup()
-    renderWithQueryClient(<Panel />)
+    const view = renderWithQueryClient(<Panel />)
     expect(await screen.findByText('set(ARCH riscv64)')).toBeVisible()
     expect(api.listSourceDiffFiles).toHaveBeenCalledWith(
       'project-1',
@@ -138,6 +178,10 @@ describe('source workspace drawer', () => {
     await user.click(screen.getByRole('button', { name: '加载更早提交' }))
     await user.click(await screen.findByRole('button', { name: /导入原始源码/ }))
     expect(screen.getByText('首次导入，无上一版可对比。')).toBeVisible()
+    view.rerender(<Panel editingSource />)
+    expect(screen.queryByRole('region', { name: '版本历史' })).toBeNull()
+    view.rerender(<Panel />)
+    expect(screen.getByText('首次导入，无上一版可对比。')).toBeVisible()
     expect(screen.getByText('当前基线')).toBeVisible()
     expect(api.listSourceDiffFiles.mock.calls.every(([, pair]) => pair.targetCommit === head)).toBe(
       true
@@ -150,7 +194,7 @@ describe('source workspace drawer', () => {
     const files = Array.from({ length: 45 }, (_, index) => ({
       ...modified,
       diffFileKey: `changed-${index + 1}`,
-      newPath: `src/changed-${index + 1}.c`
+      newPath: `src/native/changed-${index + 1}.c`
     }))
     api.listSourceDiffFiles.mockImplementation(async (_, __, cursor) => ({
       items: cursor ? files.slice(40) : files.slice(0, 40),
@@ -166,12 +210,19 @@ describe('source workspace drawer', () => {
     renderWithQueryClient(<Panel />)
     const preview = within(await screen.findByRole('region', { name: '选中文件差异' }))
     expect(await preview.findByText('diff for changed-1')).toBeVisible()
+    const directory = within(screen.getByRole('navigation', { name: '变更文件' }))
+    const folder = directory.getByRole('button', { name: 'src/native' })
+    expect(folder).toHaveAttribute('aria-expanded', 'true')
+    await user.click(folder)
+    expect(directory.queryByRole('button', { name: /changed-1\.c/ })).not.toBeInTheDocument()
+    expect(preview.getByText('diff for changed-1')).toBeVisible()
+    await user.click(folder)
     await user.click(screen.getByRole('button', { name: '加载更多文件' }))
     expect(preview.getByText('diff for changed-1')).toBeVisible()
-    const lastFile = await screen.findByRole('button', { name: /src\/changed-45\.c/ })
+    const lastFile = await directory.findByRole('button', { name: /src\/native\/changed-45\.c/ })
     await user.click(lastFile)
-    expect(lastFile).toHaveAttribute('aria-pressed', 'true')
-    expect(preview.getByRole('heading', { name: 'src/changed-45.c' })).toBeVisible()
+    expect(lastFile).toHaveAttribute('aria-current', 'true')
+    expect(preview.getByRole('heading', { name: 'src/native/changed-45.c' })).toBeVisible()
     expect(await preview.findByText('diff for changed-45')).toBeVisible()
   })
 

@@ -20,10 +20,14 @@ export interface AiMigrationHistoryEntry {
 export interface AiMigrationRollbackRequest {
   target: 'working-tree' | 'commit' | 'hard'
   commitHash?: string
+  expectedProjectHeadCommit: string
+  expectedWorkspaceVersion: number
 }
 
 export interface AiMigrationRollbackResponse {
-  head: string
+  state: 'COMPLETED' | 'FAILED' | 'RECOVERY_REQUIRED'
+  reasonCode: string | null
+  head: string | null
   artifactTypes: string[]
 }
 
@@ -51,7 +55,12 @@ export interface AiMigrationRun {
   sourceRevisionId: string | null
   reportId?: string | null
   status: ProjectTaskStatus
-  summary: { missingCount?: number; artifactVersion?: number } | null
+  summary: {
+    missingCount?: number
+    artifactVersion?: number
+    migrationProjectionState?: string
+    sourcePublication?: { status?: string }
+  } | null
   itemCount: number
   doneCount: number
   falsePositiveCount: number

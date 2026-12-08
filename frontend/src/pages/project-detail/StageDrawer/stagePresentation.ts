@@ -3,6 +3,8 @@ import type { ProjectStagePrerequisite } from '@/types/project'
 import type { StageStatePrerequisite } from './components/StageStateNotice'
 
 const conditions: Record<string, [string, string?, string?]> = {
+  SOURCE_BASELINE: ['分析基线', 'assets', '源码管理'],
+  SPECIALIZED_ANALYSIS_EVIDENCE: ['专项分析证据'],
   ACTIVE_SOURCE: ['当前源码', 'assets', '源码管理'],
   SOURCE_ENVIRONMENT: ['x86 源环境', 'env', '环境管理'],
   TARGET_ENVIRONMENT: ['RISC-V 目标环境', 'env', '环境管理'],
@@ -33,6 +35,10 @@ const buildStatuses = {
   UNAVAILABLE: '构建不可用'
 }
 
+export function isBlockingPrerequisite(item: ProjectStagePrerequisite) {
+  return item.required !== false && item.status !== 'SATISFIED'
+}
+
 export function presentPrerequisites(
   prerequisites: (ProjectStagePrerequisite | undefined)[],
   onStageChange?: (stageId: string) => void
@@ -47,6 +53,9 @@ export function presentPrerequisites(
       item.key
     ]
     let value = item.key === 'X86_BUILD' ? buildStatuses[item.status] : statuses[item.status]
+    if (item.key === 'SPECIALIZED_ANALYSIS_EVIDENCE' && item.status === 'MISSING') {
+      value = '暂无专项分析证据'
+    }
     if (archiveCandidates) {
       if (needsArchiveSource) value = '请先配置源码'
       else if (ready) {
@@ -57,7 +66,8 @@ export function presentPrerequisites(
     return [
       {
         key: item.key,
-        label,
+        label: item.required === false ? `${label}（可选增强）` : label,
+        optional: item.required === false,
         ready,
         value,
         action:

@@ -1,0 +1,16 @@
+.summary {
+  padding: 8px 0;
+
+  > button {
+    padding-inline: 15px;
+    color: var(--ant-color-text-secondary);
+  }
+}
+
+.content {
+  padding: 4px 16px;
+
+  p {
+    margin: 0;
+  }
+}
