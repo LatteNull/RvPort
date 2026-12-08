@@ -30,6 +30,10 @@ env:
   # shell 环境变量优先级高于 .env，同名会让 compose 忽略 .env 里的带 tag 引用。
   BACKEND_REPO: ghcr.io/rvport/rvport-backend
   FRONTEND_REPO: ghcr.io/rvport/rvport-frontend
+  # 与 compose 插值的 RVPORT_AI_EXECUTOR_IMAGE 不同名，避免 shell 覆盖 .env。
+  EXECUTOR_REPO: ghcr.io/rvport/rvport-ai-executor
+  # 构建期拉取迁移技能的仓库；CI 解析其 HEAD 并固定到镜像。
+  SKILLS_REPO_URL: https://github.com/zte-riscv/rvport-skills.git
 
 jobs:
   # ==========================================================================
@@ -425,6 +429,33 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Resolve skills revision
+        id: skills
+        run: |
+          rev=$(git ls-remote "${SKILLS_REPO_URL}" HEAD | cut -f1)
+          if ! echo "${rev}" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error:: 无法解析技能仓库 HEAD: ${SKILLS_REPO_URL}"
+            exit 1
+          fi
+          echo "REV=${rev}" >> "$GITHUB_OUTPUT"
+          echo "技能仓库 HEAD: ${rev}"
+
+      - name: Build and push executor image
+        uses: docker/build-push-action@v6
+        with:
+          # 执行器 Dockerfile 依赖仓库根的 backend/executor 与技能构建上下文。
+          context: .
+          file: backend/executor/Dockerfile
+          push: ${{ steps.pushflag.outputs.PUSH }}
+          tags: |
+            ${{ env.EXECUTOR_REPO }}:${{ steps.tags.outputs.TAG }}
+            ${{ env.EXECUTOR_REPO }}:latest
+          cache-from: type=gha,scope=executor
+          cache-to: type=gha,mode=max,scope=executor
+          build-args: |
+            SKILLS_REPO_URL=${{ env.SKILLS_REPO_URL }}
+            SKILLS_REVISION=${{ steps.skills.outputs.rev }}
+
       - name: Summary
         run: |
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -436,6 +467,8 @@ jobs:
           echo "  Tag: ${{ steps.tags.outputs.TAG }}"
           echo "  后端: ${{ env.BACKEND_REPO }}:${{ steps.tags.outputs.TAG }}"
           echo "  前端: ${{ env.FRONTEND_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  执行器: ${{ env.EXECUTOR_REPO }}:${{ steps.tags.outputs.TAG }}"
+          echo "  技能版本: ${{ steps.skills.outputs.rev }}"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
   # ==========================================================================
@@ -693,6 +726,7 @@ jobs:
           cp .github/env/dev.env "${DEPLOY_DIR}/.env"
           printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'RVPORT_AI_EXECUTOR_IMAGE=%s:%s\n' "${EXECUTOR_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -706,6 +740,7 @@ jobs:
         run: |
           docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
           docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${EXECUTOR_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 执行器镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -739,6 +774,25 @@ jobs:
             fi
             echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
           done
+
+          # 执行器由 worker 动态 docker run，需确认引用为本次 tag 且镜像已在宿主机。
+          executor_ref="${EXECUTOR_REPO}:${tag}"
+          worker_cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q backend-worker)
+          if [ -z "${worker_cid}" ]; then
+            echo "::error:: backend-worker 没有运行中的容器"
+            exit 1
+          fi
+          got_executor=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${worker_cid}" \
+            | sed -n 's/^RVPORT_AI_EXECUTOR_IMAGE=//p')
+          if [ "${got_executor}" != "${executor_ref}" ]; then
+            echo "::error:: backend-worker 执行器镜像引用不符（want=${executor_ref} got=${got_executor}）"
+            exit 1
+          fi
+          if ! docker image inspect "${executor_ref}" >/dev/null 2>&1; then
+            echo "::error:: 宿主机缺少执行器镜像 ${executor_ref}"
+            exit 1
+          fi
+          echo "[OK] backend-worker 执行器镜像引用与宿主镜像一致"
 
       - name: Health check backend
         run: |
@@ -838,6 +892,7 @@ jobs:
           cp .github/env/test.env "${DEPLOY_DIR}/.env"
           printf '\nBACKEND_IMAGE=%s:%s\n' "${BACKEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           printf 'FRONTEND_IMAGE=%s:%s\n' "${FRONTEND_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
+          printf 'RVPORT_AI_EXECUTOR_IMAGE=%s:%s\n' "${EXECUTOR_REPO}" "${{ needs.build.outputs.tag }}" >> "${DEPLOY_DIR}/.env"
           echo "[OK] .env 已写入（追加 GHCR 镜像 tag）"
 
       - name: Login to GHCR
@@ -851,6 +906,7 @@ jobs:
         run: |
           docker pull "${BACKEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 后端镜像 tag 不存在'; exit 1; }
           docker pull "${FRONTEND_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 前端镜像 tag 不存在'; exit 1; }
+          docker pull "${EXECUTOR_REPO}:${{ needs.build.outputs.tag }}" || { echo '::error:: 执行器镜像 tag 不存在'; exit 1; }
           echo '[OK] 镜像拉取成功'
 
       - name: Compose up (non-destructive, no-build)
@@ -884,6 +940,25 @@ jobs:
             fi
             echo "[OK] ${svc} 运行镜像与 tag ${tag} 一致"
           done
+
+          # 执行器由 worker 动态 docker run，需确认引用为本次 tag 且镜像已在宿主机。
+          executor_ref="${EXECUTOR_REPO}:${tag}"
+          worker_cid=$(docker compose -f docker-compose.yml --project-name "${PROJECT}" ps -q backend-worker)
+          if [ -z "${worker_cid}" ]; then
+            echo "::error:: backend-worker 没有运行中的容器"
+            exit 1
+          fi
+          got_executor=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${worker_cid}" \
+            | sed -n 's/^RVPORT_AI_EXECUTOR_IMAGE=//p')
+          if [ "${got_executor}" != "${executor_ref}" ]; then
+            echo "::error:: backend-worker 执行器镜像引用不符（want=${executor_ref} got=${got_executor}）"
+            exit 1
+          fi
+          if ! docker image inspect "${executor_ref}" >/dev/null 2>&1; then
+            echo "::error:: 宿主机缺少执行器镜像 ${executor_ref}"
+            exit 1
+          fi
+          echo "[OK] backend-worker 执行器镜像引用与宿主镜像一致"
 
       - name: Health check backend
         run: |
