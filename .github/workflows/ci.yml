@@ -620,10 +620,10 @@ jobs:
     name: Deploy / dev
     needs: build
     # 任意分支推送均可部署（不限 ci/master）；PR 事件只跑到 build，不出现 deploy。
-    # 仍需 environment: dev 的人工审批。
+    # 仍需 environment: deploy_dev 的人工审批。
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
-    environment: dev
+    environment: deploy_dev
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
       PROJECT: ryport-dev
@@ -765,10 +765,10 @@ jobs:
     name: Deploy / test
     needs: build
     # 任意分支推送均可部署（不限 ci/master）；PR 事件只跑到 build，不出现 deploy。
-    # 仍需 environment: test 的人工审批。
+    # 仍需 environment: deploy_test 的人工审批。
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
-    environment: test
+    environment: deploy_test
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-test
       PROJECT: ryport-test
