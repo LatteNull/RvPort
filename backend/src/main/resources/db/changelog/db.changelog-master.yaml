@@ -203,3 +203,6 @@ databaseChangeLog:
   - include:
       file: changes/0144-ai-migration-verify.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/0145-verify-repair-kind.sql
+      relativeToChangelogFile: true

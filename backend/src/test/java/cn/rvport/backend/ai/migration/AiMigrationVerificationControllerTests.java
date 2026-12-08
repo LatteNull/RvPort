@@ -137,6 +137,21 @@ class AiMigrationVerificationControllerTests {
         verify(fixService).fixDiff(verifyRunId, actor, false);
     }
 
+    @Test
+    void publishFixEndpointDelegatesToFixServiceAndReturnsPublishResult() throws Exception {
+        var fixService = mock(AiMigrationVerifyFixService.class);
+        var fixController = new AiMigrationController(service, historyService, fixService);
+        when(fixService.publishFix(verifyRunId, actor, false)).thenReturn(Map.of(
+                "published", Boolean.TRUE, "projectCommit", "c".repeat(40),
+                "sourceRevisionId", UUID.randomUUID().toString()));
+
+        ApiResponse<Map<String, Object>> response = fixController.publishFix(principal, verifyRunId, request);
+
+        assertThat(response.data().get("published")).isEqualTo(Boolean.TRUE);
+        assertThat(response.data().get("projectCommit")).isEqualTo("c".repeat(40));
+        verify(fixService).publishFix(verifyRunId, actor, false);
+    }
+
     // ---------- 下载端点（review fix round 2：VERIFY_* 三类产物可下载） ----------
 
     @Test

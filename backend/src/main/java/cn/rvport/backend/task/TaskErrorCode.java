@@ -39,6 +39,8 @@ public final class TaskErrorCode {
     public static final String AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE = "AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE";
     /** 构建验证：零改动迁移（无 ai-finish 产物提交或全 NO_WORK_NEEDED 条目）发起即拒（重跑结果相同，不可重试）。 */
     public static final String AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY = "AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY";
+    /** 发布修复（API 409，非任务错误）：verify run 无 verifiedHead 基线或区间无修复提交。 */
+    public static final String AI_MIGRATION_VERIFY_NO_FIX_TO_PUBLISH = "AI_MIGRATION_VERIFY_NO_FIX_TO_PUBLISH";
 
     private TaskErrorCode() {
     }

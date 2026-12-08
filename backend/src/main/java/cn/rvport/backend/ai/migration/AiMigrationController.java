@@ -91,6 +91,21 @@ public class AiMigrationController {
     }
 
     /**
+     * 发布验证修复到项目工作区（修订 1 切片 2）：VERIFY_REPAIR 租约 + 补丁应用到项目 head
+     * （快进守卫：head 已推进返回 409）。响应 {published, projectCommit, sourceRevisionId, message?}。
+     */
+    @PostMapping("/api/ai-migrations/verifications/{verifyRunId}/publish-fix")
+    public ApiResponse<java.util.Map<String, Object>> publishFix(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) throws java.io.IOException {
+        return ApiResponse.ok(
+                verifyFixService.publishFix(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /**
      * 下载某次构建验证运行的产物（review fix round 2：VERIFY_RESULT/VERIFY_SCAN_RESULT/
      * VERIFY_REPORT 三类；kind 为 verify_result / verify_scan_result / verify_report，
      * 大小写不敏感）。归属校验与详情一致；未知 kind 或产物缺失返回 404。

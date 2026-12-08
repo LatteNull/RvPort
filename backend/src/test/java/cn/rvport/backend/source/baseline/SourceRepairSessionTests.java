@@ -46,4 +46,12 @@ class SourceRepairSessionTests {
             assertThatThrownBy(()->new SourceRepairSession(id,PROJECT,actor,pair[0],pair[1],SourceRepairSession.Kind.AI_REPAIR,A,1,1,
                     SourceRepairSession.Status.ACTIVE,now,"p")).hasMessage("SOURCE_SESSION_INVALID");
     }
+    @Test void verifyRepairRequiresTaskAndAllowsAttemptlessApiClaim() {
+        // VERIFY_REPAIR：task 溯源必填；发布由 API 触发，attempt 为空合法（0145 CHECK 同形态）
+        var value=new SourceRepairSession(id,PROJECT,actor,task,null,SourceRepairSession.Kind.VERIFY_REPAIR,A,1,1,
+                SourceRepairSession.Status.ACTIVE,now,"p");
+        value.requireOwner(PROJECT,actor,task,null);
+        assertThatThrownBy(()->new SourceRepairSession(id,PROJECT,actor,null,null,SourceRepairSession.Kind.VERIFY_REPAIR,A,1,1,
+                SourceRepairSession.Status.ACTIVE,now,"p")).hasMessage("SOURCE_SESSION_INVALID");
+    }
 }

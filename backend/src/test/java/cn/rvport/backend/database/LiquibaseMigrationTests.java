@@ -115,6 +115,11 @@ class LiquibaseMigrationTests {
         assertIndexExists(jdbcTemplate, "ai_migration_verify_runs_migration_run_idx");
         assertIndexExists(jdbcTemplate, "ai_migration_verify_runs_project_created_idx");
         assertUniqueIndexExists(jdbcTemplate, "ai_migration_verify_runs_task_id_key");
+        // 0145：VERIFY_REPAIR（任务溯源、API 发布、无 attempt）进 kind CHECK、task/attempt CHECK 与提交 origin CHECK
+        assertCheckConstraintContains(jdbcTemplate, "source_repair_sessions", "source_repair_sessions_kind_check", "VERIFY_REPAIR");
+        assertCheckConstraintContains(jdbcTemplate, "source_repair_sessions", "source_repair_sessions_task_attempt_check", "VERIFY_REPAIR");
+        assertCheckConstraintContains(jdbcTemplate, "source_repair_sessions", "source_repair_sessions_task_required_check", "VERIFY_REPAIR");
+        assertCheckConstraintContains(jdbcTemplate, "source_commit_records", "source_commit_records_origin_check", "VERIFY_REPAIR");
 
         Integer adminCount = jdbcTemplate.queryForObject(
                 "select count(*) from users where username = 'admin'",

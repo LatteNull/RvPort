@@ -130,8 +130,8 @@ public final class MigrationRepoService {
         return git.read(repo, "diff", sinceRef, "HEAD");
     }
 
-    /** 校验 ref 形态（哈希/分支名白名单，防参数注入）。 */
-    private static void requireSafeRef(String ref) {
+    /** 校验 ref 形态（哈希/分支名白名单，防参数注入）；包内可见供 verify 修复通道入口统一校验。 */
+    static void requireSafeRef(String ref) {
         if (ref == null || !ref.matches("[0-9a-fA-F]{6,64}|HEAD|master")) {
             throw new IllegalArgumentException("AI_MIGRATION_REF_INVALID");
         }

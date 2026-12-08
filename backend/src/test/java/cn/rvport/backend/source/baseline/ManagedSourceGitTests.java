@@ -109,4 +109,39 @@ class ManagedSourceGitTests {
                 .thenReturn(Long.toString(ManagedSourceGit.MAX_FILE_BYTES+1L).getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(()->adapter.blob(repo,"a".repeat(40))).isInstanceOf(ApiException.class);
     }
+
+    @Test void applyPatchEditsMatchingDirectoryAndMapsCheckFailureToWorkspaceChanged() throws Exception {
+        Path work=Files.createDirectory(root.resolve("work"));
+        Files.createDirectories(work.resolve("source"));
+        Files.writeString(work.resolve("source/a.c"),"original\n");
+        String patch="diff --git a/source/a.c b/source/a.c\nindex 1111111..2222222 100644\n"
+                +"--- a/source/a.c\n+++ b/source/a.c\n@@ -1 +1 @@\n-original\n+fixed\n";
+        // checkOnly 预检不落内容；实际 apply 修改文件
+        git.applyPatch(work,patch.getBytes(StandardCharsets.UTF_8),true);
+        assertThat(Files.readString(work.resolve("source/a.c"))).isEqualTo("original\n");
+        git.applyPatch(work,patch.getBytes(StandardCharsets.UTF_8),false);
+        assertThat(Files.readString(work.resolve("source/a.c"))).isEqualTo("fixed\n");
+        // 补丁与内容冲突（基线行不匹配）→ SOURCE_WORKSPACE_CHANGED 409（快进守卫用户语义）
+        Path diverged=Files.createDirectory(root.resolve("diverged"));
+        Files.createDirectories(diverged.resolve("source"));
+        Files.writeString(diverged.resolve("source/a.c"),"manually edited\n");
+        assertThatThrownBy(()->git.applyPatch(diverged,patch.getBytes(StandardCharsets.UTF_8),true))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SOURCE_WORKSPACE_CHANGED");
+        assertThat(Files.readString(diverged.resolve("source/a.c"))).isEqualTo("manually edited\n");
+        // 预检失败同样映射，且不改动目录
+        assertThatThrownBy(()->git.applyPatch(diverged,patch.getBytes(StandardCharsets.UTF_8),false))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SOURCE_WORKSPACE_CHANGED");
+    }
+
+    @Test void applyPatchRejectsPathEscapesOutsideTargetDirectory() throws Exception {
+        Path work=Files.createDirectory(root.resolve("work"));
+        Files.createDirectories(work.resolve("source"));
+        Files.writeString(work.resolve("source/a.c"),"original\n");
+        Files.writeString(root.resolve("outside"),"secret\n");
+        String escape="diff --git a/../outside b/../outside\nindex 1111111..2222222 100644\n"
+                +"--- a/../outside\n+++ b/../outside\n@@ -1 +1 @@\n-secret\n+pwned\n";
+        assertThatThrownBy(()->git.applyPatch(work,escape.getBytes(StandardCharsets.UTF_8),false))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SOURCE_WORKSPACE_CHANGED");
+        assertThat(Files.readString(root.resolve("outside"))).isEqualTo("secret\n");
+    }
 }

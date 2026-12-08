@@ -101,26 +101,8 @@ public class AiMigrationWorkspaceGateway {
      * hasFixes=false，后四项（baseRef/headRef/reason/files/patch）为 null。
      */
     public AiMigrationVerifyFixService.FixDiffView reflowFixPatch(AiMigrationVerifyRunView run) {
-        Object raw = run.summary() == null ? null : run.summary().get("verifiedHead");
-        String verifiedHead = raw == null ? "" : String.valueOf(raw).trim();
-        // "null"：summary JSON 往返把 null 键序列化为字符串的防御（也统一覆盖 blank）
-        if (verifiedHead.isEmpty() || "null".equals(verifiedHead)) {
-            return AiMigrationVerifyFixService.FixDiffView.noFixes();
-        }
         try {
-            Path repo = repoPath(run.migrationRunId());
-            String head = migrationRepoService.headHashOrThrow(repo);
-            if (head.equals(verifiedHead)) {
-                return AiMigrationVerifyFixService.FixDiffView.noFixes();
-            }
-            List<String> files = migrationRepoService.changedFiles(repo, verifiedHead);
-            String patch = migrationRepoService.rangePatch(repo, verifiedHead);
-            if (files.isEmpty()) {
-                return AiMigrationVerifyFixService.FixDiffView.noFixes();
-            }
-            Object reason = run.summary().get("failureReason");
-            return new AiMigrationVerifyFixService.FixDiffView(true, verifiedHead, head,
-                    reason == null ? null : String.valueOf(reason), files, patch);
+            return extractFix(run);
         } catch (IOException | RuntimeException failure) {
             // ProcessGitCli 对非零退出抛 IllegalStateException（仓库损坏/基线不可达）——
             // 读不出修复区间即无修复可预览，与发起链 migrationArtifactCommitExists 同口径 fail-open。
@@ -129,5 +111,51 @@ public class AiMigrationWorkspaceGateway {
             Thread.currentThread().interrupt();
             return AiMigrationVerifyFixService.FixDiffView.noFixes();
         }
+    }
+
+    /**
+     * 发布资格专用提取（Task 3 交接约束①）：与 {@link #reflowFixPatch} 同一提取核心，但
+     * <b>不继承 fail-open</b>——仓库损坏/基线不可达显式抛 409 AI_MIGRATION_VERIFY_FIX_UNAVAILABLE，
+     * 绝不静默折算为"无修复"放行或拒绝。
+     */
+    public AiMigrationVerifyFixService.FixDiffView requireFixPatch(AiMigrationVerifyRunView run) {
+        try {
+            return extractFix(run);
+        } catch (IOException | RuntimeException | InterruptedException failure) {
+            if (failure instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new cn.rvport.backend.common.error.ApiException(
+                    org.springframework.http.HttpStatus.CONFLICT, "AI_MIGRATION_VERIFY_FIX_UNAVAILABLE",
+                    "修复区间读取失败（运行仓库不可用）/ Fix extraction failed; the run repository is unavailable");
+        }
+    }
+
+    /**
+     * 共享提取核心：git 失败原样上抛（预览侧 fail-open、发布侧显式报错由包装层裁定）；
+     * verifiedHead 入 git 前统一 {@code requireSafeRef}（Task 3 交接约束②）。
+     */
+    private AiMigrationVerifyFixService.FixDiffView extractFix(AiMigrationVerifyRunView run)
+            throws IOException, InterruptedException {
+        Object raw = run.summary() == null ? null : run.summary().get("verifiedHead");
+        String verifiedHead = raw == null ? "" : String.valueOf(raw).trim();
+        // "null"：summary JSON 往返把 null 键序列化为字符串的防御（也统一覆盖 blank）
+        if (verifiedHead.isEmpty() || "null".equals(verifiedHead)) {
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        }
+        MigrationRepoService.requireSafeRef(verifiedHead);
+        Path repo = repoPath(run.migrationRunId());
+        String head = migrationRepoService.headHashOrThrow(repo);
+        if (head.equals(verifiedHead)) {
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        }
+        List<String> files = migrationRepoService.changedFiles(repo, verifiedHead);
+        String patch = migrationRepoService.rangePatch(repo, verifiedHead);
+        if (files.isEmpty()) {
+            return AiMigrationVerifyFixService.FixDiffView.noFixes();
+        }
+        Object reason = run.summary().get("failureReason");
+        return new AiMigrationVerifyFixService.FixDiffView(true, verifiedHead, head,
+                reason == null ? null : String.valueOf(reason), files, patch);
     }
 }

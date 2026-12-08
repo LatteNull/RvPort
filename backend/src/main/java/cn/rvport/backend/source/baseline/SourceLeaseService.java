@@ -49,6 +49,17 @@ public class SourceLeaseService {
         return claim(project,actor,null,null,SourceRepairSession.Kind.AI_REVERT,head,version,identity);
     }
 
+    /**
+     * 构建验证修复发布租约（修订 1 切片 2）：kind=VERIFY_REPAIR、task 为 verify 任务 id、
+     * actor 为 verify 任务发起人（溯源进 source_commit_records）。发布由用户 API 在任务执行
+     * 之外触发——attempt 为空（record 与 0145 CHECK 均放行 VERIFY_REPAIR 形态），fencing 靠
+     * lockProject+requireExpected+租约代次（同人工链）。不要求 analysis 前置（非 AI_REPAIR
+     * 分支自然跳过）。
+     */
+    public SourceRepairSession claimVerifyRepair(UUID project,UUID actor,UUID task,String head,long version,JSONB identity) {
+        return claim(project,actor,task,null,SourceRepairSession.Kind.VERIFY_REPAIR,head,version,identity);
+    }
+
     public SourceRepairSession prepareManual(SourceRepairSession session) throws IOException {
         if(session.kind()!=SourceRepairSession.Kind.MANUAL_REPAIR || session.taskId()!=null)
             throw SourceWorkspace.conflict("SOURCE_REPAIR_LEASE_LOST");
@@ -63,7 +74,8 @@ public class SourceLeaseService {
 
     /** AI 已在独立运行目录物化固定源码，只需原子领取写权限，不重复复制项目树。 */
     public SourceRepairSession claimTask(TaskExecutionContext context,SourceRepairSession.Kind kind,String head,long version,JSONB identity) {
-        if(kind==SourceRepairSession.Kind.MANUAL_REPAIR) throw new IllegalArgumentException("SOURCE_TASK_KIND_INVALID");
+        if(kind==SourceRepairSession.Kind.MANUAL_REPAIR || kind==SourceRepairSession.Kind.VERIFY_REPAIR)
+            throw new IllegalArgumentException("SOURCE_TASK_KIND_INVALID");
         context.throwIfCancellationRequested();UUID attempt=context.attemptId();
         return context.publish(()->claim(context.task().projectId(),context.task().createdBy(),context.task().id(),attempt,kind,head,version,identity));
     }
@@ -185,7 +197,8 @@ public class SourceLeaseService {
                 workspace.version()+1,workspace.baselineGeneration(),workspace.leaseGeneration(),workspace.repositoryPath());
     }
     private void requireContext(SourceRepairSession expected,TaskExecutionContext context) {
-        if(expected.taskId()==null) {
+        // VERIFY_REPAIR 是任务溯源、API 触发的会话：发布/放弃均不在 attempt 包围内执行。
+        if(expected.taskId()==null || expected.kind()==SourceRepairSession.Kind.VERIFY_REPAIR) {
             if(context!=null) throw SourceWorkspace.conflict("SOURCE_REPAIR_LEASE_LOST");
         } else {
             if(context==null) throw SourceWorkspace.conflict("SOURCE_REPAIR_LEASE_LOST");
