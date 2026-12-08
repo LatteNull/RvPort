@@ -1,6 +1,7 @@
 package cn.rvport.backend.ai.migration;
 
 import cn.rvport.backend.task.TaskErrorCode;
+import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -25,6 +26,9 @@ import java.nio.file.LinkOption;
  * contractLine startsWith "FAIL:"                → FAILED / AI_MIGRATION_VERIFY_OUTPUT_INVALID（不可重试，
  *                                                  failureReason 保留合同行原文；前置类/REFLOW 类重跑结果相同）
  * 其余杂行                                       → FAILED / AI_MIGRATION_VERIFY_OUTPUT_INVALID（破坏输出合同）
+ * 杂行为 pi 事件流形态（可解析 JSON 且含 assistantMessageEvent）
+ *                                                → FAILED / AI_MIGRATION_VERIFY_INTERRUPTED（可重试，
+ *                                                  summary.finalLine 记前 200 字符——端点断流场景）
  * </pre>
  *
  * <p>错误码规范化（Task 3 审查 F2）：agent 输出的任意原文不直接作为 errorCode 外泄进任务
@@ -39,6 +43,9 @@ public final class AiMigrationVerifyResultValidator {
     /** 技能侧合同 5 轮回流上限；json 出现 &gt;5 视为上限失守，进 summary 告警（实测盲区防御）。 */
     static final int REFLOW_ROUNDS_LIMIT = 5;
 
+    /** summary.finalLine 截断上限：pi 断流事件行可能极长，摘要只记前 200 字符。 */
+    static final int SUMMARY_FINAL_LINE_MAX = 200;
+
     /** verify_result.json 大小护栏（同 Runtime 先行版 32MB）。 */
     private static final long MAX_RESULT_BYTES = 32L * 1024 * 1024;
 
@@ -52,6 +59,7 @@ public final class AiMigrationVerifyResultValidator {
      * 判定结论。success=true 时 verifyStatus/partial/targetCount/用例统计/roundsExceeded 有效
      * （Runtime 据此写 SUCCEEDED summary）；失败时 failureReason 承载判定原因
      * （FAIL 合同行时为原文，其余为 AI_MIGRATION_VERIFY_* 语义标记），errorCodeOf 给出对外错误码。
+     * pi 断流中断分支的 finalLine 是截断值（前 {@value #SUMMARY_FINAL_LINE_MAX} 字符），供 summary 展示。
      */
     public record Verdict(boolean success, String finalLine, String verifyStatus, boolean partial,
             int targetCount, int passedCases, int failedCases, int skippedCases,
@@ -70,6 +78,13 @@ public final class AiMigrationVerifyResultValidator {
         }
         if ("DONE".equals(finalLine)) {
             return judgeDone(finalLine, verifyResultJson);
+        }
+        // 端点断流（冒烟实测 rch-eco-tool-glm）：pi 进程中途死，stdout 最后可见行是半截 pi
+        // ndjson 事件——形态上属可解析 JSON 且含 assistantMessageEvent（截断时解析失败则退化为
+        // 原文标记扫描）。此类断流重跑可恢复，判可重试 INTERRUPTED 而非 OUTPUT_INVALID。
+        if (isTruncatedPiStream(finalLine)) {
+            return new Verdict(false, truncate(finalLine, SUMMARY_FINAL_LINE_MAX),
+                    null, false, 0, 0, 0, 0, false, INTERRUPTED);
         }
         // FAIL: 前置类（SCAN_RESULT_MISSING/NO_VERIFIABLE_ENTRIES）与 REFLOW-UNRESOLVED 均不可重试：
         // 前置失败重跑结果相同；REFLOW-UNRESOLVED 已经过 5 轮修复尝试。原文留 failureReason，
@@ -123,6 +138,31 @@ public final class AiMigrationVerifyResultValidator {
             return reason;
         }
         return TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID;
+    }
+
+    /**
+     * pi 断流尾行形态：行首为 pi ndjson 事件标记 {@code {"type":}，且 JSON 可解析并含
+     * {@code assistantMessageEvent} 字段（pi 事件专属键，非 pi 形态的 JSON 杂行不命中）。
+     * 完整 pi 事件行必然出现在 DONE 之前（正常流不会以事件行收尾）——能成为合同行说明流被
+     * 截断。半截事件解析失败时退化为原文标记扫描（{@code "type":"..."} 前缀 + 事件键名），
+     * 任何异常/不匹配返回 false，fail-closed 走原杂行 OUTPUT_INVALID。
+     */
+    private boolean isTruncatedPiStream(String line) {
+        if (line == null || !line.startsWith("{\"type\":")) {
+            return false;
+        }
+        try {
+            return mapper.readTree(line).has("assistantMessageEvent");
+        } catch (JacksonException truncated) {
+            // 半截 JSON 本就解析不完整（冒烟实测形态）：退化为原文标记扫描，仍要求
+            // pi 专属事件键在场，普通 JSON 杂行（{"foo":1}）不误判
+            return line.contains("\"assistantMessageEvent\"");
+        }
+    }
+
+    /** 超长截断到 maxChars；summary.finalLine 即截断值（javadoc 判定表已注明）。 */
+    private static String truncate(String line, int maxChars) {
+        return line.length() <= maxChars ? line : line.substring(0, maxChars);
     }
 
     /** mergedOutput 逆序找最后一个非空行（输出合同行）；strip 后判定，全空输出返回 null。 */

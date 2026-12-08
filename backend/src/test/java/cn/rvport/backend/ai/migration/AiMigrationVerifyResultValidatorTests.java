@@ -16,7 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * 构建验证结果校验器：计划 Task 4 判定表的表格化用例——每规则一例（DONE+PASS、DONE+PARTIAL、
  * verify_result.json 缺失/坏 JSON/FAIL 矛盾、FAIL: 前置类、FAIL: REFLOW-UNRESOLVED、
- * 无合同行可重试、timedOut、reflow rounds 5/6 边界），并钉住错误码规范化
+ * 无合同行可重试、timedOut、reflow rounds 5/6 边界、pi 断流尾行可重试中断、
+ * 非 pi 形态 JSON 杂行仍不可重试），并钉住错误码规范化
  * （合同行原文不外泄为 errorCode）与重试语义（INTERRUPTED 可重试，其余不可重试）。
  */
 class AiMigrationVerifyResultValidatorTests {
@@ -273,6 +274,75 @@ class AiMigrationVerifyResultValidatorTests {
         var verdict = validator.validate(137, false, "pi events...\nDONE", writeResult(T1_PASS_RESULT));
 
         assertThat(verdict.success()).isTrue();
+    }
+
+    @Test
+    void truncatedPiEventStreamTailIsInterrupted() throws Exception {
+        // 冒烟实测形态（rch-eco-tool-glm 断流）：pi 中途死，最后可见行是半截 ndjson 事件
+        String tail = "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"toolcall_delta\",\"contentIndex\":1,\"delta\":\"{\\\"path\\\":\\\"/root/.pi/agent/skills/riscv-verify/SKILL.md\\\"}\"";
+        var verdict = validate(false, "pi events...\n" + tail, null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(AiMigrationVerifyResultValidator.INTERRUPTED.equals(verdict.failureReason())).isTrue();
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(AiMigrationVerifyResultValidator.INTERRUPTED);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isTrue();
+    }
+
+    @Test
+    void completeParsablePiEventLineIsAlsoInterrupted() throws Exception {
+        // 单行完整可解析的 pi 事件行（readTree 成功主分支）：正常流不会以事件行收尾，
+        // 能成为合同行即流被截断——同判可重试 INTERRUPTED
+        var verdict = validate(false,
+                "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"ok\"}}",
+                null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo(AiMigrationVerifyResultValidator.INTERRUPTED);
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(AiMigrationVerifyResultValidator.INTERRUPTED);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isTrue();
+    }
+
+    @Test
+    void truncatedTypeJsonWithoutPiEventKeyStaysOutputInvalid() throws Exception {
+        // {"type": 开头但截断且无 assistantMessageEvent 键（退化扫描 false）：fail-closed 走原杂行
+        var verdict = validate(false, "...\n{\"type\":\"unknown_event\",\"payload\":\"half", null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo("{\"type\":\"unknown_event\",\"payload\":\"half");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void plainJsonJunkLineIsStillOutputInvalid() throws Exception {
+        // 非 pi 事件形态的 JSON 杂行：fail-closed 语义保留——不命中 pi 断流分支，走原杂行判定
+        // （failureReason 留原文诊断，errorCode 收敛 OUTPUT_INVALID 不可重试，同既有杂行用例）
+        var verdict = validate(false, "...\n{\"foo\":1}", null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo("{\"foo\":1}");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isFalse();
+    }
+
+    @Test
+    void interruptedFinalLineTruncatedTo200CharsInSummary() throws Exception {
+        // 300 字符 pi 事件行：summary.finalLine 截到 200 字符以内（判定表：记前 200 字符）
+        StringBuilder line = new StringBuilder("{\"type\":\"message_update\",\"assistantMessageEvent\":{");
+        while (line.length() < 300) {
+            line.append("\"k\":\"v\",");
+        }
+        line.setLength(300);
+        var verdict = validate(false, "pi events...\n" + line, null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.finalLine()).isNotNull();
+        assertThat(verdict.finalLine().length()).isLessThanOrEqualTo(200);
+        assertThat(verdict.failureReason()).isEqualTo(AiMigrationVerifyResultValidator.INTERRUPTED);
     }
 
     @Test
