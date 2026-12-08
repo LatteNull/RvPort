@@ -160,6 +160,21 @@ def _assessment(value: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _occurrences(finding: Mapping[str, Any]) -> list[dict[str, Any]]:
+    if "comparison_occurrences" in finding:
+        return [
+            {
+                "id": stable_id(
+                    "comparison-occurrence", {"finding": finding["finding_id"], **item}
+                ),
+                "kind": "primary" if index == 0 else "related",
+                "location": _safe_location(item["location"]),
+                "configuration": f"{item['role']}:{item['configuration']}",
+                "status": "confirmed",
+                "reasonCodes": [],
+                "provenance": [_typed_reference(ref) for ref in finding.get("evidence", [])],
+            }
+            for index, item in enumerate(finding["comparison_occurrences"])
+        ]
     locations = [finding.get("location"), *list(finding.get("related_locations", []))]
     normalized: list[dict[str, Any] | None] = []
     seen: set[str] = set()
@@ -409,6 +424,7 @@ def _suppression(value: Mapping[str, Any]) -> dict[str, Any]:
             else str(value.get("status", "unmatched"))
         ),
         "expiresOn": value.get("expires_on"),
+        **({"comparisonScope": value["comparison_scope"]} if "comparison_scope" in value else {}),
     }
 
 
@@ -657,6 +673,7 @@ def project_result_v2(
         EXTENSION_ANALYSIS: {
             "schemaVersion": "1.0",
             "analysisScope": analysis_scope,
+            "analysisMode": "legacy_migration",
             "enabledRules": list(ordered_rules),
             "ruleVersions": {
                 code: RULE_BY_CODE[code].version for code in ordered_rules if code in RULE_BY_CODE
@@ -932,7 +949,11 @@ def validate_result_invariants(document: Mapping[str, Any]) -> list[str]:
         or not isinstance(extensions, Mapping)
     ):
         return []
-    if set(extensions) != REGISTERED_EXTENSIONS:
+    optional_extensions = {"org.rvport.floating-point-scanner.comparison"}
+    if (
+        not set(extensions) >= REGISTERED_EXTENSIONS
+        or set(extensions) - REGISTERED_EXTENSIONS - optional_extensions
+    ):
         errors.add("unregistered-extension")
     finding_ids: set[str] = set()
     all_ids: set[str] = set()

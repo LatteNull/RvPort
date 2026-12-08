@@ -19,16 +19,21 @@ def test_recovers_bytes_and_sibling_file_context(tmp_path: Path) -> None:
     header = tmp_path / "own.h"
     header.write_bytes(b"\ndouble y;\n")
     resolver = SourceLocations(tmp_path, tmp_path, source)
-    ast = {"inner": [
-        {"loc": {"file": "own.h", "offset": 1, "col": 1}},
-        {"range": {"begin": {"offset": 8, "col": 8}}},
-        {"loc": {}, "range": {"begin": {"file": "main.c", "offset": 12, "col": 2}}},
-    ]}
+    ast = {
+        "inner": [
+            {"loc": {"file": "own.h", "offset": 1, "col": 1}},
+            {"range": {"begin": {"offset": 8, "col": 8}}},
+            {"loc": {}, "range": {"begin": {"file": "main.c", "offset": 12, "col": 2}}},
+        ]
+    }
     resolver.normalize(ast)
     assert source_location(ast["inner"][0], tmp_path)["path"] == "own.h"
     assert source_location(ast["inner"][1], tmp_path)["line"] == 2
     assert source_location(ast["inner"][2], tmp_path) == {
-        "path": "main.c", "line": 2, "column": 2, "offset": 12,
+        "path": "main.c",
+        "line": 2,
+        "column": 2,
+        "offset": 12,
     }
 
 
@@ -37,8 +42,10 @@ def test_macro_separates_spelling_and_expansion(tmp_path: Path) -> None:
     source.write_bytes(b"\nF(x)\n")
     header = tmp_path / "own.h"
     header.write_bytes(b"#define F(x) (x)\n")
-    raw = {"spellingLoc": {"file": str(header), "offset": 14},
-           "expansionLoc": {"file": str(source), "offset": 1}}
+    raw = {
+        "spellingLoc": {"file": str(header), "offset": 14},
+        "expansionLoc": {"file": str(source), "offset": 1},
+    }
     SourceLocations(tmp_path, tmp_path, source).point(raw)
     result = source_location({"loc": raw}, tmp_path)
     assert result["spelling"]["path"] == "own.h"
@@ -59,9 +66,10 @@ def test_virtual_clang_locations_never_become_project_paths_or_file_context(tmp_
     assert virtual == {"file": "<scratch space>", "offset": 0, "sourceOrigin": "virtual"}
     assert resolver.last_file == str(source)
     assert source_location({"loc": virtual}, tmp_path) is None
-    assert all(is_virtual_source(value) for value in (
-        "<scratch space>", "<built-in>", "<command line>", "<vendor sentinel>"
-    ))
+    assert all(
+        is_virtual_source(value)
+        for value in ("<scratch space>", "<built-in>", "<command line>", "<vendor sentinel>")
+    )
 
 
 @pytest.mark.parametrize("offset", [-1, 100, None, True, "1"])
@@ -117,8 +125,13 @@ def test_empty_and_unknown_include_and_complete_points(tmp_path: Path) -> None:
 
 
 def test_same_line_operations_match_their_actual_opcodes() -> None:
-    for operator, opcode in [("+", "fadd"), ("-", "fsub"), ("*", "fmul"),
-                             ("/", "fdiv"), ("%", "frem")]:
+    for operator, opcode in [
+        ("+", "fadd"),
+        ("-", "fsub"),
+        ("*", "fmul"),
+        ("/", "fdiv"),
+        ("%", "frem"),
+    ]:
         fact = {"fact_kind": "arithmetic", "payload": {"opcode": operator}}
         assert _compatible(fact, {"opcode": opcode})
         assert not _compatible(fact, {"opcode": "fcmp"})
@@ -127,12 +140,22 @@ def test_same_line_operations_match_their_actual_opcodes() -> None:
 def test_aggregate_preserves_positions_and_selects_valid_primary() -> None:
     points = [{"path": "main.c", "line": line, "column": 2} for line in (8, 3, 15)]
     findings = [
-        {"finding_id": "a", "assessment_id": "assessment-a",
-         "finding_code": "risk", "aggregation_key": "same",
-         "location": None, "related_locations": [points[0]]},
-        {"finding_id": "b", "assessment_id": "assessment-b",
-         "finding_code": "risk", "aggregation_key": "same",
-         "location": points[1], "related_locations": [points[1], points[2]]},
+        {
+            "finding_id": "a",
+            "assessment_id": "assessment-a",
+            "finding_code": "risk",
+            "aggregation_key": "same",
+            "location": None,
+            "related_locations": [points[0]],
+        },
+        {
+            "finding_id": "b",
+            "assessment_id": "assessment-b",
+            "finding_code": "risk",
+            "aggregation_key": "same",
+            "location": points[1],
+            "related_locations": [points[1], points[2]],
+        },
     ]
     result = _aggregate_findings(findings, 10)[0]
     assert result["location"] == points[1]
@@ -145,24 +168,60 @@ def test_aggregate_preserves_positions_and_selects_valid_primary() -> None:
 
 
 def test_range_does_not_join_distinct_files(tmp_path: Path) -> None:
-    assert source_range({"range": {
-        "begin": {"file": "a.c", "line": 1, "col": 1},
-        "end": {"file": "b.c", "line": 2, "col": 3},
-    }}, tmp_path) is None
+    assert (
+        source_range(
+            {
+                "range": {
+                    "begin": {"file": "a.c", "line": 1, "col": 1},
+                    "end": {"file": "b.c", "line": 2, "col": 3},
+                }
+            },
+            tmp_path,
+        )
+        is None
+    )
     resolver = SourceLocations(tmp_path, tmp_path, tmp_path / "a.c")
     resolver.point({"expansionLoc": {"file": "a.c", "line": 2, "col": 3}})
 
 
-@pytest.mark.parametrize("value", ["float", "double", "long double", "const volatile double",
-                                  "_Float16", "_Float128", "_Float64x", "__float128",
-                                  "half", "__fp16"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "float",
+        "double",
+        "long double",
+        "const volatile double",
+        "_Float16",
+        "_Float128",
+        "_Float64x",
+        "__float128",
+        "half",
+        "__fp16",
+    ],
+)
 def test_floating_scalar_types(value: str) -> None:
     assert _is_floating_scalar({"type": {"qualType": value}})
 
 
-@pytest.mark.parametrize("value", [None, 1, "", "const float *", "double **", "float[4]",
-                                  "float (&)[4]", "double (*)()", "float Owner::*", "long double &",
-                                  "my_double_record", "std::nullptr_t", "int", "_Complex double"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        1,
+        "",
+        "const float *",
+        "double **",
+        "float[4]",
+        "float (&)[4]",
+        "double (*)()",
+        "float Owner::*",
+        "long double &",
+        "my_double_record",
+        "std::nullptr_t",
+        "int",
+        "_Complex double",
+    ],
+)
 def test_non_scalar_types_are_not_floating_comparisons(value: object) -> None:
     assert not _is_floating_scalar({"type": {"qualType": value}})
 
@@ -171,13 +230,23 @@ def test_typedefs_missing_types_and_comparison_operand_conversions() -> None:
     assert not _is_floating_scalar({})
     assert not _is_floating_scalar({"type": "double"})
     assert _is_floating_scalar({"type": {"qualType": "Real", "desugaredQualType": "double"}})
-    assert not _is_floating_scalar({"type": {
-        "qualType": "RealPtr", "desugaredQualType": "double *"}})
-    operand = {"kind": "ImplicitCastExpr", "type": {"qualType": "const float *"},
-               "inner": [{"kind": "DeclRefExpr", "type": {"qualType": "const float *"}}]}
-    node = {"kind": "BinaryOperator", "opcode": "==", "type": {"qualType": "bool"},
-            "inner": [operand, {"kind": "CXXNullPtrLiteralExpr",
-                                "type": {"qualType": "std::nullptr_t"}}]}
+    assert not _is_floating_scalar(
+        {"type": {"qualType": "RealPtr", "desugaredQualType": "double *"}}
+    )
+    operand = {
+        "kind": "ImplicitCastExpr",
+        "type": {"qualType": "const float *"},
+        "inner": [{"kind": "DeclRefExpr", "type": {"qualType": "const float *"}}],
+    }
+    node = {
+        "kind": "BinaryOperator",
+        "opcode": "==",
+        "type": {"qualType": "bool"},
+        "inner": [
+            operand,
+            {"kind": "CXXNullPtrLiteralExpr", "type": {"qualType": "std::nullptr_t"}},
+        ],
+    }
     assert _classification(node, "bool", None, "IfStmt", None)[0] is None
     operand["type"]["qualType"] = "double"
     assert _classification(node, "bool", None, "IfStmt", None)[0] == "comparison"

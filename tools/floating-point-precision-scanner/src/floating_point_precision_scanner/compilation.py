@@ -100,25 +100,68 @@ class CompilationInputError(ValueError):
 
 def normalize_language_standard(value: str | None, language: str) -> dict[str, str | None]:
     aliases = {
-        "c89": "c89", "c90": "c89", "iso9899:1990": "c89", "iso9899:199409": "c89",
-        "gnu89": "c89", "gnu90": "c89", "c99": "c99", "c9x": "c99", "gnu99": "c99",
-        "gnu9x": "c99", "c11": "c11", "c1x": "c11", "gnu11": "c11", "gnu1x": "c11",
-        "c17": "c17", "c18": "c17", "gnu17": "c17", "gnu18": "c17",
-        "c23": "c23", "c2x": "c23", "gnu23": "c23", "gnu2x": "c23",
-        "c++98": "c++98", "gnu++98": "c++98", "c++03": "c++03", "gnu++03": "c++03",
-        "c++11": "c++11", "c++0x": "c++11", "gnu++11": "c++11", "gnu++0x": "c++11",
-        "c++14": "c++14", "c++1y": "c++14", "gnu++14": "c++14", "gnu++1y": "c++14",
-        "c++17": "c++17", "c++1z": "c++17", "gnu++17": "c++17", "gnu++1z": "c++17",
-        "c++20": "c++20", "c++2a": "c++20", "gnu++20": "c++20", "gnu++2a": "c++20",
-        "c++23": "c++23", "c++2b": "c++23", "gnu++23": "c++23", "gnu++2b": "c++23",
+        "c89": "c89",
+        "c90": "c89",
+        "iso9899:1990": "c89",
+        "iso9899:199409": "c89",
+        "gnu89": "c89",
+        "gnu90": "c89",
+        "c99": "c99",
+        "c9x": "c99",
+        "gnu99": "c99",
+        "gnu9x": "c99",
+        "c11": "c11",
+        "c1x": "c11",
+        "gnu11": "c11",
+        "gnu1x": "c11",
+        "c17": "c17",
+        "c18": "c17",
+        "gnu17": "c17",
+        "gnu18": "c17",
+        "c23": "c23",
+        "c2x": "c23",
+        "gnu23": "c23",
+        "gnu2x": "c23",
+        "c++98": "c++98",
+        "gnu++98": "c++98",
+        "c++03": "c++03",
+        "gnu++03": "c++03",
+        "c++11": "c++11",
+        "c++0x": "c++11",
+        "gnu++11": "c++11",
+        "gnu++0x": "c++11",
+        "c++14": "c++14",
+        "c++1y": "c++14",
+        "gnu++14": "c++14",
+        "gnu++1y": "c++14",
+        "c++17": "c++17",
+        "c++1z": "c++17",
+        "gnu++17": "c++17",
+        "gnu++1z": "c++17",
+        "c++20": "c++20",
+        "c++2a": "c++20",
+        "gnu++20": "c++20",
+        "gnu++2a": "c++20",
+        "c++23": "c++23",
+        "c++2b": "c++23",
+        "gnu++23": "c++23",
+        "gnu++2b": "c++23",
     }
     if value is None:
-        return {"standard": "compiler-default", "dialect": "compiler-default",
-                "standard_source": "compiler-default", "standard_option": None}
+        return {
+            "standard": "compiler-default",
+            "dialect": "compiler-default",
+            "standard_source": "compiler-default",
+            "standard_option": None,
+        }
     raw = value.lower()
     base = aliases.get(raw, "unsupported")
-    return {"standard": base, "dialect": "gnu" if raw.startswith("gnu") else "iso",
-            "standard_source": "explicit", "standard_option": f"-std={raw}"}
+    return {
+        "standard": base,
+        "dialect": "gnu" if raw.startswith("gnu") else "iso",
+        "standard_source": "explicit",
+        "standard_option": f"-std={raw}",
+    }
 
 
 def _resolve_inside(path: str | Path, base: Path, root: Path) -> Path:

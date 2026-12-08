@@ -48,6 +48,23 @@ def context(root: Path) -> CompileContext:
     )
 
 
+def test_builtin_and_alias_type_nodes_are_structural_not_unknown(tmp_path):
+    unit = context(tmp_path)
+    document = {
+        "kind": "TranslationUnitDecl",
+        "inner": [
+            {
+                "kind": kind,
+                "type": {"qualType": "double"},
+                "loc": {"file": str(unit.absolute_file), "line": 1, "col": 1},
+            }
+            for kind in ("BuiltinType", "TypedefType", "ElaboratedType")
+        ],
+    }
+    bundle = map_ast(unit, document, tmp_path, "x86", "riscv")
+    assert not bundle["unknowns"]
+
+
 def test_numeric_conversion_requires_canonical_scalar_endpoints() -> None:
     pointer = {
         "kind": "ImplicitCastExpr",
@@ -62,9 +79,7 @@ def test_numeric_conversion_requires_canonical_scalar_endpoints() -> None:
         "castKind": "FloatingCast",
         "type": {"qualType": "float"},
         "inner": [
-            {"kind": "DeclRefExpr", "type": {
-                "qualType": "real64", "desugaredQualType": "double"
-            }}
+            {"kind": "DeclRefExpr", "type": {"qualType": "real64", "desugaredQualType": "double"}}
         ],
     }
     fact_kind, payload = _classification(scalar, "float", None, "VarDecl", None)
@@ -92,23 +107,29 @@ def test_non_numeric_implicit_cast_is_structural_not_blocking(tmp_path: Path) ->
     item = context(tmp_path)
     ast = {
         "kind": "TranslationUnitDecl",
-        "inner": [{
-            "kind": "FunctionDecl",
-            "name": "read_value",
-            "type": {"qualType": "double (double)"},
-            "loc": {"file": str(item.absolute_file), "line": 1, "col": 1},
-            "inner": [{
-                "kind": "ImplicitCastExpr",
-                "castKind": "LValueToRValue",
-                "type": {"qualType": "double"},
-                "loc": {"line": 1, "col": 1},
-                "inner": [{
-                    "kind": "DeclRefExpr",
-                    "type": {"qualType": "double"},
-                    "loc": {"line": 1, "col": 1},
-                }],
-            }],
-        }],
+        "inner": [
+            {
+                "kind": "FunctionDecl",
+                "name": "read_value",
+                "type": {"qualType": "double (double)"},
+                "loc": {"file": str(item.absolute_file), "line": 1, "col": 1},
+                "inner": [
+                    {
+                        "kind": "ImplicitCastExpr",
+                        "castKind": "LValueToRValue",
+                        "type": {"qualType": "double"},
+                        "loc": {"line": 1, "col": 1},
+                        "inner": [
+                            {
+                                "kind": "DeclRefExpr",
+                                "type": {"qualType": "double"},
+                                "loc": {"line": 1, "col": 1},
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
     }
 
     bundle = map_ast(item, ast, tmp_path, "x86", "riscv")
@@ -124,37 +145,41 @@ def test_assignment_and_dereference_are_transparent_but_unary_minus_is_arithmeti
     location = {"file": str(item.absolute_file), "line": 1, "col": 1}
     ast = {
         "kind": "TranslationUnitDecl",
-        "inner": [{
-            "kind": "FunctionDecl",
-            "name": "operators",
-            "type": {"qualType": "double (double *)"},
-            "loc": location,
-            "inner": [
-                {
-                    "kind": "BinaryOperator",
-                    "opcode": "=",
-                    "type": {"qualType": "double"},
-                    "loc": {"line": 1, "col": 1},
-                },
-                {
-                    "kind": "UnaryOperator",
-                    "opcode": "*",
-                    "type": {"qualType": "double"},
-                    "loc": {"line": 1, "col": 1},
-                },
-                {
-                    "kind": "UnaryOperator",
-                    "opcode": "-",
-                    "type": {"qualType": "double"},
-                    "loc": {"line": 1, "col": 1},
-                    "inner": [{
-                        "kind": "DeclRefExpr",
+        "inner": [
+            {
+                "kind": "FunctionDecl",
+                "name": "operators",
+                "type": {"qualType": "double (double *)"},
+                "loc": location,
+                "inner": [
+                    {
+                        "kind": "BinaryOperator",
+                        "opcode": "=",
                         "type": {"qualType": "double"},
                         "loc": {"line": 1, "col": 1},
-                    }],
-                },
-            ],
-        }],
+                    },
+                    {
+                        "kind": "UnaryOperator",
+                        "opcode": "*",
+                        "type": {"qualType": "double"},
+                        "loc": {"line": 1, "col": 1},
+                    },
+                    {
+                        "kind": "UnaryOperator",
+                        "opcode": "-",
+                        "type": {"qualType": "double"},
+                        "loc": {"line": 1, "col": 1},
+                        "inner": [
+                            {
+                                "kind": "DeclRefExpr",
+                                "type": {"qualType": "double"},
+                                "loc": {"line": 1, "col": 1},
+                            }
+                        ],
+                    },
+                ],
+            }
+        ],
     }
 
     bundle = map_ast(item, ast, tmp_path, "x86", "riscv")
@@ -167,17 +192,22 @@ def test_assignment_and_dereference_are_transparent_but_unary_minus_is_arithmeti
 def test_scratch_space_system_long_double_declaration_is_not_a_project_fact(tmp_path: Path) -> None:
     ast = {
         "kind": "TranslationUnitDecl",
-        "inner": [{
-            "kind": "FunctionDecl",
-            "name": "sinl",
-            "type": {"qualType": "long double (long double)"},
-            "loc": {"file": "<scratch space>", "line": 1, "col": 1},
-            "inner": [{
-                "kind": "ParmVarDecl", "name": "value",
-                "type": {"qualType": "long double"},
-                "loc": {"line": 1, "col": 1},
-            }],
-        }],
+        "inner": [
+            {
+                "kind": "FunctionDecl",
+                "name": "sinl",
+                "type": {"qualType": "long double (long double)"},
+                "loc": {"file": "<scratch space>", "line": 1, "col": 1},
+                "inner": [
+                    {
+                        "kind": "ParmVarDecl",
+                        "name": "value",
+                        "type": {"qualType": "long double"},
+                        "loc": {"line": 1, "col": 1},
+                    }
+                ],
+            }
+        ],
     }
     bundle = map_ast(context(tmp_path), ast, tmp_path, "x86", "riscv")
     assert bundle["facts"] == []
@@ -246,8 +276,9 @@ def test_frontend_verify_and_ast_command(tmp_path: Path) -> None:
 
 def test_demo_test1_large_ast_regression_fixture_is_sanitized_and_bounded() -> None:
     fixture = json.loads(
-        (Path(__file__).parents[1] / "fixtures" / "demo-test1-large-ast-regression.json")
-        .read_text(encoding="utf-8")
+        (Path(__file__).parents[1] / "fixtures" / "demo-test1-large-ast-regression.json").read_text(
+            encoding="utf-8"
+        )
     )
 
     assert [item["path"] for item in fixture["translation_units"]] == [
@@ -395,9 +426,14 @@ def test_subprocess_runner_spools_stdout_and_enforces_limit(tmp_path: Path) -> N
 def test_spooled_limit_kills_running_producer_and_preserves_diagnostic(tmp_path: Path) -> None:
     runner = SubprocessRunner()
     result = runner.run_to_file(
-        [str(Path(__import__("sys").executable)), "-c",
-         "import sys,time; sys.stdout.write('x'*4096); sys.stdout.flush(); time.sleep(5)"],
-        cwd=tmp_path, timeout=10, output_limit=32,
+        [
+            str(Path(__import__("sys").executable)),
+            "-c",
+            "import sys,time; sys.stdout.write('x'*4096); sys.stdout.flush(); time.sleep(5)",
+        ],
+        cwd=tmp_path,
+        timeout=10,
+        output_limit=32,
     )
     try:
         assert result.process.stdout_truncated and result.process.returncode != 0
@@ -411,9 +447,14 @@ def test_spooled_limit_kills_running_producer_and_preserves_diagnostic(tmp_path:
 
 def test_unlimited_process_preserves_stdout_and_stderr(tmp_path: Path) -> None:
     result = SubprocessRunner().run(
-        [str(Path(__import__("sys").executable)), "-c",
-         "import sys; print('out'); print('err',file=sys.stderr)"],
-        cwd=tmp_path, timeout=5, output_limit=1024,
+        [
+            str(Path(__import__("sys").executable)),
+            "-c",
+            "import sys; print('out'); print('err',file=sys.stderr)",
+        ],
+        cwd=tmp_path,
+        timeout=5,
+        output_limit=1024,
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "out\n", "err\n")
 

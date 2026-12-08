@@ -685,9 +685,11 @@ def _finding(
         "evidence_origin": evidence_origin,
         "requires_human_confirmation": requires_confirmation,
         "location": location,
-        "related_locations": [dict(item["location"]) for item in facts
-                              if isinstance(item.get("location"), Mapping)
-                              and item["location"] != location],
+        "related_locations": [
+            dict(item["location"])
+            for item in facts
+            if isinstance(item.get("location"), Mapping) and item["location"] != location
+        ],
         "affected_count": 1,
         "evidence": [item.to_dict() for item in assessment.evidence],
         "source_profile_fingerprint": context.source_profile.fingerprint,
@@ -747,8 +749,12 @@ def _long_double_evaluations(
 ) -> list[tuple[RuleAssessment, dict[str, Any] | None]]:
     descriptor = RULE_BY_CODE["long-double-abi"]
     boundary_kinds = {
-        "parameter", "variadic_parameter", "return", "external_record_field",
-        "persistent_field", "global",
+        "parameter",
+        "variadic_parameter",
+        "return",
+        "external_record_field",
+        "persistent_field",
+        "global",
     }
     unique: dict[str, Mapping[str, Any]] = {}
     for fact in _facts(context):
@@ -759,8 +765,7 @@ def _long_double_evaluations(
         if (
             fact.get("fact_kind") == "type"
             and (
-                payload.get("is_long_double") is True
-                or "long double" in str(fact.get("type", ""))
+                payload.get("is_long_double") is True or "long double" in str(fact.get("type", ""))
             )
             and payload.get("origin", "project-physical") == "project-physical"
             and str(payload.get("boundary_kind")) in boundary_kinds
@@ -800,9 +805,10 @@ def _long_double_evaluations(
             (
                 _assessment(
                     descriptor,
-                    stable_id("rule_candidate_scope", {
-                        "rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]
-                    }),
+                    stable_id(
+                        "rule_candidate_scope",
+                        {"rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]},
+                    ),
                     "unknown",
                     "profile_field_unknown",
                     _fact_refs([item]) + _profile_refs(context),
@@ -821,9 +827,10 @@ def _long_double_evaluations(
             (
                 _assessment(
                     descriptor,
-                    stable_id("rule_candidate_scope", {
-                        "rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]
-                    }),
+                    stable_id(
+                        "rule_candidate_scope",
+                        {"rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]},
+                    ),
                     "not_matched",
                     "abi_equal",
                     _fact_refs([item]) + _profile_refs(context),
@@ -834,22 +841,31 @@ def _long_double_evaluations(
         ]
     result: list[tuple[RuleAssessment, dict[str, Any] | None]] = []
     for item in candidates:
-        scope = stable_id("rule_candidate_scope", {
-            "rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]
-        })
+        scope = stable_id(
+            "rule_candidate_scope",
+            {"rule": descriptor.code, "tu": context.scope, "fact": item["fact_id"]},
+        )
         assessment = _assessment(
-            descriptor, scope, "matched", "abi_difference",
+            descriptor,
+            scope,
+            "matched",
+            "abi_difference",
             _fact_refs([item]) + _profile_refs(context),
         )
-        result.append((assessment, _finding(
-            descriptor,
-            assessment,
-            [item],
-            context,
-            {"differences": differences, "translation_unit_id": context.scope},
-            severity="high",
-            requires_human_confirmation=True,
-        )))
+        result.append(
+            (
+                assessment,
+                _finding(
+                    descriptor,
+                    assessment,
+                    [item],
+                    context,
+                    {"differences": differences, "translation_unit_id": context.scope},
+                    severity="high",
+                    requires_human_confirmation=True,
+                ),
+            )
+        )
     return result
 
 
@@ -908,8 +924,11 @@ def _x87(context: RuleContext) -> tuple[RuleAssessment, dict[str, Any] | None]:
         for fact in bundle.get("facts", []):
             if isinstance(fact, Mapping):
                 refs.append(EvidenceRef("ir_fact", str(fact.get("fact_id", ""))))
-    refs.extend(EvidenceRef("binding", str(binding["binding_id"]))
-                for bundle in context.evidence_bundles for binding in bundle.get("bindings", []))
+    refs.extend(
+        EvidenceRef("binding", str(binding["binding_id"]))
+        for bundle in context.evidence_bundles
+        for binding in bundle.get("bindings", [])
+    )
     assessment = _assessment(
         descriptor, context.scope, "matched", "excess_precision_difference", refs
     )
@@ -1079,10 +1098,21 @@ def _unsafe(context: RuleContext) -> tuple[RuleAssessment, dict[str, Any] | None
     facts = sorted(_facts(context), key=lambda item: _location_sort_key(item.get("location")))[:1]
     compile_context = context.source_bundle.get("compile_context", {})
     configuration_identity = {
-        "rule_version": descriptor.version, "active": sorted(active), "options": dict(options),
-        "compile_context": {key: value for key, value in compile_context.items()
-                            if key not in {"translation_unit_id", "physical_tu_id", "context_id",
-                                           "file", "semantic_digest"}},
+        "rule_version": descriptor.version,
+        "active": sorted(active),
+        "options": dict(options),
+        "compile_context": {
+            key: value
+            for key, value in compile_context.items()
+            if key
+            not in {
+                "translation_unit_id",
+                "physical_tu_id",
+                "context_id",
+                "file",
+                "semantic_digest",
+            }
+        },
         "source_profile": context.source_profile.fingerprint,
         "target_profile": context.target_profile.fingerprint,
         "build_contexts": [ref.ref for ref in _build_context_refs(context)],
@@ -1137,9 +1167,11 @@ def _floating_environment(context: RuleContext) -> tuple[RuleAssessment, dict[st
         ), None
     calls = [fact for fact in _facts(context) if fact.get("fact_kind") == "call"]
     known_symbols = {fact.get("function_symbol") for fact in summaries}
-    if (any(bool(_payload(item).get("unknown_effect")) for item in summaries)
-            or any(_payload(item).get("callee_symbol") not in known_symbols for item in calls)
-            or any(_payload(item).get("environment_region_unknown") for item in candidates)):
+    if (
+        any(bool(_payload(item).get("unknown_effect")) for item in summaries)
+        or any(_payload(item).get("callee_symbol") not in known_symbols for item in calls)
+        or any(_payload(item).get("environment_region_unknown") for item in candidates)
+    ):
         return _assessment(
             descriptor, context.scope, "unknown", "call_boundary_unknown", refs
         ), None
@@ -1283,29 +1315,33 @@ def _mixed_precision_evaluations(
         return [(_assessment(descriptor, context.scope, "not_matched", "no_conversion"), None)]
     results: list[tuple[RuleAssessment, dict[str, Any] | None]] = []
     for fact in candidates:
-        scope = stable_id("rule_candidate_scope", {
-            "rule": descriptor.code, "tu": context.scope, "fact": fact["fact_id"]
-        })
+        scope = stable_id(
+            "rule_candidate_scope",
+            {"rule": descriptor.code, "tu": context.scope, "fact": fact["fact_id"]},
+        )
         refs = _fact_refs([fact])
         payload = _payload(fact)
         if not bool(payload.get("implicit")):
-            results.append((_assessment(
-                descriptor, scope, "not_matched", "conversion_explicit", refs
-            ), None))
+            results.append(
+                (_assessment(descriptor, scope, "not_matched", "conversion_explicit", refs), None)
+            )
             continue
         source_type = payload.get("source_type")
         target_type = payload.get("destination_type") or fact.get("type")
-        if payload.get("endpoint_status") == "unknown" or not isinstance(source_type, str) \
-                or not isinstance(target_type, str):
-            results.append((_assessment(
-                descriptor, scope, "unknown", "conversion_type_unknown", refs
-            ), None))
+        if (
+            payload.get("endpoint_status") == "unknown"
+            or not isinstance(source_type, str)
+            or not isinstance(target_type, str)
+        ):
+            results.append(
+                (_assessment(descriptor, scope, "unknown", "conversion_type_unknown", refs), None)
+            )
             continue
         target_precision = _precision_bits(context, target_type, source=False)
         if target_precision is None:
-            results.append((_assessment(
-                descriptor, scope, "unknown", "conversion_type_unknown", refs
-            ), None))
+            results.append(
+                (_assessment(descriptor, scope, "unknown", "conversion_type_unknown", refs), None)
+            )
             continue
         source_precision = _precision_bits(context, source_type, source=True)
         if source_precision is not None:
@@ -1314,34 +1350,44 @@ def _mixed_precision_evaluations(
                 constant is not None
                 and _floating_constant_exact(str(constant), target_precision) is True
             ):
-                results.append((_assessment(
-                    descriptor, scope, "not_matched", "conversion_exact", refs
-                ), None))
+                results.append(
+                    (_assessment(descriptor, scope, "not_matched", "conversion_exact", refs), None)
+                )
                 continue
             if source_precision > target_precision:
                 loss = {
-                    "fact_id": fact["fact_id"], "source_type": source_type,
-                    "target_type": target_type, "kind": "precision",
+                    "fact_id": fact["fact_id"],
+                    "source_type": source_type,
+                    "target_type": target_type,
+                    "kind": "precision",
                     "source_precision": source_precision,
                     "target_precision": target_precision,
                 }
                 assessment = _assessment(
                     descriptor, scope, "matched", "implicit_precision_loss", refs
                 )
-                results.append((assessment, _finding(
-                    descriptor, assessment, [fact], context,
-                    {"conversions": [loss], "translation_unit_id": context.scope},
-                )))
+                results.append(
+                    (
+                        assessment,
+                        _finding(
+                            descriptor,
+                            assessment,
+                            [fact],
+                            context,
+                            {"conversions": [loss], "translation_unit_id": context.scope},
+                        ),
+                    )
+                )
             else:
-                results.append((_assessment(
-                    descriptor, scope, "not_matched", "conversion_exact", refs
-                ), None))
+                results.append(
+                    (_assessment(descriptor, scope, "not_matched", "conversion_exact", refs), None)
+                )
             continue
         width = _integer_width(source_type, payload)
         if width is None:
-            results.append((_assessment(
-                descriptor, scope, "unknown", "conversion_type_unknown", refs
-            ), None))
+            results.append(
+                (_assessment(descriptor, scope, "unknown", "conversion_type_unknown", refs), None)
+            )
             continue
         constant = payload.get("constant_value")
         exact = (
@@ -1350,28 +1396,37 @@ def _mixed_precision_evaluations(
             else None
         )
         if exact is True:
-            results.append((_assessment(
-                descriptor, scope, "not_matched", "conversion_exact", refs
-            ), None))
+            results.append(
+                (_assessment(descriptor, scope, "not_matched", "conversion_exact", refs), None)
+            )
             continue
         if width > target_precision or exact is False:
             loss = {
-                "fact_id": fact["fact_id"], "source_type": source_type,
-                "target_type": target_type, "kind": "integer-precision",
-                "integer_width": width, "target_precision": target_precision,
+                "fact_id": fact["fact_id"],
+                "source_type": source_type,
+                "target_type": target_type,
+                "kind": "integer-precision",
+                "integer_width": width,
+                "target_precision": target_precision,
                 "constant_exact": exact,
             }
-            assessment = _assessment(
-                descriptor, scope, "matched", "implicit_precision_loss", refs
+            assessment = _assessment(descriptor, scope, "matched", "implicit_precision_loss", refs)
+            results.append(
+                (
+                    assessment,
+                    _finding(
+                        descriptor,
+                        assessment,
+                        [fact],
+                        context,
+                        {"conversions": [loss], "translation_unit_id": context.scope},
+                    ),
+                )
             )
-            results.append((assessment, _finding(
-                descriptor, assessment, [fact], context,
-                {"conversions": [loss], "translation_unit_id": context.scope},
-            )))
         else:
-            results.append((_assessment(
-                descriptor, scope, "not_matched", "conversion_exact", refs
-            ), None))
+            results.append(
+                (_assessment(descriptor, scope, "not_matched", "conversion_exact", refs), None)
+            )
     return results
 
 
@@ -1437,9 +1492,11 @@ def _reduction_candidate(
     facts = candidate.facts
     refs = _fact_refs(facts)
     payloads = [_payload(fact) for fact in facts]
-    if any(payload.get("ambiguous") for payload in payloads) or len(
-        {(payload.get("operation"), payload.get("reduction_kind")) for payload in payloads}
-    ) > 1:
+    if (
+        any(payload.get("ambiguous") for payload in payloads)
+        or len({(payload.get("operation"), payload.get("reduction_kind")) for payload in payloads})
+        > 1
+    ):
         return _assessment(
             descriptor, scope, "unknown", "reduction_recurrence_ambiguous", refs
         ), None
@@ -1543,10 +1600,15 @@ def _math_library(context: RuleContext) -> tuple[RuleAssessment, dict[str, Any] 
     family = str(_payload(candidates[0]).get("math_family"))
     if "functions" in source_libm or "functions" in target_libm:
         left, right = source_libm.get("functions"), target_libm.get("functions")
-        if (not isinstance(left, Mapping) or not isinstance(right, Mapping)
-                or family not in left or family not in right):
-            return _assessment(descriptor, context.scope, "unknown", "libm_capability_unknown",
-                               refs), None
+        if (
+            not isinstance(left, Mapping)
+            or not isinstance(right, Mapping)
+            or family not in left
+            or family not in right
+        ):
+            return _assessment(
+                descriptor, context.scope, "unknown", "libm_capability_unknown", refs
+            ), None
         if left[family] != right[family]:
             differences["functions"] = {"source": left[family], "target": right[family]}
     if not differences:
@@ -1631,7 +1693,10 @@ _EVALUATORS = {
 
 
 def _candidate_evaluations(
-    code: str, context: RuleContext, limit: int, max_evidence_refs: int,
+    code: str,
+    context: RuleContext,
+    limit: int,
+    max_evidence_refs: int,
 ) -> Iterator[tuple[RuleAssessment, dict[str, Any] | None]]:
     descriptor = RULE_BY_CODE[code]
     candidates = construct(code, _facts(context), str(context.source_bundle.get("context_id")))
@@ -1639,72 +1704,118 @@ def _candidate_evaluations(
         if code == "reduction-reassociation":
             yield _assessment(descriptor, context.scope, "not_matched", "no_reduction"), None
         else:
-            yield _EVALUATORS[code](replace(context, source_bundle={**context.source_bundle,
-                                                                  "facts": []}))
+            yield _EVALUATORS[code](
+                replace(context, source_bundle={**context.source_bundle, "facts": []})
+            )
         return
     for index, candidate in enumerate(candidates):
-        scope = stable_id("rule_candidate_scope", {
-            "rule": code, "version": descriptor.version, "candidate": candidate.identity,
-        })
+        scope = stable_id(
+            "rule_candidate_scope",
+            {
+                "rule": code,
+                "version": descriptor.version,
+                "candidate": candidate.identity,
+            },
+        )
         if index >= limit:
-            yield _assessment(descriptor, scope, "unknown", "budget_exceeded",
-                              frontier=candidate.identity), None
+            yield (
+                _assessment(
+                    descriptor, scope, "unknown", "budget_exceeded", frontier=candidate.identity
+                ),
+                None,
+            )
             return
         try:
             if code != "unsafe-fp-optimization" and (
                 len(candidate.facts) + len(candidate.dependencies) > max_evidence_refs
             ):
-                yield _assessment(descriptor, scope, "unknown", "provenance_budget_exceeded",
-                                  frontier=candidate.identity), None
+                yield (
+                    _assessment(
+                        descriptor,
+                        scope,
+                        "unknown",
+                        "provenance_budget_exceeded",
+                        frontier=candidate.identity,
+                    ),
+                    None,
+                )
                 continue
             if any(not isinstance(fact.get("payload"), Mapping) for fact in candidate.facts):
                 raise TypeError("invalid_candidate_payload")
             for fact in candidate.facts:
                 data = _payload(fact)
                 identity_fields = ("expression_id", "evaluation_chain_id", "environment_region_id")
-                if any(data.get(key) is not None and not isinstance(data[key], str)
-                       for key in identity_fields):
+                if any(
+                    data.get(key) is not None and not isinstance(data[key], str)
+                    for key in identity_fields
+                ):
                     raise TypeError("invalid_candidate_relation")
-                if any(key in data and not isinstance(data[key], list)
-                       for key in ("dependency_expression_ids", "fma_operand_expression_ids")):
+                if any(
+                    key in data and not isinstance(data[key], list)
+                    for key in ("dependency_expression_ids", "fma_operand_expression_ids")
+                ):
                     raise TypeError("invalid_candidate_dependencies")
             if code != "unsafe-fp-optimization" and any(
                 _payload(fact).get("expression_identity_unknown")
                 and not (code == "long-double-abi" and _payload(fact).get("name"))
                 for fact in candidate.facts
             ):
-                yield _assessment(descriptor, scope, "unknown", "candidate_identity_unknown",
-                                  _fact_refs(candidate.facts)), None
+                yield (
+                    _assessment(
+                        descriptor,
+                        scope,
+                        "unknown",
+                        "candidate_identity_unknown",
+                        _fact_refs(candidate.facts),
+                    ),
+                    None,
+                )
                 continue
             if code == "reduction-reassociation":
                 yield _reduction_candidate(
-                    context, ReductionCandidate(candidate.identity, candidate.facts), scope,
+                    context,
+                    ReductionCandidate(candidate.identity, candidate.facts),
+                    scope,
                 )
                 continue
             ir, evidence = (context.ir_bundles, context.evidence_bundles)
             if code in {"fma-contraction", "x87-excess-precision"}:
-                ir = tuple(b for b in ir
-                           if b.get("artifact", {}).get("profile") == "build-faithful")
-                evidence = tuple(b for b in evidence
-                                 if b.get("artifact", {}).get("profile") == "build-faithful")
+                ir = tuple(
+                    b for b in ir if b.get("artifact", {}).get("profile") == "build-faithful"
+                )
+                evidence = tuple(
+                    b for b in evidence if b.get("artifact", {}).get("profile") == "build-faithful"
+                )
             if code in {"fma-contraction", "x87-excess-precision"}:
                 ir, evidence = local_evidence(candidate, ir, evidence)
             elif code != "unsafe-fp-optimization":
                 ir, evidence = (), ()
-            local = replace(context, candidate_scope=scope, ir_bundles=ir,
-                            evidence_bundles=evidence,
-                            source_bundle={**context.source_bundle,
-                                           "facts": [*candidate.facts, *candidate.dependencies],
-                                           "candidate_fact_ids": [f["fact_id"]
-                                                                  for f in candidate.facts]})
+            local = replace(
+                context,
+                candidate_scope=scope,
+                ir_bundles=ir,
+                evidence_bundles=evidence,
+                source_bundle={
+                    **context.source_bundle,
+                    "facts": [*candidate.facts, *candidate.dependencies],
+                    "candidate_fact_ids": [f["fact_id"] for f in candidate.facts],
+                },
+            )
             assessment, finding = _EVALUATORS[code](local)
             if finding is not None:
-                finding["semantic"] = {**finding["semantic"], "candidate_id": candidate.identity,
-                                       "translation_unit_id": context.scope}
+                finding["semantic"] = {
+                    **finding["semantic"],
+                    "candidate_id": candidate.identity,
+                    "translation_unit_id": context.scope,
+                }
             yield assessment, finding
         except (AttributeError, KeyError, TypeError, ValueError):
-            yield _assessment(descriptor, scope, "failed", "invalid_rule_input",
-                              _fact_refs(candidate.facts)), None
+            yield (
+                _assessment(
+                    descriptor, scope, "failed", "invalid_rule_input", _fact_refs(candidate.facts)
+                ),
+                None,
+            )
 
 
 def _unknown_diagnostic(assessment: RuleAssessment, tu: str | None = None) -> Diagnostic:
@@ -1735,20 +1846,32 @@ def _aggregate_findings(
         values = sorted(groups[key], key=lambda item: str(item["finding_id"]))
         combined_refs = _refs(
             EvidenceRef(str(ref["kind"]), str(ref["ref"]))
-            for value in values for ref in [*value.get("evidence", []),
-                *([{"kind": "assessment", "ref": value["assessment_id"]}]
-                  if value.get("assessment_id") else [])]
+            for value in values
+            for ref in [
+                *value.get("evidence", []),
+                *(
+                    [{"kind": "assessment", "ref": value["assessment_id"]}]
+                    if value.get("assessment_id")
+                    else []
+                ),
+            ]
         )
         if len(values) > 1 and len(combined_refs) > 128:
             # 不通过截断丢弃成员证据；预算不允许合并时保留完整独立成员。
-            result.extend(_aggregate_findings(
-                [{**value, "aggregation_key": None} for value in values], max_related_locations,
-            ))
+            result.extend(
+                _aggregate_findings(
+                    [{**value, "aggregation_key": None} for value in values],
+                    max_related_locations,
+                )
+            )
             continue
         primary = dict(values[0])
-        locations = [location for item in values
-                     for location in [item.get("location"), *item.get("related_locations", [])]
-                     if isinstance(location, Mapping)]
+        locations = [
+            location
+            for item in values
+            for location in [item.get("location"), *item.get("related_locations", [])]
+            if isinstance(location, Mapping)
+        ]
         ordered_locations = sorted(
             {semantic_digest(item): item for item in locations}.values(),
             key=lambda location: (*_location_sort_key(location), semantic_digest(location)),
@@ -1756,17 +1879,26 @@ def _aggregate_findings(
         primary["location"] = ordered_locations[0] if ordered_locations else None
         primary["related_locations"] = ordered_locations[1 : max_related_locations + 1]
         if len(ordered_locations) > max_related_locations + 1:
-            primary["semantic"] = {**primary.get("semantic", {}),
-                                   "location_budget_exceeded": True,
-                                   "total_locations": len(ordered_locations)}
+            primary["semantic"] = {
+                **primary.get("semantic", {}),
+                "location_budget_exceeded": True,
+                "total_locations": len(ordered_locations),
+            }
         primary["affected_count"] = sum(int(item.get("affected_count", 1)) for item in values)
         if len(values) > 1:
             primary["evidence"] = [item.to_dict() for item in combined_refs]
-            primary["semantic"] = {**primary.get("semantic", {}), "members": [
-                {"finding_id": item["finding_id"], "assessment_id": item["assessment_id"],
-                 "location": item.get("location"), "evidence": item.get("evidence", [])}
-                for item in values
-            ]}
+            primary["semantic"] = {
+                **primary.get("semantic", {}),
+                "members": [
+                    {
+                        "finding_id": item["finding_id"],
+                        "assessment_id": item["assessment_id"],
+                        "location": item.get("location"),
+                        "evidence": item.get("evidence", []),
+                    }
+                    for item in values
+                ],
+            }
             primary["finding_id"] = stable_id(
                 "finding_aggregate",
                 {
@@ -1863,14 +1995,17 @@ def evaluate_rules(
             try:
                 evaluations: Iterable[tuple[RuleAssessment, dict[str, Any] | None]]
                 evaluations = _candidate_evaluations(
-                    code, context, min(max_candidates - candidate_counts[code],
-                                       max_assessments - len(assessments)),
+                    code,
+                    context,
+                    min(
+                        max_candidates - candidate_counts[code], max_assessments - len(assessments)
+                    ),
                     max_evidence_refs,
                 )
             except (AttributeError, KeyError, TypeError, ValueError) as exc:
-                evaluations = [(_assessment(
-                    descriptor, context.scope, "failed", "invalid_rule_input"
-                ), None)]
+                evaluations = [
+                    (_assessment(descriptor, context.scope, "failed", "invalid_rule_input"), None)
+                ]
                 diagnostics.append(
                     diagnostic(
                         "rule_evaluation_failed",
@@ -1884,11 +2019,16 @@ def evaluate_rules(
                 )
             for assessment, finding in evaluations:
                 if candidate_counts[code] >= max_candidates or len(assessments) >= max_assessments:
-                    budget_item = assessment if (
-                        assessment.reason_code == "budget_exceeded"
-                    ) else _assessment(
-                        descriptor, context.scope, "unknown", "budget_exceeded",
-                        frontier=assessments[-1].assessment_id if assessments else None,
+                    budget_item = (
+                        assessment
+                        if (assessment.reason_code == "budget_exceeded")
+                        else _assessment(
+                            descriptor,
+                            context.scope,
+                            "unknown",
+                            "budget_exceeded",
+                            frontier=assessments[-1].assessment_id if assessments else None,
+                        )
                     )
                     assessments.append(budget_item)
                     diagnostics.append(_unknown_diagnostic(budget_item, context.scope))
@@ -1898,14 +2038,17 @@ def evaluate_rules(
                 if assessment.status == "unknown":
                     diagnostics.append(_unknown_diagnostic(assessment, context.scope))
                 if assessment.status == "failed":
-                    diagnostics.append(diagnostic(
-                        "rule_evaluation_failed", "rule_evaluation",
-                        "当前候选包含无效输入，其他候选继续评估。",
-                        "This candidate has invalid input; other candidates continue.",
-                        translation_unit_id=context.scope,
-                        suggestion=f"检查候选：{assessment.scope}。",
-                        suggestion_en=f"Check candidate: {assessment.scope}.",
-                    ))
+                    diagnostics.append(
+                        diagnostic(
+                            "rule_evaluation_failed",
+                            "rule_evaluation",
+                            "当前候选包含无效输入，其他候选继续评估。",
+                            "This candidate has invalid input; other candidates continue.",
+                            translation_unit_id=context.scope,
+                            suggestion=f"检查候选：{assessment.scope}。",
+                            suggestion_en=f"Check candidate: {assessment.scope}.",
+                        )
+                    )
                 if len(assessment.evidence) > max_evidence_refs:
                     assessment = _assessment(
                         descriptor,

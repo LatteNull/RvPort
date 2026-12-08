@@ -67,9 +67,7 @@ def test_locked_clang_extracts_canonical_facts(
         ("legacy.c", None),
     ],
 )
-def test_locked_clang_replays_legacy_and_default_standards(
-    file: str, standard: str | None
-) -> None:
+def test_locked_clang_replays_legacy_and_default_standards(file: str, standard: str | None) -> None:
     fixture_root = ROOT / "tests" / "fixtures" / "integration"
     arguments = ["clang++" if file.endswith(".cpp") else "clang"]
     if standard is not None:

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rvport.dev/schemas/floating-point-scanner/extensions/comparison/1.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schemaVersion", "analysisMode", "configurations", "configurationPairs", "candidates", "pairs", "coverage", "responsibility"],
+  "properties": {
+    "selectionProofs": {"type": "array", "maxItems": 100000, "items": {
+      "type": "object", "additionalProperties": false, "required": ["role", "configuration", "proofDigest", "disposition"],
+      "properties": {"role": {"enum": ["source", "target"]}, "configuration": {"type": "string"}, "proofDigest": {"$ref": "#/$defs/digest"}, "disposition": {"type": "string"}}
+    }},
+    "schemaVersion": {"const": "1.0"}, "analysisMode": {"const": "cross_architecture"},
+    "configurationPairs": {"type": "array", "maxItems": 10000, "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "source", "target"],
+      "properties": {"id": {"type": "string"}, "source": {"type": ["string", "null"]}, "target": {"type": ["string", "null"]}}
+    }},
+    "configurations": {"type": "array", "maxItems": 20000, "items": {
+      "type": "object", "additionalProperties": false, "required": ["role", "id", "status", "identity"],
+      "properties": {"role": {"enum": ["source", "target"]}, "id": {"type": "string"}, "status": {"type": "string"}, "identity": {"type": ["string", "null"]}, "evidence": {"type": "object"}}
+    }},
+    "candidates": {"type": "array", "maxItems": 200000, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "role", "configuration", "rule", "selection", "reason", "entity", "locations", "references"],
+      "properties": {
+        "id": {"$ref": "#/$defs/digest"}, "role": {"enum": ["source", "target"]},
+        "configuration": {"type": "string"}, "rule": {"type": "string"},
+        "selection": {"enum": ["selected", "excluded", "unknown"]}, "reason": {"type": "string"},
+        "entity": {"type": ["object", "null"]}, "locations": {"type": "array", "items": {"type": "object"}},
+        "references": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/digest"}}
+      }
+    }},
+    "pairs": {"type": "array", "maxItems": 100000, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "configurationPair", "source", "target", "state", "basis", "assessmentId", "conclusion", "domain", "semantic"],
+      "properties": {
+        "id": {"$ref": "#/$defs/digest"}, "configurationPair": {"type": "string"},
+        "source": {"type": ["string", "null"]}, "target": {"type": ["string", "null"]},
+        "state": {"enum": ["verified", "assumed", "unpaired", "ambiguous", "unknown"]}, "basis": {"type": "string"},
+        "assessmentId": {"$ref": "#/$defs/digest"},
+        "conclusion": {"enum": ["semantic_difference", "possible_numerical_deviation", "observed_accuracy_regression", "no_observed_accuracy_regression", "no_difference_in_analyzed_scope", "insufficient_evidence"]},
+        "domain": {"type": "object"}, "semantic": {"type": "object"}
+      }
+    }},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sourceCandidates", "targetCandidates", "pairs", "verified", "assumed", "unpaired", "ambiguous", "unknown"],
+      "properties": {
+        "plannedConfigurations": {"$ref": "#/$defs/count"}, "completedConfigurations": {"$ref": "#/$defs/count"},
+        "failedConfigurations": {"$ref": "#/$defs/count"}, "unknownConfigurations": {"$ref": "#/$defs/count"},
+        "sourceCandidates": {"$ref": "#/$defs/count"}, "targetCandidates": {"$ref": "#/$defs/count"},
+        "pairs": {"$ref": "#/$defs/count"}, "verified": {"$ref": "#/$defs/count"}, "assumed": {"$ref": "#/$defs/count"},
+        "unpaired": {"$ref": "#/$defs/count"}, "ambiguous": {"$ref": "#/$defs/count"}, "unknown": {"$ref": "#/$defs/count"}
+      }
+    },
+    "responsibility": {"type": "object", "additionalProperties": false, "required": ["architecture-specific-fp-api"], "properties": {"architecture-specific-fp-api": {"const": "KBscanner"}}}
+  },
+  "$defs": {"digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "count": {"type": "integer", "minimum": 0}}
+}

@@ -27,7 +27,8 @@
         "org.rvport.floating-point-scanner.profiles": {"type": "object"},
         "org.rvport.floating-point-scanner.artifacts": {"type": "object"},
         "org.rvport.floating-point-scanner.suppressions": {"type": "object"},
-        "org.rvport.floating-point-scanner.runtime": {"type": "object"}
+        "org.rvport.floating-point-scanner.runtime": {"type": "object"},
+        "org.rvport.floating-point-scanner.comparison": {"type": "object"}
       }
     }
   },
@@ -75,7 +76,7 @@
         },
         "analysisVersion": {"$ref": "#/$defs/identifier"},
         "requestSchemaVersion": {"$ref": "#/$defs/identifier"},
-        "analysisScope": {"enum": ["factsOnly", "coreMigrationRisks", "migrationRisks"]},
+        "analysisScope": {"enum": ["factsOnly", "coreMigrationRisks", "migrationRisks", "crossArchitectureComparison"]},
         "status": {"enum": ["complete", "partial", "invalid_request", "failed", "internal_error"]},
         "semanticDigest": {"$ref": "#/$defs/digest"}
       }

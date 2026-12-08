@@ -24,10 +24,10 @@ def ir_bundle(context_id: str, *, debug: bool = True, opcode: str = "fadd") -> d
         "kind": "LLVMFloatingPointFactBundle",
         "schema_version": "1.1",
         "producer": {
-            "tool_version": "0.6.0",
+            "tool_version": "0.7.0.0",
             "llvm_version": "21.1.8",
             "reader_version": "1.0",
-            "extractor_version": "1.2",
+            "extractor_version": "1.3",
             "worker_protocol_version": "1.1",
         },
         "artifact": {
@@ -145,10 +145,10 @@ def test_ir_worker_verify_and_extract_success(tmp_path: Path) -> None:
             0,
             json.dumps(
                 {
-                    "tool_version": "0.6.0",
+                    "tool_version": "0.7.0.0",
                     "llvm_version": "21.1.8",
                     "reader_version": "1.0",
-                    "extractor_version": "1.2",
+                    "extractor_version": "1.3",
                     "worker_protocol_version": "1.1",
                 }
             ),
@@ -337,6 +337,42 @@ def test_evidence_ambiguity_and_candidate_budget(tmp_path: Path) -> None:
     )
     assert result["bindings"] == []
     assert diagnostics[0].diagnostic_code == "evidence_candidate_budget_exceeded"
+
+
+def test_precise_evidence_uses_strict_containment_not_hash_order(tmp_path):
+    source, member = source_and_member(tmp_path)
+    arithmetic = next(item for item in source["facts"] if item["fact_kind"] == "arithmetic")
+    arithmetic["function_symbol"] = "main"
+    arithmetic["source_range"] = {
+        "begin": {"path": "main.c", "line": 1, "column": 1},
+        "end": {"path": "main.c", "line": 1, "column": 30},
+    }
+    inner = deepcopy(arithmetic)
+    inner["fact_id"] = "1" * 64
+    inner["source_range"]["begin"]["column"] = 10
+    inner["source_range"]["end"]["column"] = 20
+    source["facts"] = [arithmetic, inner]
+    bundle = ir_bundle(str(source["context_id"]))
+    result, _ = build_evidence(
+        source, bundle, member, SchemaRegistry(), mapping_required=True, precise_ranges=True
+    )
+    assert not result["ambiguities"]
+    assert result["bindings"][0]["source_fact_id"] == inner["fact_id"]
+    source["facts"].reverse()
+    reordered, _ = build_evidence(
+        source, bundle, member, SchemaRegistry(), mapping_required=True, precise_ranges=True
+    )
+    assert reordered["bindings"] == result["bindings"]
+    inner["source_range"] = deepcopy(arithmetic["source_range"])
+    ambiguous, _ = build_evidence(
+        source, bundle, member, SchemaRegistry(), mapping_required=True, precise_ranges=True
+    )
+    assert not ambiguous["bindings"] and len(ambiguous["ambiguities"]) == 1
+    inner.pop("source_range")
+    ambiguous, _ = build_evidence(
+        source, bundle, member, SchemaRegistry(), mapping_required=True, precise_ranges=True
+    )
+    assert not ambiguous["bindings"] and len(ambiguous["ambiguities"]) == 1
 
 
 def test_evidence_sidecar_paths(tmp_path: Path) -> None:
