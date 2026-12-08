@@ -20,7 +20,8 @@ on:
 #   - workflow_dispatch：同 push
 #
 # reset 与 deploy 相互独立：可先批准 reset_postgres_dev/test 完成备份+清库，
-# 之后再批准 dev/test 执行部署；两者仅共用 concurrency 组以避免并发交错。
+# 之后再批准 dev/test 执行部署。请按“先 reset、跑完再 deploy”的顺序审批；
+# 不要给同环境的 reset/deploy 共用 concurrency 组（同组待审批 job 会互相取消）。
 # ============================================================================
 
 env:
@@ -450,10 +451,6 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: reset_postgres_dev
-    # 与 deploy-dev 共用串行组，避免 reset 与 deploy 并发交错。
-    concurrency:
-      group: rvport-env-dev
-      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
       PROJECT: ryport-dev
@@ -539,10 +536,6 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: reset_postgres_test
-    # 与 deploy-test 共用串行组，避免 reset 与 deploy 并发交错。
-    concurrency:
-      group: rvport-env-test
-      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-test
       PROJECT: ryport-test
@@ -631,10 +624,6 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: dev
-    # 与 reset-postgres-dev 共用串行组，避免 reset 与 deploy 并发交错。
-    concurrency:
-      group: rvport-env-dev
-      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-dev
       PROJECT: ryport-dev
@@ -780,10 +769,6 @@ jobs:
     if: needs.build.result == 'success' && github.event_name != 'pull_request'
     runs-on: self-hosted
     environment: test
-    # 与 reset-postgres-test 共用串行组，避免 reset 与 deploy 并发交错。
-    concurrency:
-      group: rvport-env-test
-      cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/ryport/deploy/ryport-test
       PROJECT: ryport-test
