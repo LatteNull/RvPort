@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Segmented, Select } from 'antd'
 
 import ContentState from '@/components/ContentState'
+import StateNotice from '@/components/StateNotice'
 import { projectViewPath } from '@/pages/project-detail/projectView'
 import { useAuthStore } from '@/store/authStore'
 import type { ProjectListItem, ProjectStage } from '@/types/project'
@@ -88,8 +89,8 @@ export default function HomePage() {
     void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY })
 
     void navigate(
-      action === 'configure-environment'
-        ? projectViewPath(project.id, 'steps', 'env')
+      action === 'import-source'
+        ? projectViewPath(project.id, 'workflow', 'assets')
         : projectViewPath(project.id, 'workflow')
     )
   }
@@ -163,16 +164,16 @@ export default function HomePage() {
       )}
 
       {!isLoading && !isError && projects.length === 0 && (
-        <div className={styles.statePanel}>
-          <ContentState
-            kind={hasActiveFilters ? 'filtered' : 'empty'}
-            description={
-              hasActiveFilters ? '没有符合筛选条件的项目' : '暂无项目，点击新建项目开始创建迁移项目'
-            }
-          >
-            {hasActiveFilters ? <Button onClick={clearFilters}>清空筛选</Button> : null}
-          </ContentState>
-        </div>
+        <StateNotice
+          startup
+          variant={hasActiveFilters ? 'filtered' : 'empty'}
+          title={
+            hasActiveFilters ? '没有符合筛选条件的项目' : '暂无项目，点击新建项目开始创建迁移项目'
+          }
+          headerAction={
+            hasActiveFilters ? <Button onClick={clearFilters}>清空筛选</Button> : undefined
+          }
+        />
       )}
 
       {!isLoading && projects.length > 0 && (

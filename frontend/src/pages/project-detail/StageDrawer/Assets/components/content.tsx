@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useState } from 'react'
 import { InboxOutlined } from '@ant-design/icons'
-import { Alert, Button, Flex, Form, Input, Segmented, Upload } from 'antd'
+import { Alert, Button, Flex, Form, Input, Segmented, Spin, Upload } from 'antd'
 import type { Rule } from 'antd/es/form'
 
 import type {
@@ -11,9 +11,9 @@ import type {
 import { formatDateTime } from '@/utils/display'
 import { feedback } from '@/utils/feedback'
 
+import StageStartNotice from '../../components/StageStartNotice'
 import type { AssetsView, UploadValues } from '../types'
 
-import layoutStyles from '../../components/StageSurface.module.scss'
 import styles from '../index.module.scss'
 
 const gitRepositoryUrlRules: Rule[] = [
@@ -40,14 +40,13 @@ const gitRepositoryUrlRules: Rule[] = [
 export function AssetsOverview({
   artifact,
   managed = false,
-  canImport = true,
   gitForm,
+  gitSyncInput,
   isEditing,
   isSaving,
   onCancel,
   onGitSubmit,
   onSourceModeChange,
-  onStartUpdate,
   onUploadSubmit,
   sourceModeLocked,
   sourceMode,
@@ -56,14 +55,13 @@ export function AssetsOverview({
 }: {
   artifact?: ProjectSourceArtifact
   managed?: boolean
-  canImport?: boolean
   gitForm: ReturnType<typeof Form.useForm<UpdateProjectSourceFromGitRequest>>[0]
+  gitSyncInput?: { repository?: string; ref: string }
   isEditing: boolean
   isSaving: boolean
   onCancel: () => void
   onGitSubmit: (values: UpdateProjectSourceFromGitRequest) => Promise<unknown>
   onSourceModeChange: (mode: AssetsView) => void
-  onStartUpdate: () => void
   onUploadSubmit: (values: UploadValues) => Promise<unknown>
   sourceModeLocked: boolean
   sourceMode: AssetsView
@@ -77,8 +75,14 @@ export function AssetsOverview({
   const importFailed = Boolean(
     sourceTask && ['FAILED', 'CANCELLED', 'TIMEOUT'].includes(sourceTask.status)
   )
-  const importSucceeded = sourceTask?.status === 'SUCCEEDED'
-
+  const awaitingBaseline = sourceTask?.status === 'SUCCEEDED' && !managed && !artifact
+  const syncing = importPending || awaitingBaseline
+  const syncTitle = awaitingBaseline
+    ? '正在读取初始分析基线'
+    : sourceTask?.status === 'RUNNING'
+      ? '正在同步 Git 源码'
+      : '等待同步 Git 源码'
+  const gitLabel = managed || artifact ? '从 Git 同步' : '从 Git 导入'
   const handleSubmit = async (submit: () => Promise<unknown>) => {
     setSubmitError(undefined)
     try {
@@ -100,86 +104,74 @@ export function AssetsOverview({
           </Button>
         ) : null}
         <Button htmlType="submit" loading={isSaving} type="primary">
-          {sourceMode === 'upload' ? '上传' : '更新'}
+          {sourceMode === 'upload'
+            ? '上传源码'
+            : managed || artifact
+              ? '同步 Git 源码'
+              : '导入 Git 源码'}
         </Button>
       </Flex>
     </Fragment>
   )
 
+  if (managed && !isEditing && !syncing && !importFailed) return null
+
   return (
-    <div className={`${styles.overview} ${layoutStyles.formColumn}`}>
-      {!managed || (canImport && !isEditing) ? (
-        <div className={styles.sourceHeader}>
+    <div className={styles.overview}>
+      {syncing ? (
+        <div className={styles.syncStatus} role="status">
+          <Spin size="small" />
           <div>
-            <h3>{managed ? '源码导入' : artifact ? '当前有效源码' : '导入源码'}</h3>
-            {!managed && canImport ? (
+            <strong>{syncTitle}</strong>
+            {gitSyncInput ? (
               <p>
-                {artifact
-                  ? '通过基线确认更新后续分析使用的源码。'
-                  : '首次成功导入后将建立分析基线。'}
+                {gitSyncInput.repository ? <span>{gitSyncInput.repository} · </span> : null}
+                <code>{gitSyncInput.ref}</code>
               </p>
             ) : null}
+            <p>
+              {managed
+                ? '同步期间可以继续查看当前基线和版本历史。'
+                : '首次导入成功后会建立分析基线。'}
+            </p>
           </div>
-          {managed && canImport && !isEditing ? (
-            <Button
-              className={styles.sourceActionLink}
-              size="small"
-              disabled={importPending}
-              type="link"
-              onClick={onStartUpdate}
-            >
-              新增源码版本
-            </Button>
-          ) : null}
         </div>
       ) : null}
-      {importPending || importFailed || importSucceeded ? (
+      {importFailed ? (
         <Alert
           showIcon
-          type={importPending ? 'info' : importSucceeded ? 'success' : 'error'}
+          type="error"
           title={
-            importPending
-              ? 'Git 同步正在执行，请等待任务完成。'
-              : importSucceeded
-                ? 'Git 同步已完成。'
-                : sourceTask?.status === 'CANCELLED'
-                  ? 'Git 同步已取消，可以重新提交。'
-                  : 'Git 同步未完成，请检查输入后重新提交。'
+            sourceTask?.status === 'CANCELLED'
+              ? 'Git 同步已取消，可以重新提交。'
+              : 'Git 同步未完成，请检查输入后重新提交。'
           }
-          description={importFailed ? sourceTask?.message : undefined}
+          description={sourceTask?.message ?? undefined}
         />
       ) : null}
       {!managed && artifact ? (
-        <ArtifactInfo artifact={artifact} />
-      ) : !managed && canImport && !artifact ? (
-        <p className={styles.importStatus} role="status">
-          {importPending
-            ? 'Git 同步已提交，完成后将在此显示初始基线。'
-            : '暂未导入源码。请选择下方方式导入。'}
-        </p>
-      ) : null}
-      {isEditing ? (
         <section className={styles.sourceActions}>
-          <div className={styles.sourceActionsHeading}>
-            <h3>{managed ? '新增源码版本' : '选择导入方式'}</h3>
-            <p>
-              {managed
-                ? '提交完成后，确认最新提交才会切换分析基线。'
-                : '填写源码信息，导入首个版本。'}
-            </p>
-          </div>
-          {sourceModeLocked ? (
-            <span className={styles.sourceModeLocked}>
-              {sourceMode === 'upload' ? '上传源码压缩包' : '从 Git 更新代码'}
-            </span>
+          <h3>当前有效源码</h3>
+          <ArtifactInfo artifact={artifact} />
+        </section>
+      ) : null}
+      {isEditing && !syncing ? (
+        <section aria-label="源码导入表单" className={styles.sourceActions}>
+          {managed ? (
+            <header>
+              <h3>新增源码版本</h3>
+              <p>新版本进入历史后，确认最新提交才会切换分析基线。</p>
+            </header>
           ) : (
+            <StageStartNotice ready title="导入源码" description="首次导入成功后会建立分析基线。" />
+          )}
+          {sourceModeLocked ? null : (
             <Segmented
-              block
+              aria-label="导入方式"
               disabled={isSaving}
-              className={styles.sourceModeControl}
               options={[
-                { label: '上传源码压缩包', value: 'upload' },
-                { label: '从 Git 更新代码', value: 'git' }
+                { label: '上传 ZIP', value: 'upload' },
+                { label: gitLabel, value: 'git' }
               ]}
               value={sourceMode}
               onChange={(value) => {

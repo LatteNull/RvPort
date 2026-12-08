@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { DownOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
-import { Alert, Button, Flex, Tooltip } from 'antd'
+import { useRef, useState } from 'react'
+import { DownOutlined, UpOutlined } from '@ant-design/icons'
+import { Alert, Button, Flex } from 'antd'
 
 import ContentState from '@/components/ContentState'
 import type { ProjectAutomatedTest, ProjectTestComparison } from '@/types/project'
@@ -39,6 +39,7 @@ export default function Test({
     type: 'latest'
   })
   const [preconditionsCollapsed, setPreconditionsCollapsed] = useState(false)
+  const configurationHeading = useRef<HTMLHeadingElement>(null)
   const [configurationCollapsed, setConfigurationCollapsed] = useState(false)
   const logOpen = Boolean(selectedTest || selectedComparison)
   const currentEnabled = visible && view.type === 'latest' && !logOpen
@@ -101,18 +102,8 @@ export default function Test({
       loading={false}
       panelTitleVisible={Boolean(selectedTest || selectedComparison || view.type !== 'latest')}
       panelScrollKey={`${view.type}:${view.type === 'record' ? view.batchId : ''}:${selectedTest?.id ?? ''}:${selectedComparison?.id ?? ''}`}
-      extra={
-        !logOpen ? (
-          <Tooltip title="刷新自动化测试信息">
-            <Button
-              aria-label="刷新自动化测试信息"
-              icon={<ReloadOutlined />}
-              loading={false}
-              type="text"
-              onClick={() => void drawer.refetch()}
-            />
-          </Tooltip>
-        ) : undefined
+      refresh={
+        !logOpen ? { label: '刷新自动化测试信息', onClick: () => void drawer.refetch() } : undefined
       }
       title={title}
       visible={visible}
@@ -160,11 +151,18 @@ export default function Test({
                 />
               </Flex>
               <PrerequisitePanel
-                description={drawer.ready ? undefined : '请完成下方未满足的构建验证。'}
+                readyAction={{
+                  label: '查看测试配置',
+                  onClick: () => {
+                    setConfigurationCollapsed(false)
+                    configurationHeading.current?.focus()
+                  }
+                }}
                 items={[
                   {
                     actionLabel: drawer.ready ? undefined : '前往构建验证',
                     key: 'BUILD_VALIDATION',
+                    ready: drawer.ready,
                     label: '双环境构建验证',
                     onAction: drawer.ready ? undefined : () => onStageChange?.('build'),
                     value: drawer.ready
@@ -178,6 +176,7 @@ export default function Test({
                   ...(drawer.ready
                     ? drawer.buildContexts.map(({ role, build, reason }) => ({
                         key: role,
+                        ready: Boolean(build),
                         label: role === 'SOURCE' ? 'x86 构建输入' : 'RISC-V 构建输入',
                         value: build
                           ? `${build.environment?.name ?? '--'} · 构建成功 · ${build.workingDirectory}`
@@ -186,7 +185,13 @@ export default function Test({
                     : [])
                 ]}
                 ready={drawer.ready && drawer.canCreate}
-                title={drawer.ready ? '可以开始自动化测试' : '暂不能开始自动化测试'}
+                title={
+                  drawer.ready && !drawer.canCreate
+                    ? '测试输入暂不可用'
+                    : drawer.ready
+                      ? '可以开始自动化测试'
+                      : '暂不能开始自动化测试'
+                }
               />
             </section>
           ) : null}
@@ -201,7 +206,9 @@ export default function Test({
             >
               <Flex align="center" className={styles.sectionHeader} justify="space-between">
                 <div className={styles.sectionHeading}>
-                  <h3>测试配置</h3>
+                  <h3 ref={configurationHeading} tabIndex={-1}>
+                    测试配置
+                  </h3>
                   <p>命令、超时和环境变量将同时用于两个环境。</p>
                 </div>
                 <Button

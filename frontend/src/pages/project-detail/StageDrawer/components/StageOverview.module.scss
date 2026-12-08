@@ -1,9 +1,14 @@
-.task {
+.task,
+.compactTask {
   display: flex;
   min-width: 0;
   flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.compactTask {
+  align-items: flex-start;
 }
 
 .metadata {

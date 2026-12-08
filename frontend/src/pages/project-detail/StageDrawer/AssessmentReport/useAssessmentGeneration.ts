@@ -37,11 +37,13 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
   const readiness = useQuery({
     queryKey: keys.readiness(projectId),
     queryFn: () => getAssessmentReadiness(projectId),
+    staleTime: 0,
     enabled
   })
   const latest = useQuery({
     queryKey: keys.latest(projectId),
     queryFn: () => getAssessmentLatest(projectId),
+    staleTime: 0,
     enabled,
     refetchInterval: (query) =>
       enabled && !eventsConnected && running(query.state.data?.latestGeneration?.status)
@@ -49,6 +51,14 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
         : false
   })
   const ready = readiness.data
+  const baselinePending =
+    ready?.sourceBaseline?.reasonCode === 'SOURCE_BASELINE_PENDING' ||
+    ready?.sourceWorkspace?.state === 'BASELINE_PENDING'
+  const baselineUnavailable =
+    baselinePending ||
+    ready?.sourceWorkspace?.state === 'EDITING' ||
+    ready?.sourceWorkspace?.state === 'RECOVERY_REQUIRED' ||
+    Boolean(ready?.sourceBaseline && ready.sourceBaseline.status !== 'SATISFIED')
   const validReadiness = Boolean(
     ready &&
     Array.isArray(ready.sources) &&
@@ -62,6 +72,8 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     scope: string
     taskId: string
     previousTaskId?: string
+    mode: AssessmentMode
+    sourceRevisionId?: string | null
   }>()
   const latestGeneration = latest.data?.latestGeneration
   const latestTaskId = latestGeneration?.taskId
@@ -90,13 +102,14 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
         sourceRevisionId: ready?.sourceRevisionId ?? undefined,
         pageSize: 5
       }),
-    enabled: enabled && validReadiness
+    enabled:
+      enabled && validReadiness && !baselineUnavailable && Boolean(ready?.canGenerateStandard)
   })
   const reportId = latest.data?.currentReport?.reportId
   const report = useQuery({
     queryKey: projectQueryKeys.evaluationReport(reportId),
     queryFn: () => getProjectEvaluationReport(reportId ?? ''),
-    enabled: enabled && Boolean(reportId)
+    enabled: enabled && Boolean(reportId) && !baselineUnavailable
   })
   useEffect(() => {
     if (!enabled || !terminal(task.data?.status)) return
@@ -112,9 +125,15 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     active: enabled,
     mutationFn: ({ body, key }: { body: AssessmentGenerateRequest; key: string }) =>
       generateAssessment(projectId, body, key),
-    onSuccess: async (created) => {
+    onSuccess: async (created, { body }) => {
       intent.current = undefined
-      setAccepted({ scope, taskId: created.id, previousTaskId: latestTaskId })
+      setAccepted({
+        scope,
+        taskId: created.id,
+        previousTaskId: latestTaskId,
+        mode: body.mode,
+        sourceRevisionId: body.sourceRevisionId
+      })
       feedback.success('评估报告生成任务已创建')
       await client.invalidateQueries({ queryKey: keys.project(projectId) })
       void client.invalidateQueries({ queryKey: projectQueryKeys.evaluationReports(projectId) })
@@ -140,6 +159,7 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     !latest.isError &&
     !readiness.isPending &&
     !latest.isPending &&
+    !baselineUnavailable &&
     !busy &&
     !publishing
   const canGenerate = (mode: AssessmentMode) =>
@@ -161,6 +181,8 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     }
     return mutation.mutateAsync({ body, key: intent.current.key })
   }
+  const submittedRun =
+    (mutation.isPending ? mutation.variables?.body : undefined) ?? acceptedTask ?? latestGeneration
   return {
     modelAssignments,
     readiness,
@@ -168,6 +190,9 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     preview,
     report,
     task,
+    submittedRun,
+    baselinePending,
+    baselineUnavailable,
     status,
     busy,
     publishing,
@@ -180,7 +205,7 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
         readiness.refetch(),
         latest.refetch(),
         ...(currentTaskId ? [task.refetch()] : []),
-        ...(reportId ? [report.refetch()] : [])
+        ...(reportId && !baselineUnavailable ? [report.refetch()] : [])
       ])
   }
 }

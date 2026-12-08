@@ -16,7 +16,6 @@ backend/runtime/
 .codex-tmp/
 # 仅忽略根目录运行数据，避免误忽略源码和测试中的 runtime 包。
 /runtime/
-.migration-reports/
 **/.pytest_cache/
 **/.coverage*
 **/htmlcov/

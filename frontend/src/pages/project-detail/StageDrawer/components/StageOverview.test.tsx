@@ -143,3 +143,51 @@ describe('当前概览的事实优先级与阅读边界', () => {
     expect(screen.getByText('任务日志 task')).toBeVisible()
   })
 })
+
+it('keeps the result layout during a refresh and changes it when the result leaves the screen', () => {
+  const props = model()
+  const change = vi.fn()
+  const view = render(<StageOverview {...props} onResultVisibleChange={change} />)
+  expect(change.mock.calls).toEqual([[true]])
+  view.rerender(
+    <StageOverview
+      {...props}
+      request={{ ...props.request, error: true }}
+      onResultVisibleChange={change}
+    />
+  )
+  expect(change).toHaveBeenCalledTimes(1)
+  view.rerender(
+    <StageOverview
+      {...props}
+      result={{ ...props.result, status: 'RUNNING' }}
+      onResultVisibleChange={change}
+    />
+  )
+  expect(change.mock.calls).toEqual([[true], [false]])
+})
+
+it('promotes the only required recovery action and keeps optional inputs separate', () => {
+  const props = model()
+  const recover = vi.fn()
+  props.gate = {
+    ready: false,
+    prerequisites: [
+      {
+        key: 'source',
+        label: '源码',
+        ready: false,
+        value: '尚未导入',
+        action: { label: '导入源码', onClick: recover }
+      },
+      { key: 'x86', label: '可选增强', ready: false, optional: true, value: '尚无成功构建' }
+    ]
+  }
+  render(<StageOverview {...props} />)
+  expect(screen.getByRole('heading', { name: /源码.*尚未导入/ })).toBeVisible()
+  expect(screen.getByText('可选增强').closest('[data-supporting]')).toBeTruthy()
+  const action = screen.getByRole('button', { name: '导入源码' })
+  expect(action).toHaveClass('ant-btn-primary')
+  fireEvent.click(action)
+  expect(recover).toHaveBeenCalledOnce()
+})

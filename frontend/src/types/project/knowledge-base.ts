@@ -98,6 +98,7 @@ export interface KnowledgeBaseFact {
 
 export interface KnowledgeBaseConclusion {
   title?: string
+  title_en?: string
   severity?: KnowledgeBaseSeverity | string
   confidence?: number
   findingType?: string

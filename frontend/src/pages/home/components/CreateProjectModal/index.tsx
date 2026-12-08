@@ -7,7 +7,7 @@ import { feedback } from '@/utils/feedback'
 
 import CreateProjectDialog from './CreateProjectDialog'
 
-export type CreateProjectAction = 'configure-environment' | 'open-workbench'
+export type CreateProjectAction = 'import-source' | 'open-workbench'
 
 interface CreateProjectModalProps {
   visible: boolean
@@ -54,8 +54,8 @@ export default function CreateProjectModal({
       form={form}
       isPending={isPending}
       onCancel={handleCancel}
-      primaryLabel="创建并开始配置环境"
-      onPrimary={() => submitForm('configure-environment')}
+      primaryLabel="创建并导入源码"
+      onPrimary={() => submitForm('import-source')}
       onOpenWorkbench={() => submitForm('open-workbench')}
     />
   )

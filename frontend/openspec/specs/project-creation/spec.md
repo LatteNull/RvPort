@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义从首页创建迁移项目的字段、校验、请求和创建后入口，明确进入工作台与直接开始配置环境两个动作的导航结果。共享弹窗外壳由 common-ui 定义。
+定义从首页创建迁移项目的字段、校验、请求和创建后入口，明确直接进入工作台与打开源码管理两个动作的导航结果。共享弹窗外壳由 common-ui 定义。
 
 ## Requirements
 
@@ -24,17 +24,17 @@
 
 ### Requirement: 创建项目并选择后续入口
 
-前端 SHALL 通过 `POST /api/projects` 提交 `name`、可选 `description`、`sourceArch` 和 `targetArch`，并提供进入工作台或开始配置环境两个创建动作。
+前端 SHALL 通过 `POST /api/projects` 提交 `name`、可选 `description`、`sourceArch` 和 `targetArch`，并提供「创建并进入工作台」和「创建并导入源码」两个动作。
 
 #### Scenario: 创建并进入工作台
 
 - **WHEN** 用户选择创建并进入工作台且创建成功
-- **THEN** 应用 SHALL 关闭弹窗、提示成功、失效首页项目列表并导航至 `/projects/:projectId`
+- **THEN** 应用 SHALL 关闭弹窗、提示成功、失效首页项目列表并导航至 `/projects/:projectId/workflow`
 
-#### Scenario: 创建并开始配置环境
+#### Scenario: 创建并导入源码
 
-- **WHEN** 用户选择创建并开始配置环境且创建成功
-- **THEN** 应用 SHALL 导航至 `/projects/:projectId?panel=env`，打开环境管理
+- **WHEN** 用户选择创建并导入源码且创建成功
+- **THEN** 应用 SHALL 导航至 `/projects/:projectId/workflow/assets`，打开源码管理抽屉
 
 #### Scenario: 创建失败
 

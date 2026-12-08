@@ -4,6 +4,7 @@ import { Button, Pagination, Tag } from 'antd'
 import type { FixListConfirmationDetail } from '@/types/project/assessment-review'
 
 import { confirmedReviewItem } from '../../assessmentConfirmation'
+import { reviewItemTitle } from '../utils/findingTitle'
 
 import styles from './ConfirmationSnapshot.module.scss'
 
@@ -51,13 +52,11 @@ function Evidence({ label, value }: { label: string; value: Record<string, unkno
 export default function ConfirmationSnapshot({
   detail,
   page,
-  onPage,
-  showSummary = true
+  onPage
 }: {
   detail: FixListConfirmationDetail
   page: number
   onPage: (page: number) => void
-  showSummary?: boolean
 }) {
   const [selected, setSelected] = useState<string>()
   const row = detail.items.find((item) => item.itemId === selected) ?? detail.items[0]
@@ -65,12 +64,10 @@ export default function ConfirmationSnapshot({
   const item = row ? confirmedReviewItem(row) : undefined
   return (
     <div className={styles.snapshot} aria-label="已确认清单快照">
-      {showSummary ? (
-        <p>
-          {detail.itemCount === 0 ? '已确认无需修复。' : `已确认待修复 ${detail.itemCount} 项。`} ·
-          快照只读{!detail.availableForCurrentWorkflow ? ' · 当前已不可用于后续流程' : ''}
-        </p>
-      ) : null}
+      <p>
+        {detail.itemCount === 0 ? '已确认无需修复。' : `已确认待修复 ${detail.itemCount} 项。`} ·
+        快照只读{!detail.availableForCurrentWorkflow ? ' · 当前已不可用于后续流程' : ''}
+      </p>
       {detail.items.length ? (
         <div className={styles.layout}>
           <ul>
@@ -83,7 +80,8 @@ export default function ConfirmationSnapshot({
                     aria-pressed={row.itemId === selectedItemId}
                     onClick={() => setSelected(row.itemId)}
                   >
-                    {item?.title ?? '快照条目不完整'} · {states[row.reviewState]}
+                    {item ? reviewItemTitle(item) : '快照条目不完整'} ·{' '}
+                    {states[row.reviewState]}
                   </Button>
                 </li>
               )
@@ -92,7 +90,7 @@ export default function ConfirmationSnapshot({
           <article aria-label="快照问题详情">
             {item ? (
               <>
-                <h3>{item.title}</h3>
+                <h3>{reviewItemTitle(item)}</h3>
                 <Tag>
                   {item.origin === 'MANUAL'
                     ? '人工补充'

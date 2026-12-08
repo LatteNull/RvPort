@@ -71,6 +71,19 @@ export function useEnvironmentDrawer(
   const logExecutionId = view.type === 'log' ? view.executionId : null
   const overviewQuery = useProjectOverviewData(projectId)
   const runtimeEnvironments = overviewQuery.data?.currentContext.runtimeEnvironments
+  const checkInventory =
+    visible &&
+    Boolean(projectId) &&
+    isListReady &&
+    !runtimeEnvironments?.sourceEnvironment &&
+    !runtimeEnvironments?.targetEnvironment
+  // 当前运行环境只记录已选中的环境，未启用或仅有跳板机时也要保留完整列表。
+  const inventory = useQuery({
+    queryKey: [...environmentQueryKey, 'inventory'],
+    queryFn: () => getProjectEnvironments(projectId!, { page: 1, pageSize: 1 }),
+    select: (page) => page.total,
+    enabled: checkInventory && view.type === 'list'
+  })
   const {
     data: executionDetail,
     isLoading: isExecutionDetailLoading,
@@ -322,6 +335,8 @@ export function useEnvironmentDrawer(
     isBusy: session.isBusy,
     busy: session.busy,
     isListReady,
+    checkingInventory: checkInventory && inventory.isLoading,
+    inventoryEmpty: checkInventory && inventory.isSuccess && inventory.data === 0,
     isRunningScript,
     isSaving,
     isTestingConnection,

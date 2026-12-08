@@ -73,6 +73,7 @@ export interface WorkflowEdgeDefinition {
   target: string
   relation: WorkflowEdgeRelation
   route?:
+    | 'analysis-source'
     | 'analysis-fork'
     | 'analysis-enhancement'
     | 'scan-enhancement'
@@ -98,6 +99,17 @@ export const workflowEdges: WorkflowEdgeDefinition[] = [
   { id: 'kb-report', source: 'kb', target: 'report', relation: 'recommended' },
   { id: 'report-manual', source: 'report', target: 'manual', relation: 'recommended' },
   { id: 'env-x86-build', source: 'env', target: 'x86-build', relation: 'required' },
+  ...(['memory-order-analysis', 'floating-point-analysis'] as const).map(
+    (target): WorkflowEdgeDefinition => ({
+      id: `assets-${target}`,
+      source: 'assets',
+      sourceHandle: 'bottom',
+      target,
+      targetHandle: 'source-input',
+      relation: 'required',
+      route: 'analysis-source'
+    })
+  ),
   ...supplementalAnalysisIds.map((target): WorkflowEdgeDefinition => {
     const required = target === 'rv-dependency-analysis'
     return {
@@ -156,7 +168,7 @@ export const workflowEdges: WorkflowEdgeDefinition[] = [
     sourceHandle: 'top',
     targetHandle: 'top',
     relation: 'feedback',
-    label: '重新提交源码'
+    label: '源码已更新，请重新确认分析基线'
   },
   ...(['recommended', 'optimization-test'] as const).map((group): WorkflowEdgeDefinition => ({
     id: `${group}-archive-input`,

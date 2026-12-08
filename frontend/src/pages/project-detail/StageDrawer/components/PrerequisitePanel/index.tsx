@@ -1,12 +1,12 @@
 import { LinkOutlined } from '@ant-design/icons'
-import { Button, Tooltip } from 'antd'
+import { Tooltip } from 'antd'
 import type { ReactNode } from 'react'
 
-import PrerequisiteNotice from '../PrerequisiteNotice'
-
-import styles from './index.module.scss'
+import StageStartNotice from '../StageStartNotice'
+import type { StageStateAction } from '../StageStateNotice'
 
 export interface PrerequisitePanelItem {
+  ready: boolean
   actionLabel?: string
   href?: string | null
   key: string
@@ -20,6 +20,7 @@ interface PrerequisitePanelProps {
   description?: string
   items: PrerequisitePanelItem[]
   ready: boolean
+  readyAction?: StageStateAction
   title: string
 }
 
@@ -27,41 +28,36 @@ export default function PrerequisitePanel({
   description,
   items,
   ready,
+  readyAction,
   title
 }: PrerequisitePanelProps) {
   return (
-    <div className={styles.panel} data-tone={ready ? 'ready' : 'blocked'}>
-      <PrerequisiteNotice
-        className={styles.notice}
-        description={description}
-        embedded
-        title={title}
-        tone={ready ? 'ready' : 'blocked'}
-      />
-      <div className={styles.grid}>
-        {items.map((item) => (
-          <div className={styles.item} key={item.key}>
-            <span className={styles.label}>{item.label}</span>
-            <div className={styles.valueRow}>
-              <Tooltip title={item.valueTitle}>
-                {item.href ? (
-                  <a href={item.href} rel="noreferrer" target="_blank">
-                    <span>{item.value}</span>
-                    <LinkOutlined aria-hidden />
-                  </a>
-                ) : (
-                  <strong>{item.value}</strong>
-                )}
-              </Tooltip>
-              {item.actionLabel && item.onAction ? (
-                <Button size="small" type="link" onClick={item.onAction}>
-                  {item.actionLabel}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <StageStartNotice
+      title={title}
+      description={description}
+      ready={ready}
+      primaryAction={ready ? readyAction : undefined}
+      prerequisites={items.map((item) => ({
+        ...item,
+        value:
+          item.href || item.valueTitle ? (
+            <Tooltip title={item.valueTitle}>
+              {item.href ? (
+                <a href={item.href} rel="noreferrer" target="_blank">
+                  {item.value} <LinkOutlined aria-hidden />
+                </a>
+              ) : (
+                <span>{item.value}</span>
+              )}
+            </Tooltip>
+          ) : (
+            item.value
+          ),
+        action:
+          item.actionLabel && item.onAction
+            ? { label: item.actionLabel, onClick: item.onAction }
+            : undefined
+      }))}
+    />
   )
 }

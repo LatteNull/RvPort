@@ -483,7 +483,10 @@ describe('BaseTable', () => {
       expect(screen.queryByRole('columnheader', { name: '名称' })).not.toBeInTheDocument()
     )
     expect(screen.getByText('暂无执行记录')).toBeInTheDocument()
-    expect(screen.getByText('当前列表还没有可展示的内容')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '暂无执行记录' })).toHaveAttribute(
+      'data-state',
+      'empty'
+    )
     expect(screen.queryByText('共 0 条')).not.toBeInTheDocument()
     expect(container.querySelector('.ant-table')).not.toBeInTheDocument()
   })
@@ -497,7 +500,10 @@ describe('BaseTable', () => {
     await user.type(screen.getByRole('textbox', { name: '搜索名称' }), 'missing')
     await screen.findByText('暂无符合条件的数据')
 
-    expect(screen.getByText('没有找到与当前筛选条件匹配的记录')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '暂无符合条件的数据' })).toHaveAttribute(
+      'data-state',
+      'filtered'
+    )
     expect(container.querySelector('.ant-table')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '清空筛选' }))

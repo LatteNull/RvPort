@@ -17,28 +17,24 @@
   font-size: 12px;
 }
 
-.reportReadOnly {
-  @include type.helper-text;
-  color: var(--ant-color-text-secondary);
-}
+.taskSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 12px 0 8px;
 
-.regenerationProgress {
-  padding: 12px 16px;
-  border-radius: var(--ant-border-radius-lg);
-  background: var(--ant-color-primary-bg);
-
-  strong {
-    @include type.body-text;
+  > div {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
+    flex-wrap: wrap;
+    gap: 4px 8px;
   }
 
-  p {
-    @include type.helper-text;
-    margin: 4px 0 0;
+  dt {
     color: var(--ant-color-text-secondary);
+  }
+
+  dd {
+    margin: 0;
   }
 }
 
@@ -60,17 +56,19 @@
   gap: 24px;
   padding: 8px 0 24px;
   color: var(--ant-color-text);
-}
 
-.intro {
-  h2 {
-    @include type.panel-title;
-    margin: 0;
+  &[data-report-visible],
+  &[data-generating] {
+    max-width: none;
   }
-  p {
-    @include type.body-text;
-    margin: 4px 0 0;
-    color: var(--ant-color-text-secondary);
+
+  &[data-baseline-blocked] {
+    gap: 16px;
+    padding-block-start: 0;
+
+    &:not([data-generating]) {
+      gap: 0;
+    }
   }
 }
 
@@ -220,43 +218,10 @@
   }
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
-  border-radius: var(--ant-border-radius-lg);
-  background: var(--ant-color-fill-quaternary);
-}
-
-.actionHint {
-  strong {
-    @include type.body-text;
-    font-weight: 500;
-  }
-  p {
-    @include type.helper-text;
-    margin: 4px 0 0;
-    color: var(--ant-color-text-secondary);
-  }
-}
-
-.actionButton {
-  flex-shrink: 0;
-}
-
 @container (max-width: 760px) {
   .setupLayout {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
-  }
-  .actions {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .actionButton {
-    align-self: flex-end;
   }
 }
 

@@ -46,19 +46,16 @@ export function ScanResults({
   return (
     <div className={styles.content}>
       <section>
-        {newerBuildAvailable && onRescan ? (
-          <div className={styles.helpPanel} role="status">
-            当前有可用的 x86 构建结果，本次基础扫描未使用。可手动重新扫描以增强分析。
-            <Button type="link" onClick={onRescan}>
-              使用构建结果重新扫描
-            </Button>
-          </div>
-        ) : null}
-        <Flex align="center" justify="space-between">
+        <Flex align="center" justify="space-between" gap={8} wrap>
           <h3>概览</h3>
-          <Flex gap={8}>
+          <Flex align="center" gap={8} wrap>
             {readOnly ? <Tag>只读记录</Tag> : null}
-            {onRescan ? (
+            {onRescan && newerBuildAvailable ? (
+              <>
+                <span className={styles.prerequisiteHint}>可用 x86 构建可增强下次扫描</span>
+                <Button onClick={onRescan}>使用构建结果重新扫描</Button>
+              </>
+            ) : onRescan ? (
               <Popconfirm
                 cancelText="取消"
                 description="重新扫描会生成新的扫描结果。"

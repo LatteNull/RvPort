@@ -1,3 +1,4 @@
+@use '../../../../styles/mixins' as type;
 @use './viewport';
 
 .root {
@@ -19,12 +20,8 @@
 }
 
 .toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  min-width: 0;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
+  @include type.evidence-toolbar;
+  flex: none;
   background: var(--ant-color-fill-quaternary);
 }
 
@@ -98,5 +95,101 @@
   > summary {
     cursor: pointer;
     padding-block: 4px;
+  }
+}
+
+.root[data-variant='inline'] {
+  height: auto;
+
+  .toolbar {
+    padding-inline: 12px 8px;
+  }
+
+  .tabs :global(.ant-tabs-tab) {
+    padding-block: 6px;
+  }
+
+  .toolbar .refresh {
+    margin-inline-start: 4px;
+  }
+
+  .viewport[data-editor] {
+    display: block;
+    flex: 0 0 auto;
+    height: clamp(220px, 42vh, 420px);
+  }
+}
+
+.inlineMessage {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 8px 12px;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--ant-font-size-sm);
+
+  &[role='alert'] {
+    color: var(--ant-color-error-text);
+  }
+}
+
+.root[data-variant='detail'] {
+  height: 100%;
+  flex: 1;
+  gap: 12px;
+
+  .frame {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 0 0 4px;
+    background: transparent;
+  }
+
+  .tabs :global(.ant-tabs-tab) {
+    padding-block: 8px;
+    font-size: var(--ant-font-size);
+  }
+
+  .refresh {
+    margin: 0;
+  }
+
+  .viewport {
+    padding-top: 8px;
+  }
+
+  .viewport[data-editor] {
+    display: block;
+  }
+
+  .tabs :global(.ant-tabs-nav)::before {
+    border: 0;
+  }
+
+  .inlineMessage {
+    margin: auto;
+  }
+}
+
+.logMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: var(--ant-color-text-secondary);
+  @include type.helper-text;
+
+  code {
+    border: 0;
+    background: transparent;
+    overflow-wrap: anywhere;
+    padding: 0;
   }
 }

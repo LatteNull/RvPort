@@ -9,6 +9,8 @@ import { renderWithStrictQueryClient as renderWithQueryClient } from '@/test/str
 import type { User } from '@/types'
 import type { ProjectListItem } from '@/types/project'
 
+import type { CreateProjectAction } from './components/CreateProjectModal'
+
 const { fetchNextPage, useProjectList } = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   useProjectList: vi.fn()
@@ -31,15 +33,12 @@ vi.mock('./components/CreateProjectModal', () => ({
     onCreated,
     visible
   }: {
-    onCreated: (
-      project: ProjectListItem,
-      action: 'configure-environment' | 'open-workbench'
-    ) => void
+    onCreated: (project: ProjectListItem, action: CreateProjectAction) => void
     visible: boolean
   }) =>
     visible ? (
       <div>
-        <button onClick={() => onCreated(project, 'configure-environment')}>完成并配置环境</button>
+        <button onClick={() => onCreated(project, 'import-source')}>创建并导入源码</button>
         <button onClick={() => onCreated(project, 'open-workbench')}>完成并进入工作台</button>
       </div>
     ) : null
@@ -237,7 +236,7 @@ describe('HomePage', () => {
     renderPage()
     await user.type(screen.getByPlaceholderText('搜索项目名称或描述'), 'demo{Enter}')
     expect(screen.getByRole('status', { name: '没有符合筛选条件的项目' })).toHaveAttribute(
-      'data-state',
+      'data-variant',
       'filtered'
     )
     await user.click(screen.getByRole('button', { name: '清空筛选' }))
@@ -257,7 +256,7 @@ describe('HomePage', () => {
   })
 
   it.each([
-    ['完成并配置环境', '/projects/project-1/workflow/env'],
+    ['创建并导入源码', '/projects/project-1/workflow/assets'],
     ['完成并进入工作台', '/projects/project-1/workflow']
   ])('navigates %s to its declared destination', async (buttonName, expectedLocation) => {
     const user = userEvent.setup()
@@ -266,6 +265,6 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: '+ 新建' }))
     await user.click(await screen.findByRole('button', { name: buttonName }))
 
-    expect(screen.getByLabelText('当前地址')).toHaveTextContent(expectedLocation)
+    expect(screen.getByLabelText('当前地址').textContent).toBe(expectedLocation)
   })
 })

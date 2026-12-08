@@ -34,4 +34,4 @@
 | 性能优化                   | 当前 `optimize` 是优化闭环汇总，尚无独立性能优化执行接口         | 设计保留该节点。实现前明确指标、输入、执行方式和结果记录。能力未接入时使用明确的不可用提示。                      |
 | 归档                       | 服务端按当前源码版本及有效候选产物判断是否可创建归档             | 抽屉根据服务端条件提示配置源码、暂无可归档产物或可归档项数。需要配置源码时提供源码管理入口。                      |
 
-执行条件核对见[阶段 readiness](../../../../../backend/src/main/java/cn/rvport/backend/workflow/StageReadinessService.java)、[比对接口](../../../../../backend/src/main/java/cn/rvport/backend/testcomparison/TestComparisonController.java)和[优化闭环规范](../../../specs/optimization-cycle-stage/spec.md)。修复版本及其生效规则继续在[迁移修复工作流](../../refine-migration-repair-workflow/proposal.md)和[迁移修复后端联调](../../integrate-migration-repair-backend/proposal.md)中定义。
+执行条件核对见[阶段 readiness](../../../../../backend/src/main/java/cn/rvport/backend/workflow/StageReadinessService.java)、[比对接口](../../../../../backend/src/main/java/cn/rvport/backend/testcomparison/TestComparisonController.java)和[优化闭环规范](../../../specs/optimization-cycle-stage/spec.md)。修复版本及其生效规则继续在[迁移修复工作流](../2026-12-07-refine-migration-repair-workflow/proposal.md)和[迁移修复后端联调](../2026-12-08-integrate-migration-repair-backend/proposal.md)中定义。

@@ -4,14 +4,14 @@ import type { ReactNode } from 'react'
 import ContentState from '@/components/ContentState'
 import type { ReviewItemDetail } from '@/types/project/assessment-review'
 
+import { reviewItemTitle } from '../../utils/findingTitle'
 import {
   itemSource,
   reviewEvidenceText,
   type ReviewLocation,
   reviewLocations,
   reviewStateColors,
-  reviewStateLabels,
-  reviewTitle
+  reviewStateLabels
 } from '../reviewPresentation'
 import ReviewItemHistory from './ReviewItemHistory'
 
@@ -93,6 +93,7 @@ export default function ReviewItemEvidence({
   onLocation: (location: ReviewLocation) => void
   actions?: ReactNode
 }) {
+  const title = item && reviewItemTitle(item)
   const risk = item?.riskLevel ? risks[item.riskLevel.toUpperCase()] : undefined
   return (
     <section
@@ -113,7 +114,7 @@ export default function ReviewItemEvidence({
         <div className={browserStyles.evidenceContent} tabIndex={0} aria-label="复核依据内容">
           <header className={browserStyles.evidenceIdentity}>
             <div className={browserStyles.evidenceTitle}>
-              <h3 title={item.title}>{reviewTitle(item.title)}</h3>
+              <h3 title={title}>{title}</h3>
               <Tag color={reviewStateColors[item.reviewState]}>
                 {reviewStateLabels[item.reviewState]}
               </Tag>

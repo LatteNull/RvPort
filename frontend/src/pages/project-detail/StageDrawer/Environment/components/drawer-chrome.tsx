@@ -1,6 +1,7 @@
-import { LeftOutlined, ReloadOutlined } from '@ant-design/icons'
+import { LeftOutlined } from '@ant-design/icons'
 import { Button, Flex, Popconfirm, Tooltip } from 'antd'
 
+import StageRefreshButton from '../../components/StageRefreshButton'
 import type { StageDrawerStage } from '../../types'
 import type { EnvironmentView } from '../model'
 
@@ -21,7 +22,7 @@ interface EnvironmentDrawerTitleProps extends Pick<EnvironmentDrawerChromeProps,
   showBack?: boolean
   busy?: boolean
   onBack: () => void
-  onRefresh: () => Promise<void>
+  onRefresh?: () => Promise<void>
 }
 
 export function EnvironmentDrawerTitle({
@@ -73,15 +74,8 @@ export function EnvironmentDrawerTitle({
           <span className={styles.drawerSubTitle}>{subtitle}</span>
         </Flex>
       </Flex>
-      {canRefresh ? (
-        <Tooltip title={refreshLabel}>
-          <Button
-            aria-label={refreshLabel}
-            icon={<ReloadOutlined />}
-            type="text"
-            onClick={() => void onRefresh()}
-          />
-        </Tooltip>
+      {canRefresh && onRefresh ? (
+        <StageRefreshButton label={refreshLabel} onClick={() => void onRefresh()} />
       ) : null}
     </Flex>
   )

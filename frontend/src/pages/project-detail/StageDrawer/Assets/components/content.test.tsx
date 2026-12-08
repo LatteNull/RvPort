@@ -28,15 +28,7 @@ const artifact: ProjectSourceArtifact = {
   versionNote: ''
 }
 
-function OverviewHarness({
-  currentArtifact,
-  managed = false,
-  onStartUpdate = vi.fn()
-}: {
-  currentArtifact?: ProjectSourceArtifact
-  managed?: boolean
-  onStartUpdate?: () => void
-}) {
+function OverviewHarness({ currentArtifact }: { currentArtifact?: ProjectSourceArtifact }) {
   const [uploadForm] = Form.useForm<UploadValues>()
   const [gitForm] = Form.useForm<UpdateProjectSourceFromGitRequest>()
 
@@ -46,14 +38,12 @@ function OverviewHarness({
       gitForm={gitForm}
       isEditing={false}
       isSaving={false}
-      managed={managed}
       sourceMode="git"
       sourceModeLocked
       uploadForm={uploadForm}
       onCancel={vi.fn()}
       onGitSubmit={async () => undefined}
       onSourceModeChange={vi.fn()}
-      onStartUpdate={onStartUpdate}
       onUploadSubmit={async () => undefined}
     />
   )
@@ -81,14 +71,13 @@ function EditableGitHarness({
       onCancel={vi.fn()}
       onGitSubmit={onSubmit}
       onSourceModeChange={vi.fn()}
-      onStartUpdate={vi.fn()}
       onUploadSubmit={async () => undefined}
     />
   )
 }
 
 describe('AssetsOverview', () => {
-  it('refreshes source metadata independently and blocks replacement only while import is pending', async () => {
+  it('refreshes source metadata and shows only relevant Git task feedback', () => {
     let current = artifact
     let props: OverviewProps = {
       artifact: current,
@@ -99,8 +88,7 @@ describe('AssetsOverview', () => {
       onCancel: vi.fn(),
       onGitSubmit: vi.fn(async () => undefined),
       onUploadSubmit: vi.fn(async () => undefined),
-      onSourceModeChange: vi.fn(),
-      onStartUpdate: vi.fn()
+      onSourceModeChange: vi.fn()
     }
     const view = render(<LiveOverview {...props} />)
     const changes: Array<[Partial<ProjectSourceArtifact>, string]> = [
@@ -138,20 +126,17 @@ describe('AssetsOverview', () => {
         }
       }
       view.rerender(<LiveOverview {...props} />)
-      const update = screen.getByRole('button', { name: '新增源码版本' })
       if (status === 'QUEUED' || status === 'RUNNING') {
-        expect(update).toBeDisabled()
-        expect(screen.getByText('Git 同步正在执行，请等待任务完成。')).toBeVisible()
+        expect(screen.getByRole('status')).toHaveTextContent(
+          status === 'QUEUED' ? '等待同步 Git 源码' : '正在同步 Git 源码'
+        )
+      } else if (status === 'SUCCEEDED') {
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
       } else {
-        expect(update).toBeEnabled()
-        if (status !== 'SUCCEEDED') expect(screen.getByText('同步失败详情')).toBeVisible()
+        expect(screen.getByRole('alert')).toHaveTextContent('同步失败详情')
       }
     }
-    const replacement = vi.fn()
-    view.rerender(<LiveOverview {...props} onStartUpdate={replacement} />)
-    await userEvent.click(screen.getByRole('button', { name: '新增源码版本' }))
-    expect(replacement).toHaveBeenCalledOnce()
-    expect(props.onStartUpdate).not.toHaveBeenCalled()
     view.rerender(
       <LiveOverview
         {...props}
@@ -179,8 +164,7 @@ describe('AssetsOverview', () => {
       onCancel: vi.fn(),
       onGitSubmit: vi.fn(async () => undefined),
       onUploadSubmit: submit,
-      onSourceModeChange: vi.fn(),
-      onStartUpdate: vi.fn()
+      onSourceModeChange: vi.fn()
     }
     const view = render(<LiveOverview {...props} />)
     const fileInput = document.querySelector('input[type=file]') as HTMLInputElement
@@ -188,21 +172,21 @@ describe('AssetsOverview', () => {
       fileInput,
       new File(['source'], 'SOURCE.ZIP', { type: 'application/zip' })
     )
-    await userEvent.click(screen.getByRole('button', { name: /上\s*传/ }))
+    await userEvent.click(screen.getByRole('button', { name: '上传源码' }))
     expect(await screen.findByText('源码提交失败，请稍后重试')).toBeVisible()
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ file: [expect.objectContaining({ name: 'SOURCE.ZIP' })] })
     )
-    await userEvent.click(screen.getByText('从 Git 更新代码'))
+    await userEvent.click(screen.getByText('从 Git 导入'))
     expect(props.onSourceModeChange).toHaveBeenCalledWith('git')
     expect(screen.queryByText('源码提交失败，请稍后重试')).not.toBeInTheDocument()
     props = { ...props, sourceMode: 'git', sourceModeLocked: true }
     view.rerender(<LiveOverview {...props} />)
-    expect(screen.getByText('从 Git 更新代码')).toBeVisible()
+    expect(screen.getByRole('button', { name: '导入 Git 源码' })).toBeVisible()
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('仓库地址'), 'https://')
     await userEvent.type(screen.getByLabelText('Ref'), 'dev')
-    await userEvent.click(screen.getByRole('button', { name: /更\s*新/ }))
+    await userEvent.click(screen.getByRole('button', { name: '导入 Git 源码' }))
     expect(await screen.findByText('仓库地址格式不正确')).toBeVisible()
     expect(props.onGitSubmit).not.toHaveBeenCalled()
   })
@@ -221,7 +205,6 @@ describe('AssetsOverview', () => {
     render(<OverviewHarness currentArtifact={artifact} />)
 
     expect(screen.getByText('当前有效源码')).toBeInTheDocument()
-    expect(screen.getByText('通过基线确认更新后续分析使用的源码。')).toBeInTheDocument()
     expect(screen.getByText('当前版本')).toBeInTheDocument()
     expect(screen.getByText(artifact.version)).toBeVisible()
     expect(screen.getByRole('link', { name: artifact.repositoryUrl! })).toHaveAttribute(
@@ -233,14 +216,37 @@ describe('AssetsOverview', () => {
     expect(screen.getByText(artifact.ref!)).toBeVisible()
   })
 
-  it('offers to add a version in a managed workspace', async () => {
-    const onStartUpdate = vi.fn()
-    const user = userEvent.setup()
+  it('keeps a single first-import region through submission and waiting for the server baseline', () => {
+    const props: OverviewProps = {
+      isEditing: true,
+      isSaving: false,
+      sourceMode: 'upload',
+      sourceModeLocked: false,
+      onCancel: vi.fn(),
+      onGitSubmit: vi.fn(),
+      onUploadSubmit: vi.fn(),
+      onSourceModeChange: vi.fn()
+    }
+    const view = render(<LiveOverview {...props} />)
+    expect(screen.getAllByText('首次导入成功后会建立分析基线。')).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: '导入源码' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '上传源码' })).toBeVisible()
 
-    render(<OverviewHarness currentArtifact={artifact} managed onStartUpdate={onStartUpdate} />)
+    const task = {
+      id: 'sync',
+      type: 'SOURCE_GIT_SYNC',
+      status: 'SUCCEEDED',
+      message: null,
+      progress: 100
+    } as const
+    view.rerender(<LiveOverview {...props} sourceTask={task} />)
+    expect(screen.getByRole('status')).toHaveTextContent('正在读取初始分析基线')
+    expect(screen.queryByRole('region', { name: '源码导入表单' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '新增源码版本' }))
-    expect(onStartUpdate).toHaveBeenCalledOnce()
+    view.rerender(
+      <LiveOverview {...props} managed artifact={artifact} isEditing={false} sourceTask={task} />
+    )
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('rejects credentials embedded in an HTTP repository URL before submitting', async () => {
@@ -250,7 +256,7 @@ describe('AssetsOverview', () => {
 
     await user.type(screen.getByLabelText('仓库地址'), 'https://user:token@example.com/repo.git')
     await user.type(screen.getByLabelText('Ref'), 'main')
-    await user.click(screen.getByRole('button', { name: /更\s*新/ }))
+    await user.click(screen.getByRole('button', { name: '同步 Git 源码' }))
 
     await waitFor(() => {
       expect(
@@ -267,7 +273,7 @@ describe('AssetsOverview', () => {
 
     await user.type(screen.getByLabelText('仓库地址'), 'https://example.com/repo.git')
     await user.type(screen.getByLabelText('Ref'), 'main')
-    await user.click(screen.getByRole('button', { name: /更\s*新/ }))
+    await user.click(screen.getByRole('button', { name: '同步 Git 源码' }))
 
     expect(onSubmit).toHaveBeenCalledOnce()
     expect(await screen.findByText('request failed')).toBeVisible()

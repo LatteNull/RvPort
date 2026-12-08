@@ -1,3 +1,5 @@
+@use '../../../../styles/mixins' as type;
+
 .editor {
   display: flex;
   min-block-size: 0;
@@ -7,7 +9,7 @@
 }
 
 .toolbar,
-.title,
+.revision,
 .actions,
 .fileHeader {
   display: flex;
@@ -21,7 +23,21 @@
   flex-wrap: wrap;
 }
 
-.toolbar code,
+.revision {
+  @include type.helper-text;
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+
+  dd {
+    margin: 0;
+    color: var(--ant-color-text);
+  }
+}
+
+.actions {
+  margin-inline-start: auto;
+}
+
 .fileHeader code {
   overflow: hidden;
   color: var(--ant-color-text-secondary);

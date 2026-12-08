@@ -3,14 +3,16 @@ import { Form, Modal } from 'antd'
 
 import BaseModal from '@/components/BaseModal'
 import TableViewStateProvider from '@/components/BaseTable/TableViewStateProvider'
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
-import RuntimeEnvironmentCards from '../components/RuntimeEnvironmentCards'
 import { StagePresentationContext } from '../components/StagePresentationContext'
+import StageStartNotice from '../components/StageStartNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
 import type { StageDrawerProps } from '../types'
 import { EnvironmentDrawerFooter, EnvironmentDrawerTitle } from './components/drawer-chrome'
 import List from './components/List'
+import SelectionSummary from './components/SelectionSummary'
 import { useEnvironmentDrawer } from './useEnvironmentDrawer'
 
 import styles from './index.module.scss'
@@ -78,17 +80,20 @@ export default function Env({
     })
   }
 
-  const listContent = drawer.isListReady ? (
+  const listContent = drawer.inventoryEmpty ? (
+    <StageStartNotice
+      ready
+      title="可以开始配置运行环境"
+      description="新建 x86 源环境或 RISC-V 目标环境，供后续构建、验证和测试使用。"
+      primaryAction={{ label: '新建环境', onClick: drawer.showCreate }}
+    />
+  ) : drawer.isListReady && !drawer.checkingInventory ? (
     <div className={styles.listView}>
-      <section className={styles.runtimeEnvironmentOverview}>
-        <h3>当前运行环境</h3>
-        <p>后续构建、验证和测试将使用这组项目级环境。</p>
-        <RuntimeEnvironmentCards
-          environments={drawer.runtimeEnvironments}
-          showConnectionStatus={false}
-        />
-      </section>
+      {drawer.runtimeEnvironments ? (
+        <SelectionSummary environments={drawer.runtimeEnvironments} />
+      ) : null}
       <List
+        showRefresh={isPanel}
         actions={{
           checkingEnvironmentId: drawer.checkingEnvironmentId,
           onCheck: drawer.handleCheck,
@@ -123,7 +128,7 @@ export default function Env({
       view={drawer.view}
       showBack={!isPanel && drawer.view.type !== 'list'}
       busy={drawer.busy}
-      onRefresh={drawer.handleRefresh}
+      onRefresh={isPanel ? drawer.handleRefresh : undefined}
       onBack={() => {
         if (drawer.view.type === 'log') drawer.showHistory(drawer.view.environment)
         else requestInteractiveClose()
@@ -197,13 +202,34 @@ export default function Env({
     <TableViewStateProvider key={projectId} active={visible}>
       {modalContextHolder}
       <StageSurface
+        refresh={
+          !isPanel && (drawer.view.type === 'list' || isExecutionView)
+            ? {
+                label:
+                  drawer.view.type === 'history'
+                    ? '刷新执行记录'
+                    : drawer.view.type === 'log'
+                      ? '刷新执行日志'
+                      : '刷新环境列表',
+                onClick: () => void drawer.handleRefresh()
+              }
+            : undefined
+        }
+        size={
+          drawer.view.type !== 'list' ||
+          !drawer.isListReady ||
+          drawer.checkingInventory ||
+          drawer.inventoryEmpty
+            ? WORKFLOW_DRAWER_WIDTHS.standard
+            : WORKFLOW_DRAWER_WIDTHS.wide
+        }
         formColumn={interactiveView !== null}
         listStateScope="external"
         afterOpenChange={drawer.handleAfterOpenChange}
         keyboard={!drawer.busy}
         closable={!drawer.busy}
         maskClosable={!drawer.busy}
-        loading={!drawer.isListReady}
+        loading={!drawer.isListReady || drawer.checkingInventory}
         title={isPanel ? (stage?.title ?? '环境管理') : title}
         footer={isPanel ? null : footer}
         visible={visible}

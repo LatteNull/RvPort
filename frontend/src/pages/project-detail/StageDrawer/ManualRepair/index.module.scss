@@ -1,3 +1,7 @@
+.headerSlot:empty {
+  display: none;
+}
+
 .entry {
   container-type: inline-size;
   width: 100%;
@@ -5,6 +9,26 @@
 }
 
 .manualEntry {
-  border-radius: var(--ant-border-radius);
-  background: var(--ant-color-fill-quaternary);
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  border-radius: 0;
+}
+
+.fixList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
+  }
+
+  code {
+    color: var(--ant-color-text-secondary);
+  }
 }

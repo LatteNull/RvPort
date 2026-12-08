@@ -5,6 +5,7 @@ import { isAxiosError } from 'axios'
 import {
   getAiMigrationEditor,
   getAiMigrationEditorFile,
+  getAiMigrationManualCommits,
   saveAiMigrationEdits
 } from '@/api/project/ai-migration'
 import type { ApiErrorResponse } from '@/types'
@@ -15,6 +16,12 @@ import { projectQueryKeys as keys } from '../queryKeys'
 export function editorError(error: unknown) {
   const payload = isAxiosError<ApiErrorResponse>(error) ? error.response?.data : undefined
   return payload?.error ?? payload
+}
+
+function conflictHead(details: unknown) {
+  if (details && typeof details === 'object' && 'currentCommit' in details) {
+    return typeof details.currentCommit === 'string' ? details.currentCommit : undefined
+  }
 }
 
 export function useEditorFile(projectId: string, runId: string, ref: string, path: string) {
@@ -43,6 +50,17 @@ export function useMigrationEditor(
     refetchOnMount: 'always',
     retry: false
   })
+  const head = workspace.data?.head
+  const manualCommits = useQuery({
+    queryKey: keys.aiMigrationManualCommits(projectId, runId, head),
+    queryFn: ({ signal }) => getAiMigrationManualCommits(runId, signal),
+    enabled: Boolean(head && head !== workspace.data?.aiCommit && head !== saved?.commit),
+    retry: false
+  })
+  const manualHead =
+    head && (head === saved?.commit || manualCommits.data?.some((entry) => entry.hash === head))
+      ? head
+      : undefined
   const base = pinnedBase ?? workspace.data?.head ?? ''
   const dirty = drafts.size > 0
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
@@ -51,7 +69,14 @@ export function useMigrationEditor(
   const save = useMutation({
     mutationFn: ({ base, changes }: { base: string; changes: AiMigrationEdit[] }) =>
       saveAiMigrationEdits(runId, base, changes),
+    onError: async (reason) => {
+      const error = editorError(reason)
+      if (error?.code === 'AI_MIGRATION_EDITOR_CONFLICT' && !conflictHead(error.details)) {
+        await workspace.refetch()
+      }
+    },
     onSuccess: (result, { changes }) => {
+      void client.invalidateQueries({ queryKey: keys.aiMigrationHistory(projectId, runId) })
       for (const { path, content } of changes) {
         client.setQueryData(
           keys.aiMigrationEditorFile(projectId, runId, result.commit, path),
@@ -81,14 +106,10 @@ export function useMigrationEditor(
     save.mutate({ base, changes: Array.from(drafts, ([path, content]) => ({ path, content })) })
   }
   const error = editorError(save.error)
-  const details = error?.details
-  const latestCommit: string | undefined =
-    error?.code === 'AI_MIGRATION_EDITOR_CONFLICT' &&
-    details &&
-    typeof details === 'object' &&
-    'currentCommit' in details &&
-    typeof details.currentCommit === 'string'
-      ? details.currentCommit
+  const refreshedHead = workspace.data?.head
+  const latestCommit =
+    error?.code === 'AI_MIGRATION_EDITOR_CONFLICT'
+      ? conflictHead(error.details) || (refreshedHead !== base ? refreshedHead : undefined)
       : undefined
   const continueFromLatest = () => {
     if (!latestCommit) return
@@ -96,5 +117,16 @@ export function useMigrationEditor(
     save.reset()
   }
 
-  return { workspace, base, drafts, update, publish, save, saved, latestCommit, continueFromLatest }
+  return {
+    workspace,
+    base,
+    drafts,
+    update,
+    publish,
+    save,
+    saved,
+    manualHead,
+    latestCommit,
+    continueFromLatest
+  }
 }

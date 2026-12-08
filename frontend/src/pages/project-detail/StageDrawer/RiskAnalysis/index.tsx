@@ -1,12 +1,11 @@
-import { Fragment } from 'react'
-import { ReloadOutlined } from '@ant-design/icons'
-import { Alert, Button, Tooltip } from 'antd'
+import { Fragment, useState } from 'react'
+import { Alert, Button } from 'antd'
 
 import ContentState from '@/components/ContentState'
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 import type { SpecializedAnalysisStageId } from '@/types/project/specialized-analysis'
 
 import { projectQueryKeys } from '../../queryKeys'
-import AnalysisInputNotice from '../components/AnalysisInputNotice'
 import { MigrationInputDetailFooter } from '../components/MigrationInputActions'
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
@@ -15,16 +14,21 @@ import AnalysisDiagnostics from './components/AnalysisDiagnostics'
 import AnalysisHistory from './components/AnalysisHistory'
 import AnalysisOverview from './components/AnalysisOverview'
 import FindingDetail from './components/FindingDetail'
-import { presentFinding } from './presentation'
+import { analysisTaskStatus, presentFinding } from './presentation'
 import { useRiskAnalysis } from './useRiskAnalysis'
 
 import stageStyles from '../index.module.scss'
 
 function AnalysisContent({ stage, projectId, visible, onClose, onStageChange }: StageDrawerProps) {
+  const [showingResults, setShowingResults] = useState(false)
   const stageId = stage!.id as SpecializedAnalysisStageId
   const state = useRiskAnalysis(projectId, stageId, visible)
   const { run, readiness, finding } = state
   const detail = finding.data ? presentFinding(finding.data) : undefined
+  const resultView = Boolean(
+    state.findingId ||
+    (state.runId ? run && analysisTaskStatus(run.status) === 'SUCCEEDED' : showingResults)
+  )
   const sourceIsCurrent =
     run?.currentSourceRevision &&
     run.sourceRevisionId === readiness.data?.context.sourceRevisionId &&
@@ -34,23 +38,24 @@ function AnalysisContent({ stage, projectId, visible, onClose, onStageChange }: 
     finding.data?.runId === run?.id
   return (
     <StageSurface
+      size={
+        state.showHistory || state.diagnosticRunId || !resultView
+          ? WORKFLOW_DRAWER_WIDTHS.standard
+          : WORKFLOW_DRAWER_WIDTHS.wide
+      }
       onHistory={
         !state.runId && !state.findingId && !state.showHistory && !state.diagnosticRunId
           ? state.openHistory
           : undefined
       }
-      extra={
-        !state.findingId && !state.diagnosticRunId ? (
-          <Tooltip title="刷新分析信息">
-            <Button
-              aria-label="刷新分析信息"
-              icon={<ReloadOutlined />}
-              loading={state.latest.isFetching || readiness.isFetching}
-              onClick={() => void state.refresh()}
-              type="text"
-            />
-          </Tooltip>
-        ) : undefined
+      refresh={
+        !state.findingId && !state.diagnosticRunId
+          ? {
+              label: '刷新分析信息',
+              loading: state.latest.isFetching || readiness.isFetching,
+              onClick: () => void state.refresh()
+            }
+          : undefined
       }
       visible={visible}
       onClose={onClose}
@@ -164,15 +169,13 @@ function AnalysisContent({ stage, projectId, visible, onClose, onStageChange }: 
           ) : null}
         </Fragment>
       ) : (
-        <>
-          <AnalysisInputNotice kind="specialized" />
-          <AnalysisOverview
-            state={state}
-            stageId={stageId}
-            projectId={projectId}
-            onStageChange={onStageChange}
-          />
-        </>
+        <AnalysisOverview
+          state={state}
+          onResultVisibleChange={setShowingResults}
+          stageId={stageId}
+          projectId={projectId}
+          onStageChange={onStageChange}
+        />
       )}
     </StageSurface>
   )

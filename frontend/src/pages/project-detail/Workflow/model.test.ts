@@ -97,15 +97,20 @@ describe('Workflow presentation models', () => {
 
   it('draws semantic edges independently of server failures and elevates only connected paths', () => {
     const current = status([{ id: 'x86-build', status: 'BLOCKED' }])
-    const edges = createWorkflowEdges(current)
+    const pending = { hasPendingBaseline: true, canConfirmBaseline: true }
+    const edges = createWorkflowEdges(current, pending)
     const byId = (id: string) => edges.find((edge) => edge.id === id)
-    expect(byId('assets-kb')?.style).toMatchObject({ stroke: '#155bf3' })
+    expect(byId('assets-kb')?.style).toMatchObject({ stroke: '#5879B5' })
     expect(byId('manual-assets')?.style).toMatchObject({
       stroke: '#155bf3',
       strokeDasharray: '5 4'
     })
     expect(byId('x86-build-kb')?.style).toMatchObject({ stroke: '#27818d', strokeDasharray: '5 4' })
-    expect(byId('assets-kb')?.markerEnd).toMatchObject({ width: 26, markerUnits: 'userSpaceOnUse' })
+    expect(byId('assets-kb')?.markerEnd).toMatchObject({
+      color: '#5879B5',
+      width: 26,
+      markerUnits: 'userSpaceOnUse'
+    })
     expect(byId('x86-build-kb')?.markerEnd).toMatchObject({
       width: 24,
       markerUnits: 'userSpaceOnUse'
@@ -119,7 +124,7 @@ describe('Workflow presentation models', () => {
       })
     }
     expect(byId('archive-input-archive')?.className).toContain('workflow-edge-evidence')
-    expect(createWorkflowEdges(current, edges)).toBe(edges)
+    expect(createWorkflowEdges(current, pending, edges)).toBe(edges)
     expect(inspectWorkflowEdges(edges).edges).toBe(edges)
     const { edges: highlighted } = inspectWorkflowEdges(edges, 'kb')
     for (const edge of highlighted) {
@@ -127,6 +132,20 @@ describe('Workflow presentation models', () => {
       expect(edge.className?.includes('workflow-edge-inspected')).toBe(connected)
       if (!connected) expect(edge).toBe(byId(edge.id))
     }
+  })
+
+  it('shows the feedback action only for a pending baseline and removes it after confirmation', () => {
+    const current = status([])
+    const pending = { hasPendingBaseline: true, canConfirmBaseline: true }
+    const feedback = (edges: ReturnType<typeof createWorkflowEdges>) =>
+      edges.find((edge) => edge.id === 'manual-assets')
+    expect(feedback(createWorkflowEdges(current))).toBeUndefined()
+    const actionable = createWorkflowEdges(current, pending)
+    expect(feedback(actionable)?.label).toBe('源码已更新，请重新确认分析基线')
+    const locked = createWorkflowEdges(current, { ...pending, canConfirmBaseline: false }, actionable)
+    expect(feedback(locked)?.label).toBe('源码已更新，请重新确认分析基线')
+    const confirmed = createWorkflowEdges(current, { hasPendingBaseline: false, canConfirmBaseline: false }, locked)
+    expect(feedback(confirmed)).toBeUndefined()
   })
 
   it('extends analysis inspection through the junction without activating sibling branches', () => {
@@ -174,7 +193,7 @@ describe('Workflow presentation models', () => {
     const inspected = keyboard.edges.filter((edge) =>
       edge.className?.includes('workflow-edge-inspected')
     )
-    expect(inspected).toHaveLength(3)
+    expect(inspected).toHaveLength(4)
     expect(
       inspected.filter((edge) => edge.data?.highlightAssessment).map((edge) => edge.id)
     ).toEqual(['memory-order-analysis-assessment-input'])

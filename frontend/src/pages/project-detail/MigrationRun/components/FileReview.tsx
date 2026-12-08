@@ -64,7 +64,6 @@ export default function FileReview({
   wide,
   resultAvailable,
   diffAvailable,
-  returnAction,
   filePicker,
   notice
 }: {
@@ -75,7 +74,6 @@ export default function FileReview({
   wide: boolean
   resultAvailable: boolean
   diffAvailable: boolean
-  returnAction?: ReactNode
   filePicker?: ReactNode
   notice?: ReactNode
 }) {
@@ -90,7 +88,6 @@ export default function FileReview({
     <div className={styles.fileReview}>
       <header className={styles.reviewToolbar}>
         <div className={styles.reviewFile} data-conclusions={onlyConclusions || undefined}>
-          {returnAction}
           {onlyConclusions ? (
             <div className={styles.conclusionTitle}>
               <strong>逐条结论</strong>

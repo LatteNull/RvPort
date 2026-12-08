@@ -1,0 +1,38 @@
+.activityDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+
+  i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    i {
+      animation: activityPulse 1.2s ease-in-out infinite;
+    }
+
+    i:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    i:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+  }
+}
+
+@keyframes activityPulse {
+  0%, 60%, 100% {
+    opacity: 0.55;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}

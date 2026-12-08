@@ -15,6 +15,7 @@ describe('PrerequisitePanel', () => {
           {
             actionLabel: '前往源码管理',
             key: 'source',
+            ready: false,
             label: '当前源码',
             onAction: openSource,
             value: '尚未配置'
@@ -22,6 +23,7 @@ describe('PrerequisitePanel', () => {
           {
             actionLabel: '前往环境管理',
             key: 'environment',
+            ready: false,
             label: '当前环境',
             onAction: openEnvironment,
             value: '尚未配置完整'
@@ -47,6 +49,7 @@ describe('PrerequisitePanel', () => {
           {
             href: 'https://github.com/ISCAS/RvPort.git',
             key: 'source',
+            ready: true,
             label: '当前源码',
             value: 'RvPort'
           }

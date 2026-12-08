@@ -1,20 +1,37 @@
-import { type ReactNode, useEffect, useState } from 'react'
 import {
-  AppstoreOutlined,
-  BookOutlined,
-  CheckOutlined,
-  ExperimentOutlined,
-  SwapOutlined
-} from '@ant-design/icons'
-import { Alert, Button, Modal, Radio, Spin } from 'antd'
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useState
+} from 'react'
+import { AppstoreOutlined, BookOutlined, ExperimentOutlined, SwapOutlined } from '@ant-design/icons'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Modal, Radio } from 'antd'
 
-import { getProjectEvaluationReportDownloadUrl } from '@/api/project/assessment-report'
+import {
+  getProjectEvaluationReportDownloadUrl,
+  getProjectEvaluationReports
+} from '@/api/project/assessment-report'
 import ContentState from '@/components/ContentState'
+import PrerequisiteIcon from '@/components/StateNotice/PrerequisiteIcon'
 import type { AssessmentMode, AssessmentSourceType } from '@/types/project/assessment-review'
 
-import { reportGenerationFailureText } from '../generationPresentation'
+import { assessmentReviewQueryKeys } from '../../../assessmentReviewQueryKeys'
+import { projectQueryKeys } from '../../../queryKeys'
+import PreviousAnalysis from '../../components/PreviousAnalysis'
+import StageExecution from '../../components/StageExecution'
+import StageStateNotice from '../../components/StageStateNotice'
+import {
+  isReportAiResourceFailure,
+  reportGenerationFailureText,
+  reportResourceLimitDetails
+} from '../generationPresentation'
 import { useAssessmentGeneration } from '../useAssessmentGeneration'
 import AssessmentReviewBrowser from './AssessmentReviewBrowser'
+import HistoricalAssessmentReport from './HistoricalAssessmentReport'
+import ReportMigrationSummary from './ReportMigrationSummary'
 
 import setupStyles from './AssessmentGenerationPanel.module.scss'
 import styles from './AssessmentWorkspace.module.scss'
@@ -40,17 +57,27 @@ export default function AssessmentGenerationPanel({
   active,
   regenerateOnOpen,
   onConfirmedChange,
+  onReportVisibleChange,
   onFooterChange,
-  onManualRepair
+  onManualRepair,
+  onOpenSource,
+  onOpenKnowledgeBase,
+  refreshRef
 }: {
   projectId: string
   active: boolean
   regenerateOnOpen?: boolean
   onConfirmedChange: (confirmed: boolean) => void
+  onReportVisibleChange?: (available: boolean) => void
   onFooterChange?: (footer: ReactNode) => void
   onManualRepair?: () => void
+  onOpenSource?: () => void
+  onOpenKnowledgeBase?: () => void
+  refreshRef?: Ref<() => void>
 }) {
   const generation = useAssessmentGeneration(projectId, active)
+  const queryClient = useQueryClient()
+  const [expandedReportId, setExpandedReportId] = useState<string>()
   const [chosenMode, setChosenMode] = useState<AssessmentMode>()
   const [regenerating, setRegenerating] = useState(Boolean(regenerateOnOpen))
   const ready = generation.readiness.data
@@ -60,17 +87,119 @@ export default function AssessmentGenerationPanel({
   const configured = Boolean(assignment?.modelProfileId && assignment?.agentRuntimeId)
   const report = generation.report.data
   const mode = chosenMode ?? ready?.recommendedMode ?? 'STANDARD'
-  const currentRun = generation.latest.data?.currentReport
-  const { status } = generation
+  const { status, submittedRun, baselinePending, baselineUnavailable } = generation
+  const latestReport = generation.latest.data?.currentReport
+  const currentRun =
+    baselineUnavailable ||
+    (ready?.sourceRevisionId && latestReport?.sourceRevisionId !== ready.sourceRevisionId)
+      ? undefined
+      : latestReport
+  const hasCurrentReport = Boolean(currentRun)
   const changingReport = generation.busy || generation.publishing
-  const failed = !changingReport && ['FAILED', 'CANCELLED', 'TIMEOUT'].includes(status ?? '')
+  const workspace = ready?.sourceWorkspace
+  const newBaselineConfirmed =
+    workspace?.state === 'READY' &&
+    Boolean(
+      workspace.initialCommit &&
+      workspace.baselineCommit &&
+      workspace.baselineCommit !== workspace.initialCommit
+    )
+  const showPreviousReport = !hasCurrentReport && !newBaselineConfirmed && !changingReport
+  const previousReportQuery = useQuery({
+    queryKey: projectQueryKeys.recentSuccessfulAssessment(projectId),
+    queryFn: () =>
+      getProjectEvaluationReports(projectId, {
+        status: 'SUCCEEDED',
+        sortBy: 'generatedAt',
+        sortDirection: 'desc',
+        page: 1,
+        pageSize: 1
+      }),
+    enabled: active && Boolean(projectId && generation.latest.data) && showPreviousReport
+  })
+  const previousReport = previousReportQuery.data?.items.find((item) => item.status === 'SUCCEEDED')
+  const failed =
+    !changingReport &&
+    (!submittedRun?.sourceRevisionId ||
+      submittedRun.sourceRevisionId === ready?.sourceRevisionId) &&
+    ['FAILED', 'CANCELLED', 'TIMEOUT'].includes(status ?? '')
   const task = generation.task.data
-  const taskFailure =
-    task && task.status === status ? task.errorMessage?.trim() || task.message : null
-  const failureMessage = reportGenerationFailureText(taskFailure)
+  const failedTask = failed && task?.status === status ? task : undefined
+  const failureMessage = reportGenerationFailureText(
+    failedTask?.errorMessage?.trim() || failedTask?.message,
+    failedTask?.errorCode
+  )
+  const resourceFailure = isReportAiResourceFailure(failedTask)
+  const failureDetails = resourceFailure
+    ? reportResourceLimitDetails(failedTask?.diagnostics)
+    : null
+  const switchToStandard =
+    resourceFailure && generation.canGenerate('STANDARD') && chosenMode !== 'STANDARD'
+  const chooseStandard = () => {
+    setChosenMode('STANDARD')
+    if (currentRun) setRegenerating(true)
+  }
+  const waitingForNewBaselineAnalysis = newBaselineConfirmed && !ready?.canGenerateStandard
+  const previousResult =
+    showPreviousReport && previousReport ? (
+      <PreviousAnalysis
+        title="最近一次成功评估"
+        expanded={expandedReportId === previousReport.id}
+        onToggle={() =>
+          setExpandedReportId(expandedReportId === previousReport.id ? undefined : previousReport.id)
+        }
+      >
+        <HistoricalAssessmentReport
+          key={previousReport.id}
+          reportId={previousReport.id}
+          projectId={projectId}
+          initialReport={previousReport}
+          active={active}
+        />
+      </PreviousAnalysis>
+    ) : null
+  useImperativeHandle(refreshRef, () => () => {
+    void generation.refresh()
+    void queryClient.invalidateQueries({
+      queryKey: projectQueryKeys.recentSuccessfulAssessment(projectId)
+    })
+    if (previousResult && previousReport) {
+      void queryClient.invalidateQueries({
+        queryKey: projectQueryKeys.evaluationReport(previousReport.id)
+      })
+      void queryClient.invalidateQueries({
+        queryKey: assessmentReviewQueryKeys.report(previousReport.id)
+      })
+    }
+  })
+  const submittedBaseline =
+    submittedRun?.sourceRevisionId === workspace?.baselineRevisionId
+      ? workspace?.baselineCommit || submittedRun?.sourceRevisionId
+      : submittedRun?.sourceRevisionId
+  const baselineNotice = baselineUnavailable ? (
+    <StageStateNotice
+      align="start"
+      startup
+      variant="prerequisite"
+      title={baselinePending ? '有新提交待确认' : '分析基线暂不可用'}
+      description={
+        baselinePending
+          ? '请在源码管理中将最新提交确认为分析基线。新基线的分析结果就绪后，即可生成报告。'
+          : (ready?.sourceBaseline?.details?.message ??
+            workspace?.reason ??
+            '请在源码管理中检查当前分析基线。')
+      }
+      primaryActionInHeader
+      primaryAction={onOpenSource ? { label: '前往源码管理', onClick: onOpenSource } : undefined}
+    />
+  ) : null
   useEffect(() => {
     onConfirmedChange(false)
   }, [onConfirmedChange])
+  const reportVisible = !changingReport && (hasCurrentReport || Boolean(previousResult))
+  useLayoutEffect(() => {
+    onReportVisibleChange?.(reportVisible)
+  }, [reportVisible, onReportVisibleChange])
   const choices = (
     <div className={setupStyles.modeChoices}>
       <h3>报告生成方式</h3>
@@ -132,38 +261,47 @@ export default function AssessmentGenerationPanel({
     const created = await generation.generate(mode)
     if (created) setRegenerating(false)
   }
-  const feedback = (
+  const executionInputs =
+    submittedRun?.mode || submittedBaseline ? (
+      <dl className={setupStyles.taskSummary}>
+        {submittedRun?.mode ? (
+          <div>
+            <dt>本次生成方式</dt>
+            <dd>{submittedRun.mode === 'AI_ENHANCED' ? 'AI 增强报告' : '普通报告'}</dd>
+          </div>
+        ) : null}
+        {submittedBaseline ? (
+          <div>
+            <dt>分析基线</dt>
+            <dd>
+              <code title={submittedBaseline}>{submittedBaseline.slice(0, 8)}</code>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    ) : undefined
+  const generationFeedback = (
     <>
-      {changingReport ? (
-        <section
-          className={currentRun ? setupStyles.regenerationProgress : styles.entryProgress}
-          role="status"
-          aria-live="polite"
-        >
-          <strong>
-            <Spin size="small" />{' '}
-            {generation.publishing
-              ? '正在载入新报告'
-              : currentRun
-                ? '正在重新生成评估报告'
-                : '正在生成评估报告'}
-          </strong>
-          {generation.publishing ? null : (
-            <p>{generation.task.data?.message ?? '正在汇总分析结果并整理问题依据，请稍候。'}</p>
-          )}
-        </section>
-      ) : null}
-      {failed ? (
-        <Alert
-          type="error"
-          showIcon
-          title="最近一次报告生成未成功"
-          description={
-            <>
-              <div>{failureMessage}</div>
-              {currentRun ? <div>上一份成功报告仍可查看和下载。</div> : null}
-            </>
+      {generation.publishing ? (
+        <StageStateNotice
+          align="start"
+          compact
+          workflowPhase
+          title="正在载入新报告"
+          variant="processing"
+        />
+      ) : changingReport ? (
+        <StageExecution
+          projectId={projectId}
+          taskId={
+            task?.id ?? (submittedRun && 'taskId' in submittedRun ? submittedRun.taskId : undefined)
           }
+          task={task}
+          status={status}
+          title={currentRun ? '正在重新生成评估报告' : '正在生成评估报告'}
+          metadata={executionInputs}
+          waitingMessage="正在汇总分析结果并整理问题依据，请稍候。"
+          onRefresh={() => void generation.refresh()}
         />
       ) : null}
       {generation.task.isError ? (
@@ -173,6 +311,38 @@ export default function AssessmentGenerationPanel({
       ) : null}
     </>
   )
+  const generateButton = (
+    <Button type="primary" disabled={!generation.canGenerate(mode)} onClick={() => void submit()}>
+      生成评估报告
+    </Button>
+  )
+  const failureNotice =
+    failed && !baselineUnavailable ? (
+      <StageExecution
+        projectId={projectId}
+        taskId={failedTask?.id}
+        task={failedTask}
+        status={status}
+        metadata={executionInputs}
+        failure={{
+          title: '最近一次报告生成未成功',
+          reason: (
+            <>
+              <div>{failureMessage}</div>
+              {failureDetails ? <div>{failureDetails}</div> : null}
+              {currentRun ? <div>上一份成功报告仍可查看和下载。</div> : null}
+            </>
+          ),
+          action: switchToStandard ? (
+            <Button type="primary" onClick={chooseStandard}>
+              切换普通报告
+            </Button>
+          ) : generation.canGenerate(mode) && !currentRun ? (
+            generateButton
+          ) : undefined
+        }}
+      />
+    ) : null
   if (generation.loading)
     return <ContentState kind="loading" description="正在读取报告与生成资格" />
   if (generation.invalidReadiness || generation.readiness.isError || generation.latest.isError) {
@@ -182,26 +352,79 @@ export default function AssessmentGenerationPanel({
       </ContentState>
     )
   }
-  if (!currentRun) {
+  if (!currentRun || changingReport) {
+    if (changingReport || baselineNotice) {
+      return (
+        <section
+          aria-label="结果评估入口"
+          className={setupStyles.setup}
+          data-report-visible={reportVisible || undefined}
+          data-generating={changingReport || undefined}
+          data-baseline-blocked={Boolean(baselineNotice) || undefined}
+        >
+          {baselineNotice}
+          {changingReport ? generationFeedback : null}
+          {previousResult}
+        </section>
+      )
+    }
     const analysisSources =
       ready?.sources.filter(
         (source): source is typeof source & { type: AnalysisSourceType } =>
           source.type !== 'AI_MIGRATION_RESULT'
       ) ?? []
     return (
-      <section aria-label="结果评估入口" className={setupStyles.setup}>
-        <header className={setupStyles.intro}>
-          <h2>生成结果评估报告</h2>
-          <p>汇总当前源码版本的分析结果，整理需要复核与修复的问题。</p>
-        </header>
+      <section
+        aria-label="结果评估入口"
+        className={setupStyles.setup}
+        data-report-visible={reportVisible || undefined}
+      >
+        <StageStateNotice
+          startup
+          title={
+            waitingForNewBaselineAnalysis
+              ? '等待新基线的分析结果'
+              : !ready?.canGenerateStandard
+                ? '当前基线暂无可用分析结果'
+                : mode === 'AI_ENHANCED' && !ready.canGenerateAi
+                  ? 'AI 增强报告暂不可用'
+                  : newBaselineConfirmed
+                    ? '为新基线生成评估报告'
+                    : '可以生成评估报告'
+          }
+          description={
+            !ready?.canGenerateStandard
+              ? '完成任一项分析后即可生成报告。'
+              : mode === 'AI_ENHANCED' && !ready.canGenerateAi
+                ? '可切换为普通报告，或在报告生成方式中查看所需配置。'
+                : generation.preview.data
+                  ? `本次候选共 ${generation.preview.data.total} 项，可生成当前版本报告。`
+                  : '当前基线已有可用的分析结果。'
+          }
+          variant={
+            (mode === 'AI_ENHANCED' ? ready?.canGenerateAi : ready?.canGenerateStandard)
+              ? 'ready'
+              : 'prerequisite'
+          }
+          headerAction={
+            failureNotice ? undefined : !ready?.canGenerateStandard && onOpenKnowledgeBase ? (
+              <Button type="primary" onClick={onOpenKnowledgeBase}>
+                前往知识库扫描
+              </Button>
+            ) : mode === 'AI_ENHANCED' && ready?.canGenerateStandard && !ready.canGenerateAi ? (
+              <Button type="primary" onClick={chooseStandard}>
+                切换普通报告
+              </Button>
+            ) : (
+              generateButton
+            )
+          }
+        />
         <div className={setupStyles.setupLayout}>
           <section className={setupStyles.sources} aria-label="本次可用的分析结果">
             <div className={setupStyles.sectionHeading}>
               <h3>本次可用的分析结果</h3>
-              <span>
-                {analysisSources.filter((source) => source.available).length} /{' '}
-                {analysisSources.length} 项就绪
-              </span>
+              <span>已有 {analysisSources.filter((source) => source.available).length} 项可用</span>
             </div>
             <ul className={setupStyles.sourceList}>
               {analysisSources.map((source) => {
@@ -216,49 +439,35 @@ export default function AssessmentGenerationPanel({
                     </span>
                     <span className={setupStyles.sourceName}>{sourceNames[source.type]}</span>
                     <span className={setupStyles.sourceStatus}>
-                      {source.available ? (
-                        <>
-                          <CheckOutlined aria-hidden /> 已完成 · {source.candidateCount} 项候选
-                        </>
-                      ) : (
-                        '未就绪'
-                      )}
+                      <PrerequisiteIcon ready={source.available} optional />{' '}
+                      {source.available ? '已完成' : '未就绪'}
+                      {source.available && typeof source.candidateCount === 'number'
+                        ? ` · ${source.candidateCount} 项候选`
+                        : null}
                     </span>
                   </li>
                 )
               })}
             </ul>
-            <p className={setupStyles.sourceHint}>至少完成一项分析即可生成；零发现也可生成报告。</p>
+            <p className={setupStyles.sourceHint}>分析已完成且零发现时，也可生成报告。</p>
           </section>
           {choices}
         </div>
-        {generation.preview.isError ? (
-          <ContentState kind="error" description="候选预览读取失败。">
-            <Button onClick={() => void generation.preview.refetch()}>重试预览</Button>
-          </ContentState>
+        {ready?.canGenerateStandard && generation.preview.isError ? (
+          <Alert
+            showIcon
+            type="warning"
+            title="候选预览暂时读取失败"
+            action={
+              <Button size="small" onClick={() => void generation.preview.refetch()}>
+                重试预览
+              </Button>
+            }
+          />
         ) : null}
-        {feedback}
-        <footer className={setupStyles.actions}>
-          <div className={setupStyles.actionHint} aria-live="polite">
-            <strong>{ready?.canGenerateStandard ? '分析结果已就绪' : '等待分析结果'}</strong>
-            <p>
-              {ready?.canGenerateStandard
-                ? generation.preview.data
-                  ? `本次候选共 ${generation.preview.data.total} 项，可生成当前版本报告。`
-                  : '可生成当前源码版本的评估报告。'
-                : '完成任一项分析后即可生成。'}
-            </p>
-          </div>
-          <Button
-            className={setupStyles.actionButton}
-            type="primary"
-            disabled={!generation.canGenerate(mode)}
-            loading={generation.busy}
-            onClick={() => void submit()}
-          >
-            生成评估报告
-          </Button>
-        </footer>
+        {generationFeedback}
+        {failureNotice}
+        {previousResult}
       </section>
     )
   }
@@ -266,15 +475,12 @@ export default function AssessmentGenerationPanel({
   return (
     <div className={styles.workspace}>
       <header className={setupStyles.reportHeader} aria-label="报告操作">
-        <h2>{changingReport ? '上一份报告' : '报告与问题清单'}</h2>
+        <h2>报告与问题清单</h2>
         <span className={setupStyles.reportId} title={currentRun.reportId}>
           #{currentRun.reportId.slice(0, 8)}
         </span>
-        {changingReport ? <span className={setupStyles.reportReadOnly}>只读</span> : null}
         <div className={setupStyles.reportActions}>
-          {changingReport ? null : (
-            <span>{currentRun.mode === 'AI_ENHANCED' ? 'AI 增强已完成' : '普通报告已生成'}</span>
-          )}
+          <span>{currentRun.mode === 'AI_ENHANCED' ? 'AI 增强已完成' : '普通报告已生成'}</span>
           {report ? (
             <>
               <Button
@@ -297,14 +503,15 @@ export default function AssessmentGenerationPanel({
               </Button>
             </>
           ) : null}
-          {!changingReport ? (
+          {!baselineUnavailable && !switchToStandard ? (
             <Button type="link" onClick={() => setRegenerating(true)}>
               重新生成报告
             </Button>
           ) : null}
         </div>
       </header>
-      {feedback}
+      {generationFeedback}
+      {failureNotice}
       {generation.report.isPending ? (
         <ContentState kind="loading" description="正在读取固定报告" />
       ) : generation.report.isError ? (
@@ -313,11 +520,16 @@ export default function AssessmentGenerationPanel({
         </ContentState>
       ) : report ? (
         <>
+          {report.artifacts?.some(
+            (artifact) => artifact.artifactType === 'MIGRATION_REPORT_JSON'
+          ) && projectId ? (
+            <ReportMigrationSummary key={report.id} projectId={projectId} reportId={report.id} />
+          ) : null}
           <AssessmentReviewBrowser
             key={report.id}
             projectId={projectId}
             active={active}
-            readOnly={changingReport}
+            readOnly={false}
             reportId={report.id}
             sourceRevisionId={report.sourceRevisionId}
             onFooterChange={onFooterChange}
@@ -335,7 +547,7 @@ export default function AssessmentGenerationPanel({
         </>
       ) : null}
       <Modal
-        open={regenerating && !changingReport}
+        open={regenerating && !baselineUnavailable}
         title="重新生成评估报告"
         okText="生成评估报告"
         confirmLoading={generation.busy}

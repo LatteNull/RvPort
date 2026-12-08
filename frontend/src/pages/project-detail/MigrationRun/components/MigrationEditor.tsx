@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import { Alert, Button, Modal, Segmented } from 'antd'
 
 import { getAiMigrationManualPatchUrl } from '@/api/project/ai-migration'
@@ -9,6 +9,7 @@ import { sourceLanguage } from '@/utils/sourceLanguage'
 import SourceDirectory from '../../components/SourceDirectory'
 import SourcePathTree from '../../components/SourceDirectory/SourcePathTree'
 import { editorError, useEditorFile, useMigrationEditor } from '../useMigrationEditor'
+import MigrationViewTitle from './MigrationViewTitle'
 
 import styles from './MigrationEditor.module.scss'
 
@@ -26,12 +27,14 @@ export default function MigrationEditor({
   runId,
   initialPath,
   onReturn,
+  onTitleChange,
   onDirtyChange
 }: {
   projectId: string
   runId: string
   initialPath?: string
   onReturn: () => void
+  onTitleChange?: (title: ReactNode) => void
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const {
@@ -42,6 +45,7 @@ export default function MigrationEditor({
     publish,
     save,
     saved,
+    manualHead,
     latestCommit,
     continueFromLatest
   } = useMigrationEditor(projectId, runId, onDirtyChange)
@@ -51,7 +55,10 @@ export default function MigrationEditor({
   const [mode, setMode] = useState<Mode>('edit')
   const [confirmLatest, setConfirmLatest] = useState(false)
   const files = workspace.data?.files
-  const selected = selection && files?.includes(selection) ? selection : (files?.[0] ?? '')
+  const selected =
+    [selection, selection && `source/${selection}`].find((path) => path && files?.includes(path)) ??
+    files?.[0] ??
+    ''
   const original = useEditorFile(projectId, runId, base, selected)
   const compareRef = mode === 'latest' ? latestCommit : mode === 'saved' ? saved?.baseCommit : ''
   const comparison = useEditorFile(projectId, runId, compareRef ?? '', selected)
@@ -62,8 +69,6 @@ export default function MigrationEditor({
   )
   const visible = onlyChanged ? filtered.filter((path) => drafts.has(path)) : filtered
   const draft = drafts.get(selected)
-  const savedHead = workspace.data?.head
-  const showDownload = Boolean(savedHead && savedHead !== workspace.data?.aiCommit)
   const canCompare = Boolean(
     mode === 'draft' || (mode === 'saved' && saved) || (mode === 'latest' && latestCommit)
   )
@@ -92,16 +97,24 @@ export default function MigrationEditor({
         <p>保留你的草稿。再次保存时，草稿中的文件会替换最新提交中的对应文件。</p>
       </Modal>
       <header className={styles.toolbar}>
-        <div className={styles.title}>
-          <Button type="text" onClick={onReturn} disabled={save.isPending}>
-            返回迁移结果
-          </Button>
-          <strong>编辑修复结果</strong>
-          {base ? <code title={base}>{base.slice(0, 8)}</code> : null}
-        </div>
+        <MigrationViewTitle
+          backLabel="返回迁移结果"
+          title="编辑修复结果"
+          disabled={save.isPending}
+          onBack={onReturn}
+          onTitleChange={onTitleChange}
+        />
+        {base ? (
+          <dl className={styles.revision}>
+            <dt>编辑基准</dt>
+            <dd>
+              <code title={base}>{base.slice(0, 8)}</code>
+            </dd>
+          </dl>
+        ) : null}
         <div className={styles.actions}>
-          {showDownload ? (
-            <Button type="text" href={getAiMigrationManualPatchUrl(runId, savedHead!)}>
+          {manualHead ? (
+            <Button type="text" href={getAiMigrationManualPatchUrl(runId, manualHead)}>
               下载人工补丁
             </Button>
           ) : null}

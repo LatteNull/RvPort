@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CheckOutlined } from '@ant-design/icons'
 import { Button, Flex, Form, Segmented, Table, Tag } from 'antd'
 
+import StateNotice from '@/components/StateNotice'
 import FileReview from '@/pages/project-detail/MigrationRun/components/FileReview'
 import { EvidenceText } from '@/pages/project-detail/StageDrawer/AssessmentReport/components/ReviewItemEvidence'
 import {
@@ -13,7 +14,6 @@ import {
   UploadSourceFields
 } from '@/pages/project-detail/StageDrawer/Assets/components/content'
 import { CommitSummary } from '@/pages/project-detail/StageDrawer/Assets/components/SourceCommitHistory'
-import StageStateNotice from '@/pages/project-detail/StageDrawer/components/StageStateNotice'
 import { findingColumns } from '@/pages/project-detail/StageDrawer/KnowledgeBase/components/findingColumns'
 import { ScanConfig } from '@/pages/project-detail/StageDrawer/KnowledgeBase/components/ScanConfig'
 import { initialScanConfig } from '@/pages/project-detail/StageDrawer/KnowledgeBase/types'
@@ -43,12 +43,15 @@ function Entry({
   onClick: () => void
 }) {
   return (
-    <StageStateNotice
+    <StateNotice
       align="start"
+      startup
+      workflowPhase
+      compact
       variant="ready"
       title={title}
       description={description}
-      beforeActions={
+      headerAction={
         <Button type="primary" data-tour-action onClick={onClick}>
           {action}
         </Button>
@@ -62,9 +65,10 @@ export function SourceExample({ phase, onPhase }: ExampleProps) {
   if (phase === 0)
     return (
       <section className={assets.sourceActions} aria-label="源码导入表单">
-        <StageStateNotice
+        <StateNotice
           align="start"
           variant="ready"
+          startup
           title="导入源码"
           description="首次导入成功后会建立分析基线。"
         />
@@ -131,6 +135,7 @@ export function ScanExample({ phase, onPhase }: ExampleProps) {
   if (phase === 1)
     return (
       <section aria-label="执行知识库扫描">
+        <h3>执行知识库扫描</h3>
         <Form layout="vertical" disabled initialValues={initialScanConfig}>
           <ScanConfig sourceReady />
         </Form>

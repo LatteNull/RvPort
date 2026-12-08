@@ -57,6 +57,15 @@ describe('authStore', () => {
     expect(getMe).not.toHaveBeenCalled()
   })
 
+  it('validates a fresh session with the server and keeps the user in memory only', async () => {
+    getMe.mockResolvedValueOnce(user)
+    await expect(useAuthStore.getState().ensureSession()).resolves.toEqual(user)
+    expect(getMe).toHaveBeenCalledOnce()
+    expect(localStorage.getItem('auth-storage')).toBeNull()
+    useAuthStore.getState().logout()
+    expect(localStorage.getItem('auth-storage')).toBeNull()
+  })
+
   it('clears the user when a session refresh fails', async () => {
     getMe.mockRejectedValue(new Error('unauthorized'))
 

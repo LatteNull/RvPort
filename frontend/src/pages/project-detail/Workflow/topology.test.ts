@@ -32,7 +32,7 @@ describe('图 1 拓扑', () => {
         source: 'manual',
         target: 'assets',
         targetHandle: 'top',
-        label: '重新提交源码'
+        label: '源码已更新，请重新确认分析基线'
       })
     ])
     expect(canvasStagePositions.project.y).toBe(canvasStagePositions.manual.y)
@@ -66,6 +66,16 @@ describe('图 1 拓扑', () => {
         .filter(({ target }) => target === 'assessment-input')
         .map(({ source }) => source)
     ).toEqual(supplementary)
+    for (const target of ['memory-order-analysis', 'floating-point-analysis']) {
+      expect(workflowStages.find((stage) => stage.id === target)?.prerequisiteIds).toEqual([
+        'assets'
+      ])
+      expect(
+        workflowEdges
+          .filter((edge) => edge.target === target && edge.relation === 'required')
+          .map((edge) => edge.source)
+      ).toEqual(['assets'])
+    }
     expect(workflowStages.find(({ id }) => id === 'report')?.prerequisiteIds).toEqual([])
   })
 

@@ -1,4 +1,24 @@
-// 浏览器存储不可用时，认证和表单仍可在当前页面生命周期内使用。
+const legacyProjectKeyPrefixes = [
+  'rvport:assessment-workspace-generated:',
+  'rvport:assessment-workspace-confirmed:',
+  'rvport:assessment-workspace:',
+  'rvport:manual-repair-reverts:'
+]
+
+export function clearLegacyLocalStorage(): void {
+  try {
+    const storage = window.localStorage
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    for (const key of keys) {
+      if (key && (key === 'auth-storage' || legacyProjectKeyPrefixes.some((p) => key.startsWith(p)))) {
+        storage.removeItem(key)
+      }
+    }
+  } catch {
+    // 浏览器限制存储访问时，仍允许应用正常启动。
+  }
+}
+
 export const safeLocalStorage = {
   getItem(key: string): string | null {
     try {

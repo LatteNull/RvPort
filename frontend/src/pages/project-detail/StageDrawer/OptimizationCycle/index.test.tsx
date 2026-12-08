@@ -183,7 +183,9 @@ describe('Optimization cycle drawer', () => {
     mockCurrentCycle(null, 'EMPTY', false)
     const { onStageChange } = renderDrawer()
 
-    expect(await screen.findByText('暂不能查看优化闭环')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /当前源码.*未导入或未激活/ })
+    ).toBeInTheDocument()
     expect(screen.getByText('当前源码')).toBeInTheDocument()
     expect(screen.getByText('未导入或未激活')).toBeInTheDocument()
     await userEvent.setup().click(await screen.findByRole('button', { name: '前往源码管理' }))

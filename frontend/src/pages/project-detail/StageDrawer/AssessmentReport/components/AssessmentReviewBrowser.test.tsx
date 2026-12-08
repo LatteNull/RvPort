@@ -596,6 +596,23 @@ describe('real report review workbench', () => {
     expect(screen.queryByLabelText('报告清单操作')).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '选择本页' })).not.toBeInTheDocument()
   })
+  it('keeps the historical problem list visible without repeating the read-only notice', async () => {
+    api.getAssessmentReviewItems.mockResolvedValue(
+      createReviewPage({
+        writable: false,
+        contextValid: false,
+        readOnlyReason: 'REPORT_CONTEXT_CHANGED'
+      })
+    )
+    renderWithQueryClient(
+      <AssessmentReviewBrowser reportId="report-1" sourceRevisionId="source-1" readOnly />
+    )
+    await screen.findByTestId('fixed-source')
+    const list = within(screen.getByRole('region', { name: '报告全部问题' }))
+    expect(list.getByText('问题列表')).toBeVisible()
+    expect(list.getByRole('searchbox', { name: '搜索报告问题' })).toBeEnabled()
+    expect(screen.queryByText('迁移上下文已变化，本报告只读。')).not.toBeInTheDocument()
+  })
   it('uses consistent review colors and shows one tree status with to-fix priority', async () => {
     const item = createReviewItem({ title: '优先级问题', reviewState: 'TO_FIX' })
     api.getAssessmentReviewItems.mockResolvedValue(createReviewPage({ items: [item] }))

@@ -14,6 +14,7 @@ import { assessmentReviewQueryKeys } from './assessmentReviewQueryKeys'
 import { setProjectTaskEventsConnected } from './projectTaskEventConnection'
 import { projectCurrentContextDependentQueryKeys, projectQueryKeys } from './queryKeys'
 import { sourceWorkspaceQueryKeys } from './sourceWorkspaceQueryKeys'
+import { appendTaskActivity } from './taskActivity'
 
 const TERMINAL_TASK_EVENTS = [
   'task.succeeded',
@@ -47,6 +48,7 @@ interface ProjectTaskEvent {
   changedFields?: string[]
   id?: number
   message?: string | null
+  occurredAt?: string | null
   progress?: number | null
   projectId?: string
   resource?: {
@@ -406,7 +408,8 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
           refreshDomainQueries(
             [
               sourceWorkspaceQueryKeys.history(projectId),
-              projectQueryKeys.readinessPrefix(projectId)
+              projectQueryKeys.readinessPrefix(projectId),
+              assessmentReviewQueryKeys.project(projectId)
             ],
             false
           )
@@ -424,6 +427,30 @@ export function useProjectTaskEvents(projectId?: string, initialEventCursor?: nu
         }
 
         if (!taskEvent.stageId) return
+
+        if (
+          eventType === 'task.progress' &&
+          eventId !== null &&
+          taskEvent.taskId &&
+          taskEvent.occurredAt &&
+          typeof taskEvent.message === 'string' &&
+          taskEvent.message.trim() &&
+          (taskEvent.stageId === 'kb-scan' ||
+            taskEvent.taskType === 'REPORT_GENERATE' ||
+            taskEvent.taskType === 'AI_MIGRATION')
+        ) {
+          const update = {
+            id: eventId,
+            date: taskEvent.occurredAt,
+            message: taskEvent.message,
+            progress: taskEvent.progress
+          }
+          queryClient.setQueryData(
+            projectQueryKeys.taskActivity(projectId, taskEvent.taskId),
+            (updates: Parameters<typeof appendTaskActivity>[0]) =>
+              appendTaskActivity(updates, update)
+          )
+        }
 
         const terminal = isTerminalTaskEvent(eventType)
         if (terminal) notifyTerminalTask(eventType, taskEvent, eventId)

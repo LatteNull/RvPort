@@ -81,16 +81,11 @@ it.each(['source', 'environment'] as const)(
       pending = result.current.handleCreateScan()
     })
     await waitFor(() => expect(knowledgeApi.createProjectKnowledgeBaseScan).toHaveBeenCalledOnce())
-    act(() =>
-      client.setQueryData(
-        projectQueryKeys.readiness('project-1', 'kb'),
-        change === 'source' ? readiness('source-2') : readiness('source-1', 2)
-      )
-    )
+    const updatedReadiness = change === 'source' ? readiness('source-2') : readiness('source-1', 2)
+    vi.mocked(getProjectStageReadiness).mockResolvedValue(updatedReadiness)
+    act(() => client.setQueryData(projectQueryKeys.readiness('project-1', 'kb'), updatedReadiness))
     await waitFor(() =>
-      expect(result.current.readinessQuery.data?.context).toEqual(
-        change === 'source' ? readiness('source-2').context : readiness('source-1', 2).context
-      )
+      expect(result.current.readinessQuery.data?.context).toEqual(updatedReadiness.context)
     )
     expect(result.current.isCreating).toBe(false)
     const current = deferred<void>()
@@ -121,6 +116,19 @@ it.each(['source', 'environment'] as const)(
     client.clear()
   }
 )
+
+it('does not submit when the fresh readiness response identifies a different source', async () => {
+  const { result } = setup()
+  act(() => result.current.showConfig())
+  await waitFor(() => expect(result.current.sourceReady).toBe(true))
+  vi.spyOn(result.current.form, 'validateFields').mockResolvedValue(initialScanConfig)
+  vi.mocked(getProjectStageReadiness).mockResolvedValue(readiness('source-2'))
+  await act(async () => {
+    await result.current.handleCreateScan()
+  })
+  expect(knowledgeApi.createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
+  expect(result.current.view.type).toBe('config')
+})
 
 it.each(['source', 'environment'] as const)(
   'does not send a scan whose %s context changes during form validation',

@@ -73,11 +73,13 @@ export function getProjectTask(taskId: string, config?: { suppressErrorToast?: b
 
 export function getProjectTaskLogContent(
   taskId: string,
-  params: { lines?: number; offset?: number; type: ProjectTaskLogContentType }
+  params: { lines?: number; offset?: number; type: ProjectTaskLogContentType },
+  config?: { signal?: AbortSignal; suppressErrorToast?: boolean }
 ) {
   const offsetKey = `${params.type}Offset`
 
   return request.get<ProjectTaskLogContentResponse>(`/tasks/${taskId}/log-content`, {
+    ...config,
     params: {
       types: params.type,
       lines: params.lines,

@@ -57,6 +57,8 @@ describe('Project description submission', () => {
     expect(updateProject).not.toHaveBeenCalled()
     const next = vi.fn()
     view.rerender(tree(next))
+    expect(screen.getByRole('button', { name: '进入源码管理' })).toHaveClass('ant-btn-primary')
+    expect(screen.getByRole('button', { name: '进入环境管理' })).not.toHaveClass('ant-btn-primary')
     fireEvent.click(screen.getByRole('button', { name: '进入环境管理' }))
     fireEvent.click(screen.getByRole('button', { name: '进入源码管理' }))
     expect(next.mock.calls).toEqual([['env'], ['assets']])

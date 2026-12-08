@@ -37,7 +37,10 @@ describe('test record detail bindings', () => {
       <TestRecordDetail test={createAutomatedTest()} onTaskCompleted={firstCallback} />
     )
     expect(screen.getByText('/workspace/source')).toBeInTheDocument()
+    expect(screen.queryByText('通过')).not.toBeInTheDocument()
     const next = createAutomatedTest({
+      passedCount: 12,
+      failedCount: 0,
       id: 'test-next',
       taskId: 'task-next',
       status: 'SUCCEEDED',
@@ -50,7 +53,9 @@ describe('test record detail bindings', () => {
     expect(screen.queryByText('task-source')).not.toBeInTheDocument()
     expect(screen.queryByText('/workspace/source')).not.toBeInTheDocument()
     expect(screen.getByText('/workspace/next')).toBeInTheDocument()
-    expect(screen.getByText('0')).toBeInTheDocument()
+    expect(screen.getByText('通过').nextElementSibling).toHaveTextContent('12')
+    expect(screen.getByText('失败').nextElementSibling).toHaveTextContent('0')
+    expect(screen.getByText('退出码').nextElementSibling).toHaveTextContent('0')
     expect(screen.getByText('task-next')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '任务结束' }))
     expect(secondCallback).toHaveBeenCalledOnce()

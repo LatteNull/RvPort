@@ -12,6 +12,7 @@ interface ContentStateProps {
   compact?: boolean
   description?: ReactNode
   details?: ReactNode
+  standalone?: boolean
   kind?: 'empty' | 'error' | 'filtered' | 'loading'
 }
 
@@ -22,6 +23,7 @@ export default function ContentState({
   compact = false,
   description = '暂无数据',
   details,
+  standalone = false,
   kind = 'empty'
 }: ContentStateProps) {
   const loading = kind === 'loading'
@@ -30,7 +32,12 @@ export default function ContentState({
       aria-busy={loading || undefined}
       aria-label={typeof description === 'string' ? description : undefined}
       aria-live="polite"
-      className={clsx(styles.state, compact && styles.compact, className)}
+      className={clsx(
+        styles.state,
+        compact && styles.compact,
+        standalone && styles.standalone,
+        className
+      )}
       data-state={kind}
       role={kind === 'error' ? 'alert' : 'status'}
     >

@@ -1,7 +1,8 @@
-import { ReloadOutlined } from '@ant-design/icons'
-import { Alert, Button, Tooltip } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
+import { Alert, Button } from 'antd'
 
 import ContentState from '@/components/ContentState'
+import { WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
 import StageSurface from '../components/StageSurface'
 import type { StageDrawerProps } from '../types'
@@ -23,8 +24,8 @@ export default function Assets({
   const content = (
     <AssetsOverview
       artifact={drawer.artifact}
-      canImport={drawer.canImport}
       gitForm={drawer.gitForm}
+      gitSyncInput={drawer.gitSyncInput}
       isEditing={drawer.isEditing}
       isSaving={drawer.isUploading || drawer.isUpdatingGit}
       managed={Boolean(drawer.workspace && drawer.workspace.state !== 'UNINITIALIZED')}
@@ -33,7 +34,6 @@ export default function Assets({
       onCancel={drawer.resetSourceInput}
       onGitSubmit={drawer.handleGitUpdate}
       onSourceModeChange={drawer.setSourceMode}
-      onStartUpdate={drawer.startSourceUpdate}
       onUploadSubmit={drawer.handleUpload}
       sourceMode={drawer.view}
       uploadForm={drawer.uploadForm}
@@ -45,18 +45,16 @@ export default function Assets({
       afterOpenChange={(open) => {
         if (!open) drawer.resetSourceInput()
       }}
-      extra={
-        <Tooltip title="刷新">
-          <Button
-            aria-label="刷新"
-            icon={<ReloadOutlined />}
-            loading={drawer.isFetching}
-            type="text"
-            onClick={() => void drawer.refetch()}
-          />
-        </Tooltip>
+      refresh={{ label: '刷新', loading: drawer.isFetching, onClick: () => void drawer.refetch() }}
+      size={
+        drawer.isEditing || (drawer.workspace?.state === 'UNINITIALIZED' && !drawer.artifact)
+          ? WORKFLOW_DRAWER_WIDTHS.standard
+          : drawer.workspace
+            ? WORKFLOW_DRAWER_WIDTHS.wide
+            : undefined
       }
       loading={drawer.isLoading}
+      styles={{ body: { display: 'flex', flexDirection: 'column' } }}
       title={<AssetsTitle stage={stage} />}
       visible={visible}
       onClose={onClose}
@@ -75,6 +73,19 @@ export default function Assets({
           <SourceWorkspacePanel
             key={projectId}
             projectId={projectId}
+            editingSource={drawer.isEditing}
+            importAction={
+              drawer.canImport && !drawer.isEditing ? (
+                <Button
+                  disabled={drawer.isImportPending || drawer.isUpdatingGit || drawer.isUploading}
+                  icon={<PlusOutlined aria-hidden />}
+                  type="text"
+                  onClick={drawer.startSourceUpdate}
+                >
+                  新增源码版本
+                </Button>
+              ) : undefined
+            }
             revisionId={drawer.artifact?.id}
             workspace={drawer.workspace}
             visible={visible}
