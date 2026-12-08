@@ -29,7 +29,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -333,7 +332,7 @@ class AiMigrationVerifyFixServiceTests {
 
     @Test
     void publishFixRejectsPatchConflictAsSourceWorkspaceChangedBeforeClaimingLease() throws Exception {
-        // 项目 head 树与补丁基线分叉（人工编辑先行）：预检失败 409，租约未领取
+        // 项目 head 树与补丁基线分叉（人工编辑先行）：正向与反向预检均失败 → 409，租约未领取
         String verifiedHead = commitRunRepoWithSourceTree(migrationRunId, "original\n", "fixed\n");
         Path importSource = Files.createTempDirectory(tempDir, "diverged-");
         Files.createDirectories(importSource.resolve("source"));
@@ -380,25 +379,29 @@ class AiMigrationVerifyFixServiceTests {
     }
 
     @Test
-    void publishFixMapsNoChangesReplayWithoutDuplicateCommit() throws Exception {
-        // 重复发布：补丁应用后与项目 head 一致 → publish 返回 NO_CHANGES 形态（无重复提交）
+    void publishFixReplayWithFixAlreadyInHeadReturnsIdempotentSuccessWithoutClaim() throws Exception {
+        // 真实重放路径（fix round 1）：此前发布过、head 未再推进 → 正向 --check 失败但反向 --check
+        // 命中（补丁已应用）→ 幂等成功（published=true + 既有 head），不领租约不重发布
         String verifiedHead = commitRunRepoWithSourceTree(migrationRunId, "original\n", "fixed\n");
-        SourceWorkspace workspace = workspace();
+        // 项目 head 已含修复内容（与补丁后状态一致）
+        Path importSource = Files.createTempDirectory(tempDir, "already-fixed-");
+        Files.createDirectories(importSource.resolve("source"));
+        Files.writeString(importSource.resolve("source/a.c"), "fixed\n");
+        String fixedHead = projectGit.prepare(projectRepo, importSource.resolve("source"), baselineCommit,
+                "AI 构建验证修复 / Verify reflow fix").commit();
+        SourceWorkspace workspace = new SourceWorkspace(projectId, "ARCHIVE", baselineCommit, baselineCommit,
+                fixedHead, UUID.randomUUID(), UUID.randomUUID(), SourceWorkspace.State.BASELINE_PENDING, 4, 1, 2,
+                projectRepo.toString());
         mockHappyPath(verifiedHead, workspace);
-        SourceRepairSession claimed = new SourceRepairSession(UUID.randomUUID(), projectId, taskCreatorId,
-                verifyTaskId, null, SourceRepairSession.Kind.VERIFY_REPAIR, baselineCommit, 4, 3,
-                SourceRepairSession.Status.ACTIVE, OffsetDateTime.now().plusMinutes(15), "unused");
-        when(leases.claimVerifyRepair(any(), any(), any(), any(), anyLong(), any())).thenReturn(claimed);
-        when(publications.publish(eq(claimed), any(), any(), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(new HashMap<>(Map.of("status", "NO_CHANGES", "commit", baselineCommit,
-                        "sourceRevisionId", UUID.randomUUID().toString())));
 
         Map<String, Object> response = service.publishFix(verifyRunId, actorId, false);
 
         assertThat(response.get("published")).isEqualTo(Boolean.TRUE);
-        assertThat(response.get("projectCommit")).isEqualTo(baselineCommit);
+        assertThat(response.get("projectCommit")).isEqualTo(fixedHead);
         assertThat(response.get("message")).asString().isNotBlank();
-        verify(publications).publish(eq(claimed), any(), any(), anyString(), anyString(), anyString(), anyString());
+        // 幂等成功不产生任何写副作用
+        verify(leases, never()).claimVerifyRepair(any(), any(), any(), any(), anyLong(), any());
+        verify(publications, never()).publish(any(), any(), any(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

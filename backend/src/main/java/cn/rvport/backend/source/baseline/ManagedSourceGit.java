@@ -94,6 +94,23 @@ public class ManagedSourceGit {
         }
     }
 
+    /**
+     * 补丁是否已经应用过（fix round 1 幂等判定）：对目录内容做 {@code git apply --check --reverse}
+     * ——反向补丁可套用即目录内容等于"补丁后"状态。返回 false 不区分"未应用/分叉"，调用方仍以
+     * 正向 apply 的结果为准。
+     */
+    public boolean patchApplied(Path directory,byte[] patch) {
+        try {
+            git.run(null,patch,(int)Math.min(MAX_TREE_BYTES,Integer.MAX_VALUE),
+                    "-C",directory.toAbsolutePath().normalize().toString(),
+                    "apply","--check","--reverse","--whitespace=nowarn","-");
+            return true;
+        } catch(IllegalStateException failure) {
+            if("SOURCE_GIT_FAILED".equals(failure.getMessage())) return false;
+            throw failure;
+        }
+    }
+
     /** 运行 Git 的 source 子树是项目发布的唯一代码输入；拒绝用户 revision 表达式。 */
     public String runSourceTree(Path repository,String commit) {
         SourceWorkspace.requireCommit(commit);

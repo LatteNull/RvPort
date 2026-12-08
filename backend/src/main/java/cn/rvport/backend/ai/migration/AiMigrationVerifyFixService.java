@@ -8,6 +8,7 @@ import cn.rvport.backend.source.baseline.SourcePublicationService;
 import cn.rvport.backend.source.baseline.SourceRepairSession;
 import cn.rvport.backend.source.baseline.SourceWorkspace;
 import cn.rvport.backend.source.baseline.SourceWorkspaceRepository;
+import cn.rvport.backend.task.TaskErrorCode;
 import cn.rvport.backend.task.TaskService;
 import cn.rvport.backend.task.TaskView;
 import java.io.IOException;
@@ -79,7 +80,8 @@ public class AiMigrationVerifyFixService {
      *
      * <p>快进守卫语义：项目 head 在物化与租约领取之间变化会被 requireExpected 拒绝（409），
      * 领取后租约冻结 head 直至 publish 提交。幂等键 {@code verify-fix-{verifyRunId}-{headCommit}}：
-     * 重复发布时补丁内容与 head 一致 → publish 走 NO_CHANGES，不产生重复提交。
+     * 重复发布走补丁已应用识别——正向 --check 失败后做反向 --check（fix round 1），反向可套用即
+     * 补丁内容已在项目 head 中，直接幂等成功返回（published=true + 既有 head），不领取租约。
      */
     public Map<String, Object> publishFix(UUID verifyRunId, UUID actorUserId, boolean superAdmin) throws IOException {
         AiMigrationVerifyRunView run = locate(verifyRunId, actorUserId, superAdmin);
@@ -95,7 +97,7 @@ public class AiMigrationVerifyFixService {
         // 发布资格判定不继承 fixDiff 的 fail-open：仓库损坏在此显式 409（Task 3 交接约束①）
         FixDiffView fix = gateway.requireFixPatch(run);
         if (!fix.hasFixes()) {
-            throw new ApiException(HttpStatus.CONFLICT, "AI_MIGRATION_VERIFY_NO_FIX_TO_PUBLISH",
+            throw new ApiException(HttpStatus.CONFLICT, TaskErrorCode.AI_MIGRATION_VERIFY_NO_FIX_TO_PUBLISH,
                     "该验证没有可发布的修复 / No fix to publish for this verification");
         }
         SourceWorkspace workspace = workspaces.find(run.projectId())
@@ -110,16 +112,30 @@ public class AiMigrationVerifyFixService {
         Path work = Files.createTempDirectory(repository.toAbsolutePath().getParent(), "verify-fix-");
         try {
             Path source = work.resolve("source");
+            byte[] patch = fix.patch().getBytes(StandardCharsets.UTF_8);
             // 物化项目 head 树（bare 仓库对象读取；快进守卫的比对基准）
             String headTree = projectGit.tree(repository, workspace.headCommit());
             projectGit.materialize(repository, headTree, source);
-            // 预检在租约领取之前：补丁不适用（head 已推进）即 409，不产生租约副作用
-            projectGit.applyPatch(work, fix.patch().getBytes(StandardCharsets.UTF_8), true);
+            // 预检在租约领取之前：失败即 409 或幂等成功，不产生租约副作用
+            if (!appliesClean(projectGit, work, patch)) {
+                // 补丁已应用（反向 --check 命中）= 此前发布过且 head 未再推进 → 幂等成功，
+                // 不重复提交也不领取租约；反之为真实分叉（人工先行推进）→ 409。
+                if (projectGit.patchApplied(work, patch)) {
+                    LinkedHashMap<String, Object> response = new LinkedHashMap<>();
+                    response.put("published", Boolean.TRUE);
+                    response.put("projectCommit", workspace.headCommit());
+                    response.put("message",
+                            "修复内容已存在于项目工作区，未重复提交 / Fix already present; no new commit created");
+                    return response;
+                }
+                throw new ApiException(HttpStatus.CONFLICT, "SOURCE_WORKSPACE_CHANGED",
+                        "项目工作区已变化，修复补丁不再适用 / Project workspace changed; the fix patch no longer applies");
+            }
             SourceRepairSession session = leases.claimVerifyRepair(run.projectId(), taskCreator, run.taskId(),
                     workspace.headCommit(), workspace.version(), JSONB.valueOf(IDENTITY_MAPPER.writeValueAsString(
                             Map.of("verifyRunId", verifyRunId.toString(), "fixHead", fix.headRef()))));
             // 租约已冻结 head：实际应用补丁后经 publish 原子提交
-            projectGit.applyPatch(work, fix.patch().getBytes(StandardCharsets.UTF_8), false);
+            projectGit.applyPatch(work, patch, false);
             Map<String, Object> published = publications.publish(session, null, source, idempotencyKey, requestHash,
                     "AI 构建验证修复 / Verify reflow fix", "Verify reflow fix");
             if ("PUBLISHED".equals(published.get("status"))) {
@@ -129,7 +145,7 @@ public class AiMigrationVerifyFixService {
                 response.put("sourceRevisionId", String.valueOf(published.get("sourceRevisionId")));
                 return response;
             }
-            // NO_CHANGES：补丁内容与项目 head 一致（重放/重复发布），租约已由 publish 释放
+            // NO_CHANGES：补丁内容与项目 head 一致（并发下租约竞争窗口内的重复发布），租约已由 publish 释放
             LinkedHashMap<String, Object> response = new LinkedHashMap<>();
             response.put("published", Boolean.TRUE);
             response.put("projectCommit", String.valueOf(published.get("commit")));
@@ -137,6 +153,17 @@ public class AiMigrationVerifyFixService {
             return response;
         } finally {
             deleteTree(work);
+        }
+    }
+
+    /** 正向预检；失败转 409 由调用方按"已应用/真实分叉"分流（409 面不吞掉已应用形态）。 */
+    private static boolean appliesClean(ManagedSourceGit git, Path work, byte[] patch) {
+        try {
+            git.applyPatch(work, patch, true);
+            return true;
+        } catch (ApiException failure) {
+            if (!"SOURCE_WORKSPACE_CHANGED".equals(failure.code())) throw failure;
+            return false;
         }
     }
 

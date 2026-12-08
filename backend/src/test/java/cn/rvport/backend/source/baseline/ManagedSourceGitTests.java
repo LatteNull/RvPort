@@ -144,4 +144,19 @@ class ManagedSourceGitTests {
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SOURCE_WORKSPACE_CHANGED");
         assertThat(Files.readString(root.resolve("outside"))).isEqualTo("secret\n");
     }
+
+    @Test void patchAppliedDistinguishesAlreadyPatchedFromOriginalOrDiverged() throws Exception {
+        String patch="diff --git a/source/a.c b/source/a.c\nindex 1111111..2222222 100644\n"
+                +"--- a/source/a.c\n+++ b/source/a.c\n@@ -1 +1 @@\n-original\n+fixed\n";
+        Path fresh=Files.createDirectory(root.resolve("fresh"));
+        Files.createDirectories(fresh.resolve("source"));Files.writeString(fresh.resolve("source/a.c"),"original\n");
+        assertThat(git.patchApplied(fresh,patch.getBytes(StandardCharsets.UTF_8))).isFalse();
+        Path patched=Files.createDirectory(root.resolve("patched"));
+        Files.createDirectories(patched.resolve("source"));Files.writeString(patched.resolve("source/a.c"),"fixed\n");
+        assertThat(git.patchApplied(patched,patch.getBytes(StandardCharsets.UTF_8))).isTrue();
+        // 人工分叉内容：正反向都套不上 → false（区分不出"未应用"，调用方以正向 apply 为准）
+        Path diverged=Files.createDirectory(root.resolve("diverged"));
+        Files.createDirectories(diverged.resolve("source"));Files.writeString(diverged.resolve("source/a.c"),"edited\n");
+        assertThat(git.patchApplied(diverged,patch.getBytes(StandardCharsets.UTF_8))).isFalse();
+    }
 }
