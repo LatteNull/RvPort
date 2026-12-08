@@ -41,7 +41,9 @@ public class TaskRetryPolicy {
             TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID,
             TaskErrorCode.AI_MIGRATION_VERIFY_TIMED_OUT,
             TaskErrorCode.AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED,
-            TaskErrorCode.AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE
+            TaskErrorCode.AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE,
+            // 零改动迁移发起即拒（修订 1）：资格由仓库谱系判定，重跑结果相同。
+            TaskErrorCode.AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY
     );
 
     public boolean shouldRetry(String errorCode) {

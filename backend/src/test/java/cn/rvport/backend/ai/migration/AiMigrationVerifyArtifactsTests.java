@@ -151,7 +151,7 @@ class AiMigrationVerifyArtifactsTests {
     }
 
     private AiMigrationVerifyInput input() {
-        return new AiMigrationVerifyInput(projectId, verifyRunId, migrationRunId);
+        return new AiMigrationVerifyInput(projectId, verifyRunId, migrationRunId, null);
     }
 
     /** 迁移 run 仓库（workspaceRoot/runs/{migrationRunId}），output/verify 子目录按需造假。 */

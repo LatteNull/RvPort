@@ -137,13 +137,14 @@ public class AiMigrationVerifyRuntime {
                 AiMigrationVerifyArtifacts.StoredResult stored = storeArtifacts(run, attemptStartStatus,
                         workspace, context);
                 context.publish(() -> {
-                    verifyRepository.finish(run.id(), "SUCCEEDED", summaryOf(verdict, stored.reportSkipped()));
+                    verifyRepository.finish(run.id(), "SUCCEEDED",
+                            summaryOf(verdict, stored.reportSkipped(), input.verifiedHead()));
                     return null;
                 });
             } else {
                 // FAIL 时技能同样写了 verify_result.json：失败路径仍入库结论文件供前端展示与排障
                 storeResultArtifactQuietly(run, workspace, context);
-                finishFailed(run.id(), context, verdict);
+                finishFailed(run.id(), context, verdict, input.verifiedHead());
                 // errorCode 经 Validator 规范化：AI_MIGRATION_VERIFY_* 注册常量或收敛形态
                 // （FAIL: <原因> 原文保留在 summary.failureReason，不外泄进任务 error 字段）。
                 throw new TaskExecutionException(AiMigrationVerifyResultValidator.errorCodeOf(verdict),
@@ -154,15 +155,15 @@ public class AiMigrationVerifyRuntime {
         } catch (IOException failure) {
             context.log(TaskLogType.STDERR,
                     "VERIFY_IO_FAILURE " + failure.getClass().getName() + ": " + failure.getMessage());
-            finishFailed(run.id(), context, failure.getMessage());
+            finishFailed(run.id(), context, failure.getMessage(), input.verifiedHead());
             throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED,
                     "构建验证执行失败 / Verification execution failed: " + failure.getMessage(), failure);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
-            finishFailed(run.id(), context, "构建验证被中断");
+            finishFailed(run.id(), context, "构建验证被中断", input.verifiedHead());
             throw new TaskExecutionException(TaskErrorCode.HANDLER_FAILED, "构建验证被中断", failure);
         } catch (RuntimeException failure) {
-            finishFailed(run.id(), context, failure.getMessage());
+            finishFailed(run.id(), context, failure.getMessage(), input.verifiedHead());
             throw failure;
         }
     }
@@ -242,10 +243,14 @@ public class AiMigrationVerifyRuntime {
         return result;
     }
 
-    /** SUCCEEDED summary：判定结论与用例统计进库供前端摘要卡展示；roundsExceeded 为盲区告警。 */
+    /**
+     * SUCCEEDED summary：判定结论与用例统计进库供前端摘要卡展示；roundsExceeded 为盲区告警；
+     * verifiedHead 为发起时的 run 仓库 HEAD 指纹（修订 1：修复通道据此定位 pi 的修复提交）。
+     */
     private static Map<String, Object> summaryOf(AiMigrationVerifyResultValidator.Verdict verdict,
-            boolean reportSkipped) {
+            boolean reportSkipped, String verifiedHead) {
         Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("verifiedHead", verifiedHead);
         summary.put("verifyStatus", verdict.verifyStatus());
         summary.put("verifyPartial", verdict.partial());
         summary.put("finalLine", verdict.finalLine());
@@ -297,8 +302,9 @@ public class AiMigrationVerifyRuntime {
 
     /** 失败终态回写：finalLine/failureReason 进 summary 供前端展示与排障；回写失败不掩盖原始异常。 */
     private void finishFailed(UUID verifyRunId, TaskExecutionContext context,
-            AiMigrationVerifyResultValidator.Verdict verdict) {
+            AiMigrationVerifyResultValidator.Verdict verdict, String verifiedHead) {
         Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("verifiedHead", verifiedHead);
         summary.put("finalLine", verdict.finalLine());
         summary.put("failureReason", verdict.failureReason());
         try {
@@ -312,8 +318,10 @@ public class AiMigrationVerifyRuntime {
     }
 
     /** 失败终态回写（无 Verdict 上下文的执行链失败）：failureReason 承载异常信息。 */
-    private void finishFailed(UUID verifyRunId, TaskExecutionContext context, String failureReason) {
+    private void finishFailed(UUID verifyRunId, TaskExecutionContext context, String failureReason,
+            String verifiedHead) {
         Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("verifiedHead", verifiedHead);
         summary.put("failureReason", failureReason);
         try {
             context.publish(() -> {

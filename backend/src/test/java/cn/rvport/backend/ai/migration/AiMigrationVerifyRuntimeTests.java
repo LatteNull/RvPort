@@ -145,7 +145,11 @@ class AiMigrationVerifyRuntimeTests {
     }
 
     private AiMigrationVerifyInput input() {
-        return new AiMigrationVerifyInput(projectId, verifyRunId, migrationRunId);
+        return input(null);
+    }
+
+    private AiMigrationVerifyInput input(String verifiedHead) {
+        return new AiMigrationVerifyInput(projectId, verifyRunId, migrationRunId, verifiedHead);
     }
 
     /** 容器执行成功剧本：写 T1 样例 verify_result.json，返回 DONE 合同行。 */
@@ -232,7 +236,7 @@ class AiMigrationVerifyRuntimeTests {
                 eq(attemptId), any(Path.class), any(), any(Path.class)))
                 .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nDONE", "", "pi events...\nDONE"));
 
-        runtime.verify(input(), context);
+        runtime.verify(input("f".repeat(40)), context);
 
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
@@ -247,6 +251,37 @@ class AiMigrationVerifyRuntimeTests {
                 .containsEntry("skippedCases", 0)
                 .containsEntry("reportSkipped", true) // 未造假 test/ 报告目录 → 跳过记录进 summary
                 .doesNotContainKey("roundsExceeded");
+        // 修订 1：发起时的 run 仓库 HEAD 指纹从任务输入透传进 summary
+        assertThat(summaryCaptor.getValue()).containsEntry("verifiedHead", "f".repeat(40));
+    }
+
+    @Test
+    void verifyFinishFailedSummaryCarriesVerifiedHeadFromInput() throws Exception {
+        // 修订 1：FAILED 侧 summary 同样携带 verifiedHead（修复通道定位用，两侧一致）
+        when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
+        when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
+        when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
+                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nFAIL: SCAN_RESULT_MISSING", "",
+                        "pi events...\nFAIL: SCAN_RESULT_MISSING"));
+
+        assertThatThrownBy(() -> runtime.verify(input("e".repeat(40)), context))
+                .isInstanceOfSatisfying(TaskExecutionException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo("AI_MIGRATION_VERIFY_OUTPUT_INVALID"));
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<Map<String, Object>> summaryCaptor = ArgumentCaptor.forClass((Class) Map.class);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"), summaryCaptor.capture());
+        assertThat(summaryCaptor.getValue())
+                .containsEntry("verifiedHead", "e".repeat(40))
+                .containsEntry("finalLine", "FAIL: SCAN_RESULT_MISSING");
+        // 旧输入（无 verifiedHead 键）→ summary 键为 null，不阻塞终态回写
+        org.mockito.Mockito.clearInvocations(verifyRepository);
+        assertThatThrownBy(() -> runtime.verify(input(), context))
+                .isInstanceOf(TaskExecutionException.class);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<Map<String, Object>> legacyCaptor = ArgumentCaptor.forClass((Class) Map.class);
+        verify(verifyRepository).finish(eq(verifyRunId), eq("FAILED"), legacyCaptor.capture());
+        assertThat(legacyCaptor.getValue()).containsEntry("verifiedHead", null);
     }
 
     @Test
@@ -400,12 +435,12 @@ class AiMigrationVerifyRuntimeTests {
                 .isInstanceOfSatisfying(TaskExecutionException.class,
                         ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));
         // projectId 与任务所属项目不一致
-        var crossProject = new AiMigrationVerifyInput(UUID.randomUUID(), verifyRunId, migrationRunId);
+        var crossProject = new AiMigrationVerifyInput(UUID.randomUUID(), verifyRunId, migrationRunId, null);
         assertThatThrownBy(() -> runtime.verify(crossProject, context))
                 .isInstanceOfSatisfying(TaskExecutionException.class,
                         ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));
         // projectId 为 null 同判非法
-        var nullProject = new AiMigrationVerifyInput(null, verifyRunId, migrationRunId);
+        var nullProject = new AiMigrationVerifyInput(null, verifyRunId, migrationRunId, null);
         assertThatThrownBy(() -> runtime.verify(nullProject, context))
                 .isInstanceOfSatisfying(TaskExecutionException.class,
                         ex -> assertThat(ex.errorCode()).isEqualTo(TaskErrorCode.INPUT_INVALID));

@@ -37,6 +37,8 @@ public final class TaskErrorCode {
     public static final String AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED = "AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED";
     /** 构建验证：迁移运行无可用 git 工作区（不可重试）。 */
     public static final String AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE = "AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE";
+    /** 构建验证：零改动迁移（无 ai-finish 产物提交或全 NO_WORK_NEEDED 条目）发起即拒（重跑结果相同，不可重试）。 */
+    public static final String AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY = "AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY";
 
     private TaskErrorCode() {
     }
