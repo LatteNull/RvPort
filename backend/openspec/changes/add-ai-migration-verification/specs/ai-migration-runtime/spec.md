@@ -53,3 +53,55 @@
 #### Scenario: 产物入库
 - **WHEN** 验证运行 SUCCEEDED
 - **THEN** 三类 artifactType（VERIFY_RESULT/VERIFY_SCAN_RESULT/VERIFY_REPORT）SHALL 全部入库并经既有产物下载链可获取
+
+### Requirement: 验证发起资格必须由迁移运行自身谱系判定并拦截零改动迁移
+
+验证发起资格 SHALL 由迁移运行仓库自身谱系判定而非冻结基线一致性：迁移产物提交（`ai-finish`）存在于 run 仓库历史且 `migration_result.json` 含至少一个 `DONE` 条目（全 `NO_WORK_NEEDED` 视为零改动）。零改动迁移（无产物提交或无 `DONE` 条目）SHALL 在发起时以业务错误 `AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY`（400，不可重试）拒绝。人工编辑导致的基线分叉 MUST NOT 锁死验证发起。发起 SHALL 记录当时 run 仓库 HEAD 指纹（`verifiedHead`）供执行摘要与修复通道定位新提交。
+
+#### Scenario: 零改动迁移（全 NO_WORK_NEEDED）
+- **WHEN** 迁移运行 `migration_result.json` 条目全部为 `NO_WORK_NEEDED`（或仓库无迁移产物提交）
+- **THEN** SHALL 返回 400 业务错误 `AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY`，不创建验证运行与任务
+
+#### Scenario: 人工编辑后仍可发起
+- **WHEN** 项目基线因人工编辑与迁移产物提交分叉，但 run 仓库谱系链（产物提交 + DONE 条目）完整
+- **THEN** SHALL 允许发起构建验证，不再以基线不一致拒绝
+
+#### Scenario: 发起记录谱系锚点
+- **WHEN** 验证发起成功
+- **THEN** SHALL 将当时 run 仓库 HEAD 指纹写入任务输入（`verifiedHead`）与执行摘要，git 读取失败时 MUST NOT 阻塞发起
+
+### Requirement: 验证修复必须可预览、可发布且幂等
+
+验证运行结束后，运行仓库内 `verifiedHead` 之后的新提交（reflow 修复）SHALL 可经 fix-diff 端点预览（base/head/files/patch）；SUCCEEDED 的验证运行 SHALL 可将修复补丁发布到项目工作区 head（VERIFY_REPAIR 租约 + patch-apply + 原子回灌），产生源码管理可见的 `VERIFY_REPAIR` 来源提交。发布 SHALL 幂等：补丁已应用（项目 head 未再推进）时重复发布 MUST NOT 产生重复提交，SHALL 幂等成功返回既有提交；项目工作区真实分叉（补丁不再适用且未应用）SHALL 以 409 `SOURCE_WORKSPACE_CHANGED` 拒绝；run 仓库不可读 SHALL 以 409 `AI_MIGRATION_VERIFY_FIX_UNAVAILABLE` 显式拒绝，MUST NOT 静默折算为无修复。
+
+#### Scenario: 修复 diff 预览
+- **WHEN** 对已结束的验证运行请求 fix-diff
+- **THEN** SHALL 返回 `verifiedHead..HEAD` 区间的 base/head/files/patch；无基线（旧运行）、HEAD 未前进或区间无文件时 SHALL 返回无修复形态（`hasFixes=false`）
+
+#### Scenario: 修复发布成功
+- **WHEN** 对 SUCCEEDED 且有修复的验证运行执行发布，项目工作区可干净套用补丁
+- **THEN** SHALL 经 VERIFY_REPAIR 租约将补丁应用到项目工作区 head 并原子回灌，返回发布提交；源码管理 SHALL 可见 `VERIFY_REPAIR` 来源记录
+
+#### Scenario: 重复发布幂等
+- **WHEN** 同一验证修复再次发布且补丁内容已存在于项目 head（无后续人工推进）
+- **THEN** SHALL 幂等成功返回既有项目提交（`published=true`），MUST NOT 产生重复提交或领取租约
+
+#### Scenario: 项目工作区分叉
+- **WHEN** 项目工作区已人工推进，修复补丁不再适用（正向预检失败且反向亦不命中）
+- **THEN** SHALL 返回 409 业务错误 `SOURCE_WORKSPACE_CHANGED`，不产生租约与提交副作用
+
+#### Scenario: 运行仓库不可读
+- **WHEN** 发布时 run 仓库损坏或修复基线不可达
+- **THEN** SHALL 返回 409 业务错误 `AI_MIGRATION_VERIFY_FIX_UNAVAILABLE`，MUST NOT 静默放行或静默拒绝
+
+### Requirement: 模型端点断流必须判可重试中断
+
+验证执行中模型端点断流时，agent 输出最后可见行为半截 pi 事件流片段（可解析 JSON 且含 `assistantMessageEvent` 字段；截断致解析失败时退化按原文标记扫描）SHALL 判可重试错误 `AI_MIGRATION_VERIFY_INTERRUPTED`（SHALL 进入重试策略放行范围），MUST NOT 判不可重试的输出无效；摘要中最终行 SHALL 截断保存。非 pi 事件形态的杂行 fail-closed 语义 MUST NOT 改变。
+
+#### Scenario: 半截 pi 事件流尾行
+- **WHEN** 容器退出且 stdout 最后一行为截断的 pi 事件 JSON 片段（含 `assistantMessageEvent` 标记）
+- **THEN** SHALL 判 FAILED/`AI_MIGRATION_VERIFY_INTERRUPTED`（可重试，重试策略放行），摘要记录截断后的最终行
+
+#### Scenario: 非 pi 形态杂行保持不可重试
+- **WHEN** 容器退出且最后一行为不含 pi 事件标记的可解析 JSON 或其他杂行
+- **THEN** SHALL 维持既有不可重试判定，MUST NOT 因本能力误放行
