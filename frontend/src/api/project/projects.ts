@@ -149,9 +149,9 @@ export function toProjectOverview(overview: BackendProjectOverview): ProjectOver
   }
 }
 
-export function getProjects(params: ProjectListParams) {
+export function getProjects(params: ProjectListParams, signal?: AbortSignal) {
   return request
-    .get<PageResponse<BackendProjectListItem>>('/projects', { params })
+    .get<PageResponse<BackendProjectListItem>>('/projects', { params, signal })
     .then((page): PageResponse<ProjectListItem> => ({
       ...page,
       items: page.items.map(toProjectListItem)

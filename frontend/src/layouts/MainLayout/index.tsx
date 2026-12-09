@@ -53,6 +53,8 @@ export default function MainLayout() {
     })
   }
 
+  if (!user) return <ContentState kind="loading" description="正在切换页面" compact />
+
   const menuItems: MenuProps['items'] = [
     {
       key: 'profile',

@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -40,8 +40,8 @@ function showLayout() {
           <Route path="/settings/profile" element={<h2>个人资料页</h2>} />
           <Route path="/settings/models" element={<h2>模型配置页</h2>} />
           <Route path="/admin/users" element={<h2>管理页</h2>} />
-          <Route path="/login" element={<h2>登录页</h2>} />
         </Route>
+        <Route path="/login" element={<h2>登录页</h2>} />
       </Routes>
     </MemoryRouter>
   )
@@ -71,6 +71,16 @@ describe('main layout account menu', () => {
     await actor.click(screen.getByRole('button', { name: '账户菜单' }))
     await actor.click(screen.getByText('管理中心'))
     expect(await screen.findByText('管理页')).toBeInTheDocument()
+  })
+
+  it('unmounts the private route as soon as the session ends, even before navigation', () => {
+    useAuthStore.getState().setUser(user)
+    showLayout()
+    expect(screen.getByRole('heading', { name: '项目列表' })).toBeVisible()
+    act(() => useAuthStore.getState().logout())
+    expect(screen.queryByRole('heading', { name: '项目列表' })).toBeNull()
+    act(() => useAuthStore.getState().setUser(user))
+    expect(screen.getByRole('heading', { name: '项目列表' })).toBeVisible()
   })
 
   it('keeps the session after rejected logout and clears it after success', async () => {

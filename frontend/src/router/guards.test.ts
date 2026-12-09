@@ -38,7 +38,7 @@ describe('route guards', () => {
     })
 
     await expect(requireAuth()).rejects.toMatchObject({ status: 302 })
-    expect(logout).toHaveBeenCalledOnce()
+    expect(logout).not.toHaveBeenCalled()
   })
 
   it('redirects an authenticated guest away from login', async () => {

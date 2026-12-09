@@ -77,7 +77,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return sessionPromise.promise
   },
   logout: () => {
-    advanceAuthSession()
     set({ user: null, sessionCheckedAt: Date.now() })
+    advanceAuthSession()
   }
 }))

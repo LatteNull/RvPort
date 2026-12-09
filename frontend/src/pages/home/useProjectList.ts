@@ -24,13 +24,16 @@ export function useProjectList(filters: ProjectListFilters) {
   const query = useInfiniteQuery({
     queryKey: projectListQueryKey(filters),
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      getProjects({
-        ...filters,
-        keyword: filters.keyword || undefined,
-        page: pageParam,
-        pageSize: PROJECT_PAGE_SIZE
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      getProjects(
+        {
+          ...filters,
+          keyword: filters.keyword || undefined,
+          page: pageParam,
+          pageSize: PROJECT_PAGE_SIZE
+        },
+        signal
+      ),
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined)
   })
   const projects = useMemo(
