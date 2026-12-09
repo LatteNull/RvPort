@@ -27,6 +27,6 @@ KB 扫描已能输出明确 inactive 的引用，但问题数仍包含它们，�
 ## Impact
 
 - 实现仅限 backend：KbScanRepository/Service、FindingListRequest、结果读模型、ReportInputSelectionPolicy、ReportReviewGenerationService、ReviewSnapshotFactory、ReportReviewRenderer 及相关测试和契约。
-- 工具侧配套为 [fix-branch-selection-proof-propagation](../../../../tools/kb-scanner/openspec/changes/archive/2026-12-08-fix-branch-selection-proof-propagation/proposal.md)，独立维护分类/summary/JSON/HTML 合同与门禁。本 change 不越界修改工具实现或主规格。
+- 工具侧配套为 [fix-branch-selection-proof-propagation](../../../../../tools/kb-scanner/openspec/changes/archive/2026-12-08-fix-branch-selection-proof-propagation/proposal.md)，独立维护分类/summary/JSON/HTML 合同与门禁。本 change 不越界修改工具实现或主规格。
 - 保持 dev，不修改前端、其他工具、仓库根规范、远程环境或当前用户测试部署；其他分析准入及构建/测试顺序不变。
 - 实施须包含 Docker 独立单元、整体及受影响模块行/分支至少 90%、至少 800 条大快照回归，以及配套工具新镜像的完整独立 Compose 验收。

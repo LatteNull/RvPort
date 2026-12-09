@@ -44,7 +44,7 @@ docker exec rvport-kb-candidate-gate mvn -o -B -s /opt/maven-cache/settings.xml 
 docker exec rvport-kb-candidate-gate mvn -o -B -s /opt/maven-cache/settings.xml '-Dmaven.repo.local=/opt/maven-cache/repository' antrun:run@require-coverage-artifacts
 ```
 
-最终执行日志 `unit-complete.log`；报告 [JaCoCo](../../../.migration-reports/kb-candidate-1204/jacoco/index.html)、[单元 XML](../../../.migration-reports/kb-candidate-1204/surefire-reports)、[覆盖率明细](../../../.migration-reports/kb-candidate-1204/coverage.json)。`source-hashes.json` 记录实际后端变更文件摘要。
+最终执行日志 `unit-complete.log`；报告 [JaCoCo](../../../../.migration-reports/kb-candidate-1204/jacoco/index.html)、[单元 XML](../../../../.migration-reports/kb-candidate-1204/surefire-reports)、[覆盖率明细](../../../../.migration-reports/kb-candidate-1204/coverage.json)。`source-hashes.json` 记录实际后端变更文件摘要。
 
 ## 真实 PostgreSQL 性能与语义
 
@@ -54,7 +54,7 @@ docker exec rvport-kb-candidate-gate mvn -o -B -s /opt/maven-cache/settings.xml 
 - 覆盖三类正常结构、缺失字段、JSON 字符串代替布尔、矛盾阻断、未知严重级别、活动/未知路径。
 - Java 与 SQL 分类逐项一致；ALL/CANDIDATES/EXCLUDED/HINTS 的全部分页、total、重复与遗漏均验证。
 - 预热后串行 10 次，每次执行 count/list/aggregate 三条查询；耗时毫秒 `[932,995,1066,1157,1298,1438,1485,1490,1644,1823]`，**p95=1823 ms < 2000 ms**。仅轻量行证据的对照场景 p95=48 ms。
-- SQL 与 `EXPLAIN (ANALYZE, BUFFERS)` 保存在 [database-large.log](../../../.migration-reports/kb-candidate-1204/database-large.log)。查询没有连接或重复提取共享大快照；不存在分页后过滤或读取整次结果再内存分页。
+- SQL 与 `EXPLAIN (ANALYZE, BUFFERS)` 保存在 [database-large.log](../../../../.migration-reports/kb-candidate-1204/database-large.log)。查询没有连接或重复提取共享大快照；不存在分页后过滤或读取整次结果再内存分页。
 
 测试入口为 `KbCandidateDatabaseTests`，显式设置 `RVPORT_KB_CANDIDATE_DB_TEST=true` 及专用数据库连接后，在 Docker 运行 `mvn ... '-Dtest=KbCandidateDatabaseTests' test`。集成结果不能代替上节默认单元门禁。
 
@@ -76,7 +76,7 @@ docker exec rvport-kb-candidate-client python /backend-tests/acceptance.py ai <�
 - 跨项目访问四个 view 均返回 404，不泄露计数。
 - 工具新 summary/HTML 仍属于独立工具 change，未在本轮实施；本轮消费其现有结构化结论并在 API 规范化计数。历史工具制品不回写，不宣称新工具投影已交付。
 
-最终证据为 `compose-build-complete.log`、`compose-up-complete.log`、`compose-standard-complete.log`、`compose-ai-complete.log`、`compose-standard.json`、`compose-ai.json`、`compose-health.jsonl`、`compose-services.log`，位于 [验收目录](../../../.migration-reports/kb-candidate-1204)。
+最终证据为 `compose-build-complete.log`、`compose-up-complete.log`、`compose-standard-complete.log`、`compose-ai-complete.log`、`compose-standard.json`、`compose-ai.json`、`compose-health.jsonl`、`compose-services.log`，位于 [验收目录](../../../../.migration-reports/kb-candidate-1204)。
 
 ## 异常处理与交付边界
 
@@ -113,3 +113,9 @@ docker image rm rvport-kb-backend-commit:1208
 本轮只复验当前版本的完整默认单元和覆盖率，没有重跑 PostgreSQL 性能、真实 Agent 或完整 Compose；上文对应记录仍是 12 月 4 日的验收事实，不冒充本轮结果。初次禁网运行因镜像未缓存 Maven clean 插件，在测试开始前失败；经用户允许，独立测试网络可联网下载依赖后通过。未连接现有数据库、远程环境或用户测试资源。
 
 本轮同步修正文档中的工具归档链接，清理六份文档末尾多余空行；没有修改业务逻辑。严格 change 校验和暂存空白检查通过。最终报告为 `unit-resumed.log`、`coverage.json`、`jacoco/index.html`、`surefire-reports/`；所有本次测试容器、专用网络和测试镜像均已删除。该后端 change 本轮只提交，尚未执行 sync/archive。
+
+## 2026-12-09 规范同步与归档
+
+本轮将三份 delta 同步至后端主规格，保留既有无关场景，并将遗留 KB 人工纳入表述统一为自动候选准入、报告草稿人工处置。24/24 任务完成，归档目录为 2026-12-09-fix-kb-finding-consumption-semantics；修正归档层级变化后的工具提案与私有验收证据链接。
+
+本轮仅修改规范文档，执行 change 与三份主规格的严格校验、链接检查及 Git 空白检查；不重复运行单元测试或 Compose，不将前述历史覆盖率和性能结果作为本轮新执行结果。覆盖率对本轮纯文档修改不适用；私有验收证据不纳入提交。

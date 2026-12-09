@@ -678,13 +678,13 @@ KB 扫描结果导入 SHALL 基于 v2 finding 的 `fact`、`conclusion`、`occur
 - **AND** 后端 SHALL NOT 假设 diagnostics 是字符串数组
 
 ### Requirement: KB 扫描结果必须继续支持报告纳入状态
-schema v2 finding 导入后 SHALL 继续支持用户确认、排除、报告纳入状态以及后续报告输入预览。
+schema v2 finding 导入后 SHALL 按 kb-candidate-v1 自动提供报告候选及输入预览，保留真实报告纳入状态；用户确认、排除与加入 SHALL 在报告复核草稿中进行，不增加 KB 节点人工确认门禁，不回写原始 finding 事实。
 
 #### Scenario: 新 finding 进入报告候选
 - **WHEN** v2 finding 被导入
-- **THEN** 后端 SHALL 按现有风险策略生成或刷新报告候选状态
+- **THEN** 后端 SHALL 按 kb-candidate-v1 生成或刷新报告候选资格，保留未知项并排除明确不适用项和纯提示
 - **AND** 列表接口 SHALL 能返回该 finding 是否已纳入报告
-- **AND** 用户后续手动排除或加入 SHALL 作用于当前 finding 记录
+- **AND** 用户后续手动排除或加入 SHALL 作用于具体报告复核草稿并保留审计，不改变原始 finding 或复活新扫描已明确排除的候选
 
 ### Requirement: KB 创建与 worker 必须固定并校验执行上下文
 后端 SHALL 在创建事务内固定源码输入计划和可空构建关联；worker SHALL 核对权限、源码与工具，按记录执行并保存实际模式，不自动补绑。
@@ -818,3 +818,36 @@ schema v2 finding 导入后 SHALL 继续支持用户确认、排除、报告纳�
 - **WHEN** 扫描器分配超出限额
 - **THEN** 任务 SHALL 以 FATAL 诊断失败并保留 `pipeline.memory-budget-exceeded` 错误码
 - **AND** worker 容器与邻居服务 MUST NOT 因扫描进程 OOM 被连带终止
+
+### Requirement: KB 候选资格必须保留未知并自动排除确定不适用项
+后端 SHALL 使用版本化 `kb-candidate-v1` 策略，按已保存合法结论将原始 finding 划为 CANDIDATES、EXCLUDED、HINTS。EXCLUDED 须满足 status=inactive、actionable=false、blocking=false 且无内部矛盾；HINTS 须非 inactive、status=complete、severity=info、actionable=false、blocking=false 且无未决字段；其余 SHALL 保留为候选。MUST NOT 按 AI DONE、修复标记、低风险或单个 false 字段猜测安全排除。
+
+#### Scenario: 明确排除不再作为问题出现
+- **WHEN** 当前有效结果已明确 inactive 且结构化结论一致
+- **THEN** SHALL 保留原记录但退出默认问题列表、问题计数和新报告候选，不要求人工再确认。
+
+#### Scenario: 未知和矛盾不漏报
+- **WHEN** 结论 partial/unknown/ambiguous，或资格字段缺失、类型非法、status=inactive 却 blocking=true
+- **THEN** SHALL 保留候选和缺口/冲突信息，SQL NULL 或 actionable=false 不得使其消失。
+
+### Requirement: KB 默认列表与聚合计数必须使用同一准入谓词
+GET findings SHALL 支持 view=CANDIDATES|ALL|EXCLUDED|HINTS，缺省 CANDIDATES，非法值为 400 FINDING_QUERY_INVALID。SHALL 在数据库分页前应用 view 与既有筛选，保留原 status 参数语义、排序和权限；total SHALL 使用相同谓词。
+
+#### Scenario: 混合分页
+- **WHEN** 26 个原始项包括 4 inactive、17 partial、4 unknown 和 1 纯提示
+- **THEN** SHALL 默认 total=21、ALL=26、EXCLUDED=4、HINTS=1；跨页无因后置过滤产生的空洞或重复。
+
+#### Scenario: 明细与授权
+- **WHEN** 有权用户通过原 finding ID 查看已隐藏项，或无权用户访问其他项目任一 view
+- **THEN** SHALL 分别保留可追溯详情或拒绝越权，不能借计数泄露其他项目内容。
+
+### Requirement: KB 原始数候选数和不确定数必须分离
+扫描读模型 SHALL 返回可选 findingCounts(policyVersion,raw,candidates,excluded,hints,uncertain,blocking)，满足 raw=candidates+excluded+hints，uncertain/blocking 为候选子集。findingCount/summary.findings SHALL 保持原始数，summary.issues SHALL 为候选数，MUST NOT 表述为人工或 AI 已确认问题数。SHALL 按逐行结构化证据聚合，不重复解压同一大型扫描快照。
+
+#### Scenario: 新旧读取与历史制品
+- **WHEN** 读取已有合法 V2 扫描，或下载已保存的历史 JSON/HTML
+- **THEN** API SHALL 标注派生计数策略而不回写原记录；原制品 SHALL 保持原字节和生成时统计，新生成制品与 API SHALL 遵守同一新口径。
+
+#### Scenario: 大快照分页
+- **WHEN** 至少 800 项且原始快照至少 50 MiB
+- **THEN** SHALL 以数据库过滤/计数完成有界页查询，不先加载完整来源或复用展示证据查询做资格判断，并通过设计规定的性能门禁。
