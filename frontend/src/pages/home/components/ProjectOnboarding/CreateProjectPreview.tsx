@@ -4,11 +4,12 @@ import { Form } from 'antd'
 import type { CreateProjectRequest } from '@/types/project'
 
 import CreateProjectDialog from '../CreateProjectModal/CreateProjectDialog'
+import { example } from './fixture'
 import OnboardingSpotlight, { type PlaybackState } from './OnboardingSpotlight'
 
 const exampleProject: CreateProjectRequest = {
-  name: '架构迁移示例',
-  description: '检查源码中的 x86 专属调用，并迁移到 RISC-V。',
+  name: example.project,
+  description: '把气象站的最高温度比较函数迁移到支持 Zbb 的 RISC-V 处理器。',
   sourceArch: 'x86_64',
   targetArch: 'riscv64'
 }

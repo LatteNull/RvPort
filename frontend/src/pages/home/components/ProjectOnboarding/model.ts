@@ -1,6 +1,6 @@
 import { safeLocalStorage } from '@/utils/localStorage'
 
-export const demoPauseMs = 2000
+export const demoPauseMs = 5000
 
 export const tourSteps = [
   { id: 'create', title: '新建项目', summary: '建立一个迁移项目' },
