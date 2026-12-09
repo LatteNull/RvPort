@@ -124,9 +124,14 @@ public class AiMigrationVerifyRuntime {
         // 5. 复用迁移 run 的持久仓库；output/verify 是本次验证的隔离子目录
         Path workspace = workspaceGateway.repoPath(input.migrationRunId());
         try {
-            Files.createDirectories(workspace.resolve("output").resolve("verify"));
+            Path verifyOutput = workspace.resolve("output").resolve("verify");
+            Files.createDirectories(verifyOutput);
+            // 5a. 输入合成（修订 1 补遗）：/app/input 呈现迁移后状态的 scan_result.json——
+            // 迁移前投影全 TODO 会让技能按前置合同判"无可验证产物"恒 FAIL（冒烟实测）。
+            Path synthInput = verifyOutput.resolve("synth-input");
+            AiMigrationVerifyInputSynthesizer.synthesize(workspace, synthInput, mapper);
             // 6-8. 平台指令落盘 + 凭据/技能环境注入 + 容器执行（日志流与取消登记同迁移）
-            ExecutorContainerResult result = executeInContainer(config, workspace, context.task().id(), context);
+            ExecutorContainerResult result = executeInContainer(config, workspace, context.task().id(), context, synthInput);
             // 9-10. 合同判定（Validator）+ 状态回写（Verdict 驱动 summary）
             AiMigrationVerifyResultValidator.Verdict verdict =
                     resultValidator.validate(result.exitCode(), result.timedOut(), result.mergedOutput(),
@@ -190,7 +195,7 @@ public class AiMigrationVerifyRuntime {
 
     /** 容器路径：平台指令落 workspace（.prompt.txt），凭据经 -e 显式注入执行器容器（同迁移 executeInContainer）。 */
     private ExecutorContainerResult executeInContainer(AgentModelRuntimeConfig config, Path workspace, UUID taskId,
-            TaskExecutionContext context) throws IOException, InterruptedException {
+            TaskExecutionContext context, Path synthInput) throws IOException, InterruptedException {
         if (executorContainers == null) {
             throw new IOException("AI_MIGRATION_EXECUTOR_UNAVAILABLE");
         }
@@ -227,6 +232,8 @@ public class AiMigrationVerifyRuntime {
         try {
             // output/verify 隔离：容器 /app/output bind 到宿主 output/verify 子目录（/app 即迁移仓库），
             // verify_result.json 与 executor.log 都落在这里，不与迁移产物混放。
+            // synth-input：/app/input bind 到合成目录（迁移后状态 scan_result 副本 + manifest），
+            // 迁移前的原始 input/ 只读保留（审计）。
             result = executorContainers.executeAttempt(
                     taskId, workspace, hostWorkspace(workspace), environment,
                     ExecutorContainerService.CancellationToken.none(),
@@ -235,7 +242,8 @@ public class AiMigrationVerifyRuntime {
                     killContainer -> context.registerCancellableResource(killContainer::run), context.attemptId(),
                     workspace.resolve("output").resolve("verify").resolve("executor.log"),
                     userFacingSink,
-                    hostWorkspace(workspace.resolve("output").resolve("verify")));
+                    hostWorkspace(workspace.resolve("output").resolve("verify")),
+                    hostWorkspace(synthInput));
         } finally {
             liveSink.flush(); // 取消/超时/异常路径同样保证残余行落库
         }

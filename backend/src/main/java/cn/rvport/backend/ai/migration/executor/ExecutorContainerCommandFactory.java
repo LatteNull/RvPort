@@ -56,6 +56,18 @@ public final class ExecutorContainerCommandFactory {
     public static List<String> runCommand(String image, String containerName, Path workspace, Path hostWorkspace,
             Map<String,String> environment, Map<String,String> proxyVariables, ExecutorIsolationProperties isolation,
             Path outputHostPath) {
+        return runCommand(image, containerName, workspace, hostWorkspace, environment, proxyVariables, isolation,
+                outputHostPath, null);
+    }
+
+    /**
+     * @param inputHostPath  /app/input 的 bind 源覆盖（docker daemon 可见的宿主路径）；
+     *                       null=默认挂 workspace/input（迁移语义零变化）。
+     *                       构建验证传合成输入目录（迁移后状态 scan_result 副本，修订 1 补遗）。
+     */
+    public static List<String> runCommand(String image, String containerName, Path workspace, Path hostWorkspace,
+            Map<String,String> environment, Map<String,String> proxyVariables, ExecutorIsolationProperties isolation,
+            Path outputHostPath, Path inputHostPath) {
         List<String> command = new ArrayList<>();
         command.add("docker");
         command.add("run");
@@ -78,12 +90,23 @@ public final class ExecutorContainerCommandFactory {
                 : outputHostPath.toAbsolutePath().normalize().toString();
         if (outputSource.contains(",") || outputSource.contains("\n") || outputSource.contains("\r"))
             throw new IllegalArgumentException("AI_MIGRATION_SOURCE_PATH_UNSAFE");
+        // input 的 bind 源可被 inputHostPath 覆盖（构建验证挂合成输入目录，修订 1 补遗）；默认 workspace/input
+        String inputSource = inputHostPath == null
+                ? hostWorkspace.toAbsolutePath().normalize().resolve("input").toString()
+                : inputHostPath.toAbsolutePath().normalize().toString();
+        if (inputSource.contains(",") || inputSource.contains("\n") || inputSource.contains("\r"))
+            throw new IllegalArgumentException("AI_MIGRATION_SOURCE_PATH_UNSAFE");
         for (String part : List.of("input", "baseline", "source", "output", ".prompt.txt")) {
             boolean readOnly = !part.equals("source") && !part.equals("output");
             command.add("--mount");
-            String source = part.equals("output")
-                    ? outputSource
-                    : hostWorkspace.toAbsolutePath().normalize().resolve(part).toString();
+            String source;
+            if (part.equals("output")) {
+                source = outputSource;
+            } else if (part.equals("input")) {
+                source = inputSource;
+            } else {
+                source = hostWorkspace.toAbsolutePath().normalize().resolve(part).toString();
+            }
             command.add("type=bind,source="+source+",target="+WORKSPACE_MOUNT_TARGET+"/"+part+(readOnly?",readonly":""));
         }
         for (Map.Entry<String, String> entry : environment.entrySet()) {

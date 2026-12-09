@@ -130,6 +130,17 @@ class AiMigrationVerifyRuntimeTests {
         doAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get())
                 .when(context).publish(any(Supplier.class));
         when(models.resolveAgentForStage(eq(ModelProfileStage.AI_MIGRATION), eq(actor))).thenReturn(config());
+        // 输入合成（修订 1）：为默认 run 仓库 seed 迁移后输入（各用例可按需覆盖文件内容）
+        try {
+            Path defaultRepo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
+            Files.createDirectories(defaultRepo.resolve("input"));
+            Files.createDirectories(defaultRepo.resolve("output"));
+            Files.writeString(defaultRepo.resolve("input/scan_result.json"), "{}");
+            Files.writeString(defaultRepo.resolve("output/migration_result.json"),
+                    "{\"entries\":[{\"id\":\"seed-1\",\"status\":\"DONE\",\"changeSummary\":\"seed\"}]}");
+        } catch (IOException seedingFailure) {
+            throw new IllegalStateException(seedingFailure);
+        }
     }
 
     private AgentModelRuntimeConfig config() {
@@ -155,7 +166,7 @@ class AiMigrationVerifyRuntimeTests {
     /** 容器执行成功剧本：写 T1 样例 verify_result.json，返回 DONE 合同行。 */
     private void stubContainerSuccess() throws IOException, InterruptedException {
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class))).thenAnswer(invocation -> {
+                eq(attemptId), any(Path.class), any(), any(Path.class), any())).thenAnswer(invocation -> {
             Path ws = invocation.getArgument(1);
             Files.createDirectories(ws.resolve("output").resolve("verify"));
             Files.writeString(ws.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
@@ -188,7 +199,8 @@ class AiMigrationVerifyRuntimeTests {
         ArgumentCaptor<Path> logPathCaptor = ArgumentCaptor.forClass(Path.class);
         ArgumentCaptor<Path> outputCaptor = ArgumentCaptor.forClass(Path.class);
         verify(containers).executeAttempt(eq(taskId), any(Path.class), any(Path.class), envCaptor.capture(),
-                any(), any(), eq(attemptId), logPathCaptor.capture(), any(), outputCaptor.capture());
+                any(), any(), eq(attemptId), logPathCaptor.capture(), any(), outputCaptor.capture(),
+                any(Path.class));
         // 技能切换：AI_MIGRATION_SKILL_PATH 指向 riscv-verify，凭据三键来自用户模型配置
         assertThat(envCaptor.getValue())
                 .containsEntry("AI_MIGRATION_SKILL_PATH", "/root/.pi/agent/skills/riscv-verify")
@@ -233,7 +245,7 @@ class AiMigrationVerifyRuntimeTests {
         Files.createDirectories(repo.resolve("output").resolve("verify"));
         Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nDONE", "", "pi events...\nDONE"));
 
         runtime.verify(input("f".repeat(40)), context);
@@ -261,7 +273,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nFAIL: SCAN_RESULT_MISSING", "",
                         "pi events...\nFAIL: SCAN_RESULT_MISSING"));
 
@@ -289,7 +301,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nFAIL: SCAN_RESULT_MISSING", "",
                         "pi events...\nFAIL: SCAN_RESULT_MISSING"));
 
@@ -312,7 +324,7 @@ class AiMigrationVerifyRuntimeTests {
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         // DONE 合同行但 verify_result.json 缺失且容器正常退出 → OUTPUT_INVALID（不可重试语义）
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
 
         assertThatThrownBy(() -> runtime.verify(input(), context))
@@ -404,7 +416,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
 
         assertThatThrownBy(() -> failingRuntime.verify(input(), context))
@@ -528,7 +540,7 @@ class AiMigrationVerifyRuntimeTests {
         Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
         // 混合流：非 ndjson 文本行 + ndjson 事件行；文本行由 userFacingSink 原样透传（parsed == null 分支）
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenAnswer(invocation -> {
                     java.util.function.Consumer<String> sink = invocation.getArgument(8);
                     sink.accept("plain text line (not json)");
@@ -553,7 +565,7 @@ class AiMigrationVerifyRuntimeTests {
         Files.writeString(repo.resolve("output/verify/verify_result.json"),
                 T1_VERIFY_RESULT.replace("\"rounds\": 0", "\"rounds\": 6"), StandardCharsets.UTF_8);
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
 
         runtime.verify(input(), context);
@@ -581,7 +593,7 @@ class AiMigrationVerifyRuntimeTests {
                 StandardCharsets.UTF_8);
         stubHappyUpstream();
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "FAIL: REFLOW-UNRESOLVED", "", "FAIL: REFLOW-UNRESOLVED"));
 
         assertThatThrownBy(() -> blowingRuntime.verify(input(), context))
@@ -598,7 +610,7 @@ class AiMigrationVerifyRuntimeTests {
         // IOException 收口：FAILED 终态（failureReason=异常消息）+ HANDLER_FAILED
         stubHappyUpstream();
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenThrow(new IOException("docker daemon unreachable"));
 
         assertThatThrownBy(() -> runtime.verify(input(), context))
@@ -622,7 +634,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenThrow(new InterruptedException("worker shutting down"));
 
         assertThatThrownBy(() -> runtime.verify(input(), context))
@@ -643,7 +655,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenThrow(new IllegalStateException("executor exploded"));
 
         assertThatThrownBy(() -> runtime.verify(input(), context))
@@ -662,7 +674,7 @@ class AiMigrationVerifyRuntimeTests {
         Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
         Files.createDirectories(repo.resolve("output").resolve("verify"));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenThrow(new IOException("db gone"));
         // 第一次 publish = markRunning 放行；其后（finishFailed 回写）抛
         java.util.concurrent.atomic.AtomicInteger publishes = new java.util.concurrent.atomic.AtomicInteger();
@@ -690,7 +702,7 @@ class AiMigrationVerifyRuntimeTests {
         Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
         // stdout/stderr 双 null：logExecutorOutcome 直接早退（无 [执行器输出] 行）
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, null, null, "DONE"));
 
         runtime.verify(input(), context);
@@ -710,7 +722,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "   \n  ", "", "DONE"));
 
         runtime.verify(input(), context);
@@ -728,7 +740,7 @@ class AiMigrationVerifyRuntimeTests {
         when(verifyRepository.findByTaskId(taskId)).thenReturn(Optional.of(verifyRun));
         when(migrationRepository.findRun(migrationRunId)).thenReturn(Optional.of(succeededRun));
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "pi events...\nDONE", "", "pi events...\nDONE"));
 
         runtime.verify(input(), context);
@@ -750,7 +762,7 @@ class AiMigrationVerifyRuntimeTests {
         Files.createDirectories(repo.resolve("output").resolve("verify"));
         Files.writeString(repo.resolve("output/verify/verify_result.json"), T1_VERIFY_RESULT, StandardCharsets.UTF_8);
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class)))
+                eq(attemptId), any(Path.class), any(), any(Path.class), any()))
                 .thenReturn(new ExecutorContainerResult(0, false, "DONE", "", "DONE"));
 
         prefixedRuntime.verify(input(), context);
@@ -759,7 +771,8 @@ class AiMigrationVerifyRuntimeTests {
         ArgumentCaptor<Path> hostCaptor = ArgumentCaptor.forClass(Path.class);
         ArgumentCaptor<Path> outputCaptor = ArgumentCaptor.forClass(Path.class);
         verify(containers).executeAttempt(eq(taskId), workspaceCaptor.capture(), hostCaptor.capture(),
-                any(), any(), any(), eq(attemptId), any(Path.class), any(), outputCaptor.capture());
+                any(), any(), any(), eq(attemptId), any(Path.class), any(), outputCaptor.capture(),
+                any(Path.class));
         assertThat(hostCaptor.getValue()).isEqualTo(
                 Path.of("/host-mirror/ai-workspaces/runs/" + migrationRunId));
         // output/verify 同样换算

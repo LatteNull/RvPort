@@ -158,6 +158,12 @@ class AiMigrationVerifyArtifactsTests {
     private Path runWorkspace() throws IOException {
         Path repo = workspaceRoot.resolve("runs").resolve(migrationRunId.toString());
         Files.createDirectories(repo);
+        // 输入合成（修订 1）：verify 主流程起容器前会合成迁移后输入，seed 必需文件
+        Files.createDirectories(repo.resolve("input"));
+        Files.createDirectories(repo.resolve("output"));
+        Files.writeString(repo.resolve("input/scan_result.json"), "{}");
+        Files.writeString(repo.resolve("output/migration_result.json"),
+                "{\"entries\":[{\"id\":\"seed-1\",\"status\":\"DONE\",\"changeSummary\":\"seed\"}]}");
         return repo;
     }
 
@@ -168,7 +174,7 @@ class AiMigrationVerifyArtifactsTests {
 
     private void stubExecution(Path workspace, String finalLine) throws IOException, InterruptedException {
         when(containers.executeAttempt(eq(taskId), any(Path.class), any(Path.class), any(), any(), any(),
-                eq(attemptId), any(Path.class), any(), any(Path.class))).thenAnswer(invocation ->
+                eq(attemptId), any(Path.class), any(), any(Path.class), any())).thenAnswer(invocation ->
                 new ExecutorContainerResult(0, false, finalLine, "", finalLine));
     }
 
