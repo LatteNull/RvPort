@@ -88,3 +88,18 @@
 #### Scenario: 权限与历史访问
 - **WHEN** 源码变化后用户访问旧报告、固定源码或修复 diff，或其他账号请求项目 overview/SSE
 - **THEN** 已授权历史访问 SHALL 保留固定版本内容；所有查询和订阅 SHALL 继续执行项目访问校验，不因新状态投影泄露跨项目事实
+
+#### Scenario: 领取编辑租约后刷新
+- **WHEN** 无候选提交的 READY 工作区因当前迁移领取租约变为 EDITING 并发出 SOURCE_WORKSPACE_UPDATED
+- **THEN** 刷新 SHALL 保留已确认基线有效结果，推荐当前有效 ai-migration 并禁用冲突新动作
+- **AND** SHALL 返回 hasPendingBaseline=false、canConfirmBaseline=false，不将租约版本增长解释为新源码提交
+
+#### Scenario: 放弃取消失败和无源码变化
+- **WHEN** 发布前放弃/失败/取消清理，或校验结果为 NO_CHANGES
+- **THEN** SHALL 沿用 SOURCE_WORKSPACE_UPDATED 表达租约释放，不发送 SOURCE_COMMIT_UPDATED 或创建空提交
+- **AND** 刷新 SHALL 按实际 head/base 与各域 Context 重新计算；原来没有候选时不提示新基线，原有候选不得丢失
+
+#### Scenario: 发布收尾恢复
+- **WHEN** 数据库已登记不同 head 而 ref 或任务终态收尾失败
+- **THEN** 事件与查询 SHALL 保留真实提交事实，恢复期间 canConfirmBaseline=false；恢复成功后按实际候选恢复确认资格
+- **AND** 重试及 SSE 补发不得重复生成项目提交/任务，不能因任务失败把已发布提交假装不存在

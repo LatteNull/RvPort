@@ -24,13 +24,15 @@ public class ReportReviewGenerationController {
         return response(generation.create(projectId,body,key,user.id(),user.superAdmin()),request);
     }
     @GetMapping("/readiness")
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ResponseEntity<ApiResponse<Map<String,Object>>> readiness(@AuthenticationPrincipal RvPortUserPrincipal user,
             @PathVariable UUID projectId,@RequestParam(required=false) UUID sourceRevisionId,HttpServletRequest request) {
         var result=new LinkedHashMap<>(generation.readiness(projectId,sourceRevisionId,user.id(),user.superAdmin()));
-        result.put("currentFixList",fixLists.current(projectId));
+        result.put("currentFixList",CurrentFixListResolver.forWorkspace(fixLists.current(projectId),(Map<?,?>)result.get("sourceWorkspace")));
         return response(result,request);
     }
     @GetMapping("/latest")
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ResponseEntity<ApiResponse<Map<String,Object>>> latest(@AuthenticationPrincipal RvPortUserPrincipal user,
             @PathVariable UUID projectId,@RequestParam(required=false) UUID sourceRevisionId,HttpServletRequest request) {
         var state=generation.latest(projectId,sourceRevisionId,user.id(),user.superAdmin());
@@ -41,7 +43,7 @@ public class ReportReviewGenerationController {
         result.put("regenerationBaseDraftVersion",state.get("regenerationBaseDraftVersion"));
         result.put("execution",state.get("latestGeneration")); result.put("result",state.get("currentReport"));
         result.put("currentReport",state.get("currentReport")); result.put("latestGeneration",state.get("latestGeneration"));
-        result.put("currentFixList",fixLists.current(projectId)); return response(result,request);
+        result.put("currentFixList",CurrentFixListResolver.forWorkspace(fixLists.current(projectId),(Map<?,?>)state.get("sourceWorkspace"))); return response(result,request);
     }
     @GetMapping("/input-preview")
     public ResponseEntity<ApiResponse<PageResponse<Map<String,Object>>>> preview(@AuthenticationPrincipal RvPortUserPrincipal user,

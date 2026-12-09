@@ -17,7 +17,7 @@ public class SourceAnalysisFacts {
     }
     public <T> DomainLatestResponse<T> latest(DomainLatestResponse<T> response,UUID project,UUID actor) {
         var facts=queries.facts(project,actor);
-        boolean current="READY".equals(facts.get("state")) && response.context()!=null
+        boolean current=SourceBaselineEligibility.preservesResults(facts) && response.context()!=null
                 && Objects.equals(Objects.toString(response.context().sourceRevisionId(),null),Objects.toString(facts.get("baselineRevisionId"),null));
         if(current)return response.withSourceWorkspace(facts);
         return new DomainLatestResponse<>(response.context(),response.result()==null?response.freshness():cn.rvport.backend.workflow.DomainLatestFreshness.STALE,
