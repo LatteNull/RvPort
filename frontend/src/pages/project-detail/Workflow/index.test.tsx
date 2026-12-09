@@ -42,6 +42,49 @@ describe('Workflow desktop canvas', () => {
     expect(screen.queryByRole('button', { name: '查看版本' })).toBeNull()
   })
 
+  it('shows the baseline warning on scan and assessment until the source is confirmed', async () => {
+    const status: ProjectWorkflowStatus = {
+      ...workflowStatus,
+      currentStageId: 'report',
+      stages: [
+        { id: 'assets', status: 'DONE' },
+        { id: 'kb', status: 'DONE' },
+        { id: 'report', status: 'PENDING', canStart: true }
+      ]
+    }
+    const openStage = vi.fn()
+    const view = (pending?: boolean, canConfirm = true) => (
+      <Workflow
+        workflowStatus={status}
+        sourceWorkspace={
+          pending === undefined ? undefined : { hasPendingBaseline: pending, canConfirmBaseline: canConfirm }
+        }
+        onStageClick={openStage}
+      />
+    )
+    const { container, rerender } = render(view())
+    const scan = container.querySelector('[data-id="kb"]')!
+    const report = container.querySelector('[data-id="report"]')!
+    expect(scan).toHaveTextContent('已完成')
+    expect(screen.getByRole('button', { name: '进入评估' })).toBeVisible()
+    for (const canConfirm of [true, false]) {
+      rerender(view(true, canConfirm))
+      expect(screen.getAllByText('等待基线确认')).toHaveLength(2)
+      expect(scan.querySelector('[data-baseline-warning]')).toHaveTextContent('等待基线确认')
+      expect(report.querySelector('[data-baseline-warning]')).toHaveTextContent('等待基线确认')
+      expect(report).not.toHaveTextContent('建议下一步')
+      expect(screen.queryByRole('button', { name: '进入评估' })).toBeNull()
+    }
+    await userEvent.hover(report.querySelector('[data-baseline-warning]')!)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('请先到源码管理确认基线。')
+    fireEvent.keyDown(report, { key: 'Enter' })
+    expect(openStage).toHaveBeenCalledWith('report')
+    rerender(view(false))
+    expect(screen.queryByText('等待基线确认')).toBeNull()
+    expect(scan).toHaveTextContent('已完成')
+    expect(screen.getByRole('button', { name: '进入评估' })).toBeVisible()
+  })
+
   it('places the completed main-line check on the stage icon and retains a readable hint', () => {
     const status: ProjectWorkflowStatus = {
       ...workflowStatus,

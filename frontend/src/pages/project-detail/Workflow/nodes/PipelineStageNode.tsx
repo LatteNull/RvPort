@@ -39,6 +39,7 @@ export interface PipelineStageData extends Record<string, unknown> {
   recommended?: boolean
   selected?: boolean
   relationshipFocused?: boolean
+  hintDescription?: string
   hint: string
   title: string
   titleOnly: boolean
@@ -141,8 +142,12 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
           <strong className={styles.title}>{data.title}</strong>
           {!data.titleOnly ? (
             <div className={styles.stageDetails}>
-              <Tooltip title={data.hint} mouseEnterDelay={0.15}>
-                <span className={styles.stageHint}>
+              <Tooltip
+                title={data.hintDescription ?? data.hint}
+                mouseEnterDelay={0.15}
+              >
+                <span className={styles.stageHint} data-baseline-warning={data.baselinePending || undefined}>
+                  {data.baselinePending && <ExclamationCircleFilled aria-hidden />}
                   {showStatusIcon && !showCompletionMark ? <Status aria-hidden /> : null}
                   <span>{data.hint}</span>
                 </span>

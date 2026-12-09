@@ -22,7 +22,7 @@ type PreviewStage = Exclude<TourStage, 'create'>
 // 阶段内只播放前端示例，停在最后一个落点等用户切换阶段。
 const walkthrough = {
   assets: [
-    ['导入项目源码', '可以上传 ZIP，也可以从 Git 仓库导入。首次导入后会建立分析基线。'],
+    ['导入项目源码', '本例上传 ZIP，也可从 Git 导入。'],
     ['当前分析基线', '接下来的知识库扫描会检查这个版本。']
   ],
   kb: [

@@ -232,6 +232,22 @@ function Workflow({
             }
           }
         }
+        if (sourceWorkspace?.hasPendingBaseline && (node.id === 'kb' || node.id === 'report')) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              selected,
+              baselinePending: true,
+              recommended: false,
+              hint: '等待基线确认',
+              hintDescription: node.id === 'kb'
+                ? '在源码管理确认基线后，可发起新的扫描。'
+                : '请先到源码管理确认基线。',
+              actionLabel: undefined
+            }
+          }
+        }
         if (!selected && !relationshipFocused && !node.data.actionLabel) return node
 
         return {

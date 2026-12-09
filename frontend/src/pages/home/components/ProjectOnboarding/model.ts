@@ -32,16 +32,22 @@ function save(key: string, value: string) {
   else fallback.set(key, value)
 }
 
-export function hasSeenProjectOnboarding(userId: string) {
+function readReminder(userId: string): number | 'legacy' | undefined {
   const stored = read(storageKey(userId))
-  if (!stored) return read(preferenceKey(userId)) === 'true'
-  if (stored === 'completed' || stored === 'dismissed') return true
+  if (!stored) return read(preferenceKey(userId)) === 'true' ? 'legacy' : undefined
+  if (stored === 'completed' || stored === 'dismissed') return 'legacy'
   try {
     const record = JSON.parse(stored)
-    return typeof record?.nextShowAt === 'number' && record.nextShowAt > Date.now()
+    if (typeof record?.nextShowAt === 'number') return record.nextShowAt
+    if (record?.muted === true) return 'legacy'
   } catch {
-    return false
+    return undefined
   }
+}
+
+export function hasSeenProjectOnboarding(userId: string) {
+  const reminder = readReminder(userId)
+  return reminder === 'legacy' || (typeof reminder === 'number' && reminder > Date.now())
 }
 
 export function rememberProjectOnboarding(userId: string) {
@@ -49,14 +55,6 @@ export function rememberProjectOnboarding(userId: string) {
 }
 
 export function migrateOnboardingReminder(userId: string) {
-  const previous = read(storageKey(userId))
-  const legacyPreference = preferenceKey(userId)
-  if (
-    previous === 'completed' ||
-    previous === 'dismissed' ||
-    (!previous && read(legacyPreference) === 'true')
-  ) {
-    rememberProjectOnboarding(userId)
-  }
-  safeLocalStorage.removeItem(legacyPreference)
+  if (readReminder(userId) === 'legacy') rememberProjectOnboarding(userId)
+  safeLocalStorage.removeItem(preferenceKey(userId))
 }

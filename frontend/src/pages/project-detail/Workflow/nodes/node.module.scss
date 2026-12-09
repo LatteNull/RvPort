@@ -20,12 +20,12 @@
     .stageIcon {
       background: #e6f3e9;
     }
-    .stageHint > :global(.anticon) {
+    .stageHint:not([data-baseline-warning]) > :global(.anticon) {
       color: var(--ant-color-success-text, #16732a);
     }
   }
 
-  &[data-status='running'] .stageHint > :global(.anticon) {
+  &[data-status='running'] .stageHint:not([data-baseline-warning]) > :global(.anticon) {
     color: var(--ant-color-primary, #1f70ea);
   }
 
@@ -38,7 +38,7 @@
     background: var(--ant-color-error-bg, #fff2f0);
     border-color: var(--ant-color-error-border, #ffccc7);
 
-    .stageHint {
+    .stageHint:not([data-baseline-warning]) {
       color: var(--ant-color-error-text, #a8071a);
     }
   }
@@ -142,10 +142,14 @@
     }
 
     .stageIcon,
-    .stageHint,
-    .stageHint > :global(.anticon) {
+    .stageHint:not([data-baseline-warning]),
+    .stageHint:not([data-baseline-warning]) > :global(.anticon) {
       color: var(--workflow-running-text);
     }
+  }
+
+  .stageHint[data-baseline-warning] > :global(.anticon) {
+    color: var(--ant-color-warning-text, #ad6800);
   }
 }
 

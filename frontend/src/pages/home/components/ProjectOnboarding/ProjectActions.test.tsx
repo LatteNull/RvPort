@@ -95,6 +95,25 @@ describe('项目首页导览', () => {
     }
   })
 
+  it('永久静音记录迁移一次，之后按原到期时间恢复提醒', () => {
+    const start = Date.now()
+    const week = 7 * 86400000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    try {
+      localStorage.setItem('rvport.project-onboarding.v1.quiet', JSON.stringify({ muted: true }))
+      expect(hasSeenProjectOnboarding('quiet')).toBe(true)
+      migrateOnboardingReminder('quiet')
+      expect(hasSeenProjectOnboarding('separate-account')).toBe(false)
+      clock.mockReturnValue(start + week - 1)
+      migrateOnboardingReminder('quiet')
+      expect(hasSeenProjectOnboarding('quiet')).toBe(true)
+      clock.mockReturnValue(start + week)
+      expect(hasSeenProjectOnboarding('quiet')).toBe(false)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('欢迎页出现即记录，跳过后旧重看链接也遵循缓存，账号互相独立', async () => {
     const actor = userEvent.setup()
     const first = showActions('first-visit')
@@ -152,6 +171,7 @@ describe('项目首页导览', () => {
     expect(screen.getByText('点击「源码管理」节点')).toBeVisible()
     expect(screen.queryByRole('button', { name: '上传源码' })).toBeNull()
     await actor.click(within(canvas).getByRole('button', { name: 'assets' }))
+    expect(screen.getByText('本例上传 ZIP，也可从 Git 导入。')).toBeVisible()
     expect(screen.getByRole('button', { name: '上传源码' })).toBeVisible()
     for (let step = 0; step < 3; step++) await clickButton(actor, '下一步')
     const repair = await screen.findByRole('group', { name: '迁移修复导览' })
