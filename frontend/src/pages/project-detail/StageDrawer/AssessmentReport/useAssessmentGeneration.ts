@@ -1,3 +1,4 @@
+import { generateUuid } from '@/utils/uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -177,7 +178,7 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     }
     const serialized = JSON.stringify(body)
     if (intent.current?.scope !== scope || intent.current.body !== serialized) {
-      intent.current = { scope, body: serialized, key: crypto.randomUUID() }
+      intent.current = { scope, body: serialized, key: generateUuid() }
     }
     return mutation.mutateAsync({ body, key: intent.current.key })
   }

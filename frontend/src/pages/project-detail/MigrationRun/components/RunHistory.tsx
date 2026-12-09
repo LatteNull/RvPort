@@ -1,3 +1,4 @@
+import { generateUuid } from '@/utils/uuid'
 import { useState } from 'react'
 import { HistoryOutlined } from '@ant-design/icons'
 import { Alert, Button, Flex, Input, Radio, Select } from 'antd'
@@ -84,7 +85,7 @@ export default function RunHistory({
     if (!submission) {
       if (!target || !snapshot) return
       submission = {
-        key: crypto.randomUUID(),
+        key: generateUuid(),
         body: {
           target,
           ...(target === 'working-tree' ? {} : { commitHash: entry.hash }),

@@ -1,3 +1,4 @@
+import { generateUuid } from '@/utils/uuid'
 import { type ReactNode, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Modal, Radio } from 'antd'
@@ -125,7 +126,7 @@ export function SourceWorkspacePanel({
     mutationFn: async (request: Operation) => {
       const fingerprint = JSON.stringify(request)
       if (attempt.current?.fingerprint !== fingerprint) {
-        attempt.current = { fingerprint, key: crypto.randomUUID() }
+        attempt.current = { fingerprint, key: generateUuid() }
       }
       const key = attempt.current.key
       if (request.kind === 'initialize') {

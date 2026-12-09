@@ -1,3 +1,4 @@
+import { generateUuid } from '@/utils/uuid'
 import { useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 
@@ -140,7 +141,7 @@ export function useAssessmentReviewActions({
     }
     const request: Attempt = {
       kind: 'review',
-      key: crypto.randomUUID(),
+      key: generateUuid(),
       body: {
         expectedVersion: version,
         items: unique.map((id): ReviewPatchItem =>
@@ -178,7 +179,7 @@ export function useAssessmentReviewActions({
       })
       return Promise.resolve(false)
     }
-    const request: Attempt = { kind: 'manual', key: crypto.randomUUID(), body }
+    const request: Attempt = { kind: 'manual', key: generateUuid(), body }
     attempt.current = request
     return execute(request)
   }
@@ -194,7 +195,7 @@ export function useAssessmentReviewActions({
       return Promise.resolve(false)
     const request: Attempt = {
       kind: 'confirm',
-      key: crypto.randomUUID(),
+      key: generateUuid(),
       body: { expectedVersion }
     }
     attempt.current = request

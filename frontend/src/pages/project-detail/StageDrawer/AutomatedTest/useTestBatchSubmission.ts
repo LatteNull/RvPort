@@ -1,3 +1,4 @@
+import { generateUuid } from '@/utils/uuid'
 import { useState } from 'react'
 
 import { createProjectAutomatedTest } from '@/api/project/automated-test'
@@ -69,7 +70,7 @@ export function useTestBatchSubmission(
           feedback.error('两侧构建前置条件不满足')
           return
         }
-        const id = crypto.randomUUID()
+        const id = generateUuid()
         const plan: Batch = {
           id,
           created: {},
