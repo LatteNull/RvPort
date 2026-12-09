@@ -1,11 +1,29 @@
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/auth', () => ({ logout: vi.fn() }))
 
+import { resetAuthStoreForTests, useAuthStore } from '@/store/authStore'
+
 import AdminLayout from './AdminLayout'
 import MainLayout from './MainLayout'
+
+beforeEach(() => {
+  useAuthStore.getState().setUser({
+    id: 'layout-user',
+    username: 'demo',
+    displayName: null,
+    email: null,
+    isSuperAdmin: true,
+    mustChangePassword: false,
+    status: 'ACTIVE',
+    lastLoginAt: null,
+    createdAt: '',
+    updatedAt: null
+  })
+})
+afterEach(resetAuthStoreForTests)
 
 function renderLayout(layout: React.ReactNode, path: string) {
   return render(

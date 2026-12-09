@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import {
   CaretRightFilled,
   CheckOutlined,
@@ -38,13 +38,25 @@ function PlaybackCue({ playback, index }: Pick<SpotlightProps, 'playback' | 'ind
   const { next, paused, setPaused, previous } = playback
   const advance = useEffectEvent(() => playback.advance?.())
   const remaining = useRef(demoPauseMs)
+  const [seconds, setSeconds] = useState(Math.ceil(demoPauseMs / 1000))
   useEffect(() => {
     if (!next || paused) return
-    const started = performance.now()
-    const timer = window.setTimeout(advance, remaining.current)
+    const deadline = performance.now() + remaining.current
+    let timer: number
+    const tick = () => {
+      const left = deadline - performance.now()
+      if (left <= 0) {
+        advance()
+        return
+      }
+      const wholeSeconds = Math.ceil(left / 1000)
+      setSeconds(wholeSeconds)
+      timer = window.setTimeout(tick, Math.ceil(left - (wholeSeconds - 1) * 1000))
+    }
+    tick()
     return () => {
       window.clearTimeout(timer)
-      remaining.current = Math.max(0, remaining.current - (performance.now() - started))
+      remaining.current = Math.max(0, deadline - performance.now())
     }
   }, [next, paused])
 
@@ -77,17 +89,17 @@ function PlaybackCue({ playback, index }: Pick<SpotlightProps, 'playback' | 'ind
           <CheckOutlined />
         </span>
       )}
-      <div className={styles.playbackCopy} aria-live="polite" aria-atomic="true">
+      <div className={styles.playbackCopy}>
         <small>
           {next
             ? paused
-              ? '已暂停 · 下一帧'
-              : `自动演示 · ${demoPauseMs / 1000} 秒后展示`
+              ? `已暂停 · 剩余 ${seconds} 秒`
+              : `自动演示 · ${seconds} 秒后展示`
             : '本阶段演示完毕'}
         </small>
-        <strong>
+        <strong aria-live="polite">
           {next ??
-            (nextStage ? `点「下一步」进入${nextStage.title}` : '看完改动后，点「完成引导」')}
+            (nextStage ? `点「进入${nextStage.title}」继续` : '看完改动后，点「完成引导」')}
         </strong>
       </div>
       <div className={styles.frameButtons} role="group" aria-label="逐帧播放">
@@ -206,7 +218,7 @@ function SpotlightActions({
         </Button>
       ) : null}
       <Button size="small" type="primary" onClick={onNext}>
-        {next ? '下一步' : '完成引导'}
+        {next ? `进入${next.title}` : '完成引导'}
       </Button>
     </div>
   )

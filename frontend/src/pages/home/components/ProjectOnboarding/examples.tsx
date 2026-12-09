@@ -18,7 +18,7 @@ import { findingColumns } from '@/pages/project-detail/StageDrawer/KnowledgeBase
 import { ScanConfig } from '@/pages/project-detail/StageDrawer/KnowledgeBase/components/ScanConfig'
 import { initialScanConfig } from '@/pages/project-detail/StageDrawer/KnowledgeBase/types'
 
-import { baseline, evidence, example, location, reviewFile, scanFinding } from './fixture'
+import { baseline, evidence, example, listings, location, reviewFile, scanFinding } from './fixture'
 
 import styles from './index.module.scss'
 import migration from '@/pages/project-detail/MigrationRun/index.module.scss'
@@ -84,7 +84,7 @@ export function SourceExample({ phase, onPhase }: ExampleProps) {
           className={assets.sourceForm}
           initialValues={{
             file: [{ uid: 'sample', name: example.source, status: 'done' }],
-            repositoryUrl: 'https://example.org/rvport/sample.git',
+            repositoryUrl: 'https://example.org/rvport/weather-station.git',
             ref: 'main'
           }}
         >
@@ -106,6 +106,10 @@ export function SourceExample({ phase, onPhase }: ExampleProps) {
             <code title={baseline.commit}>{baseline.commit.slice(0, 7)}</code>
           </span>
         </div>
+      </section>
+      <section aria-label="基线源码">
+        <h3 className={workspace.sectionTitle}>{example.file}</h3>
+        <pre><code>{evidence.snippet}</code></pre>
       </section>
       <section aria-label="版本历史" className={workspace.historyPane}>
         <h3 className={workspace.sectionTitle}>版本历史</h3>
@@ -136,7 +140,17 @@ export function ScanExample({ phase, onPhase }: ExampleProps) {
     return (
       <section aria-label="执行知识库扫描">
         <h3>执行知识库扫描</h3>
-        <Form layout="vertical" disabled initialValues={initialScanConfig}>
+        <Form
+          layout="vertical"
+          disabled
+          initialValues={{
+            ...initialScanConfig,
+            language: ['asm'],
+            scope: 'src/weather',
+            excludedPaths: '',
+            useX86Build: false
+          }}
+        >
           <ScanConfig sourceReady />
         </Form>
         <Flex className={styles.scanFooter} justify="end" gap={12}>
@@ -190,7 +204,7 @@ export function AssessmentExample({ phase, onPhase }: ExampleProps) {
       <div className={review.evidenceContent}>
         <header className={review.evidenceIdentity}>
           <div className={review.evidenceTitle}>
-            <h3>使用了 x86 专属函数 {example.intrinsic}</h3>
+            <h3>x86 条件移动指令 {listings.x86.instruction}</h3>
             <span data-tour-action={phase === 2 || undefined} tabIndex={-1}>
               <Tag color={reviewStateColors[state]}>{reviewStateLabels[state]}</Tag>
             </span>

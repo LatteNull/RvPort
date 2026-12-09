@@ -15,14 +15,12 @@ const ProjectOnboarding = lazy(() => import('./index'))
 
 interface ProjectActionsProps {
   userId?: string
-  emptyAccount: boolean
   onCreate: () => void
   renderProjects: (actions: ReactNode) => ReactNode
 }
 
 export default function ProjectActions({
   userId,
-  emptyAccount,
   onCreate,
   renderProjects
 }: ProjectActionsProps) {
@@ -70,15 +68,10 @@ export default function ProjectActions({
         <Suspense fallback={null}>
           <ProjectOnboarding
             screen={screen}
-            emptyAccount={emptyAccount}
             createTarget={createTarget}
             onWelcomeShown={rememberWelcome}
             onChange={setScreen}
             onClose={closeTour}
-            onCreate={() => {
-              setScreen(null)
-              onCreate()
-            }}
           />
         </Suspense>
       )}
