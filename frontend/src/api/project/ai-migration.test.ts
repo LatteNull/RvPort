@@ -8,6 +8,7 @@ import {
   getAiMigrationArtifactContent,
   getAiMigrationArtifactDownloadUrl,
   getAiMigrationHistory,
+  getAiMigrationManualCommits,
   getAiMigrationRepoFile,
   rollbackAiMigration
 } from './ai-migration'
@@ -35,6 +36,11 @@ it('sends the confirmed fix-list identity when launching from a confirmation', (
 it('reads history and an exact file revision with cancellation', () => {
   const signal = new AbortController().signal
   getAiMigrationHistory('run', signal)
+  getAiMigrationManualCommits('run', signal)
+  expect(request.get).toHaveBeenCalledWith('/ai-migrations/run/editor/commits', {
+    signal,
+    suppressErrorToast: true
+  })
   getAiMigrationRepoFile('run', 'source/目录/a b.c', 'commit', signal)
   expect(request.get).toHaveBeenCalledWith('/ai-migrations/run/history', {
     signal,
@@ -67,9 +73,15 @@ it.each(['diff', 'result', 'source', 'patch-series'] as const)(
 it.each(['working-tree', 'commit', 'hard'] as const)(
   'passes %s rollback without inventing a result',
   (target) => {
-    const body = target === 'working-tree' ? { target } : { target, commitHash: 'abc' }
-    rollbackAiMigration('run', body)
+    const body = {
+      target,
+      expectedProjectHeadCommit: 'project-head',
+      expectedWorkspaceVersion: 7,
+      ...(target === 'working-tree' ? {} : { commitHash: 'abc' })
+    }
+    rollbackAiMigration('run', body, 'rollback-key')
     expect(request.post).toHaveBeenCalledWith('/ai-migrations/run/rollback', body, {
+      headers: { 'Idempotency-Key': 'rollback-key' },
       suppressErrorToast: true
     })
   }

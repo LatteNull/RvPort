@@ -11,13 +11,13 @@ import type {
 } from '@/types/project/assessment-review'
 
 import { projectMigrationPath } from '../../../projectView'
+import { reviewItemTitle } from '../../utils/findingTitle'
 import {
   itemMigrationRunId,
   itemSource,
   migrationPresentation,
   reviewStateColors,
-  reviewStateLabels,
-  reviewTitle
+  reviewStateLabels
 } from '../reviewPresentation'
 import { ReviewSubmissionContext } from '../reviewSubmissionContext'
 import { useAssessmentPaneHeight } from '../useAssessmentPaneHeight'
@@ -149,7 +149,8 @@ export default function AssessmentReviewBrowser({
             }
           />
         ) : null}
-        {browser.items.data &&
+        {!readOnly &&
+        browser.items.data &&
         (!browser.items.data.writable || !browser.items.data.contextValid) ? (
           <Alert
             type="info"
@@ -213,7 +214,7 @@ export default function AssessmentReviewBrowser({
                   ) : null}
                 </div>
               ) : (
-                <strong>报告问题 · 只读</strong>
+                <strong>问题列表</strong>
               )}
               <div className={browserStyles.sortControls}>
                 <Select
@@ -262,6 +263,7 @@ export default function AssessmentReviewBrowser({
             ) : browser.items.data?.items.length ? (
               <div className={styles.issueList}>
                 {browser.items.data.items.map((item: ReviewItem) => {
+                  const title = reviewItemTitle(item)
                   const migration = migrationPresentation(item)
                   const runId = itemMigrationRunId(item)
                   return (
@@ -272,7 +274,7 @@ export default function AssessmentReviewBrowser({
                     >
                       {!readOnly ? (
                         <Checkbox
-                          aria-label={`选择问题：${reviewTitle(item.title)}`}
+                          aria-label={`选择问题：${title}`}
                           checked={browser.checkedIds.includes(item.id)}
                           disabled={
                             locked ||
@@ -288,7 +290,7 @@ export default function AssessmentReviewBrowser({
                         aria-pressed={browser.itemId === item.id}
                         onClick={() => browser.selectItem(item.id)}
                       >
-                        <strong title={item.title}>{reviewTitle(item.title)}</strong>
+                        <strong title={title}>{title}</strong>
                         <small>
                           {itemSource(item)} · {item.relativePath ?? '无源码定位'}
                           {item.startLine ? `:${item.startLine}` : ''}
@@ -302,7 +304,7 @@ export default function AssessmentReviewBrowser({
                           {projectId && runId ? (
                             <Link
                               to={projectMigrationPath(projectId, runId, true)}
-                              aria-label={`${migration.label}，查看迁移运行：${reviewTitle(item.title)}`}
+                              aria-label={`${migration.label}，查看迁移运行：${title}`}
                             >
                               {migration.label}
                             </Link>

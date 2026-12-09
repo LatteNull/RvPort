@@ -74,8 +74,9 @@ export function getAiMigrationRepoFile(
   })
 }
 
-export function rollbackAiMigration(runId: string, body: AiMigrationRollbackRequest) {
+export function rollbackAiMigration(runId: string, body: AiMigrationRollbackRequest, key: string) {
   return request.post<AiMigrationRollbackResponse>(`/ai-migrations/${runId}/rollback`, body, {
+    headers: { 'Idempotency-Key': key },
     suppressErrorToast: true
   })
 }
@@ -110,6 +111,13 @@ export function saveAiMigrationEdits(
     { baseCommit, changes },
     { suppressErrorToast: true }
   )
+}
+
+export function getAiMigrationManualCommits(runId: string, signal?: AbortSignal) {
+  return request.get<AiMigrationHistoryEntry[]>(`/ai-migrations/${runId}/editor/commits`, {
+    signal,
+    suppressErrorToast: true
+  })
 }
 
 export function getAiMigrationManualPatchUrl(runId: string, commit: string) {

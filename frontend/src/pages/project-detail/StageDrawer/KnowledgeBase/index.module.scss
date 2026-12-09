@@ -14,7 +14,6 @@
 }
 
 .content,
-.configView,
 .detailView {
   display: flex;
   flex-direction: column;
@@ -380,43 +379,45 @@
 }
 
 .configView {
-  .configFormItem {
-    flex: 1 1 220px;
+  display: grid;
+  gap: 18px;
+
+  :global(.ant-form-item) {
+    margin-bottom: 0;
+  }
+
+  :global(.ant-form-item-extra) {
+    min-height: 0;
+    margin-top: 4px;
+    font-size: var(--ant-font-size-sm, 12px);
+  }
+}
+
+.configFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+
+  > * {
     min-width: 0;
-    margin-bottom: 16px;
   }
 }
 
-.viewIntro {
-  h3,
-  p {
-    margin: 0;
-  }
-
-  h3 {
-    @include type.section-title;
-  }
-
-  p {
-    margin-top: 8px;
-    color: var(--ant-color-text-secondary);
-  }
+.configInputNote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding-bottom: 12px;
+  color: var(--ant-color-text-secondary);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
-.helpPanel {
-  margin-top: -4px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  color: var(--ant-color-primary);
-  line-height: 22px;
-  background: var(--ant-color-primary-bg);
-  border: 1px solid var(--ant-color-primary-border);
-  border-radius: calc(var(--ant-border-radius, 4px) * 2);
-}
-
-.configActions {
-  padding-top: 16px;
-  border-top: 1px solid var(--ant-color-border-secondary);
+.prerequisiteHint {
+  display: block;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--ant-font-size-sm, 12px);
+  font-weight: normal;
 }
 
 .findingHeader {

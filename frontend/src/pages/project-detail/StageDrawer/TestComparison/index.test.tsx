@@ -12,11 +12,16 @@ vi.mock('@/api/project/automated-test', () => ({ getProjectTestComparisons: vi.f
 
 const loadComparisons = vi.mocked(getProjectTestComparisons)
 
-function renderStage(visible = true) {
+function renderStage(visible = true, onStageChange = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <TestComparison projectId="project-1" visible={visible} onClose={vi.fn()} />
+      <TestComparison
+        projectId="project-1"
+        visible={visible}
+        onStageChange={onStageChange}
+        onClose={vi.fn()}
+      />
     </QueryClientProvider>
   )
 }
@@ -26,7 +31,13 @@ describe('结果比对入口', () => {
 
   it('reads existing records for the opened project without creating jobs', async () => {
     loadComparisons.mockResolvedValue({
-      items: [createTestComparison({ summary: '已有比对结果', status: 'SUCCEEDED' })],
+      items: [
+        createTestComparison({
+          summary: '已有比对结果',
+          status: 'SUCCEEDED',
+          overallStatus: 'DIFFERENT_BLOCKING'
+        })
+      ],
       page: 1,
       pageSize: 20,
       total: 1,
@@ -34,6 +45,7 @@ describe('结果比对入口', () => {
     })
     renderStage()
     expect(await screen.findByText('已有比对结果')).toBeInTheDocument()
+    expect(screen.getByText('双端测试结果存在阻断性差异')).toBeVisible()
     expect(loadComparisons).toHaveBeenCalledExactlyOnceWith('project-1', { page: 1, pageSize: 20 })
   })
 
@@ -45,10 +57,16 @@ describe('结果比对入口', () => {
       total: 0,
       hasMore: false
     })
-    renderStage()
+    const navigate = vi.fn()
+    renderStage(true, navigate)
     expect(await screen.findByText('比对记录加载失败')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: '重试加载比对记录' }))
-    expect(await screen.findByText(/暂无比对记录/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: '等待双端自动化测试结果' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveAttribute('data-variant', 'waiting')
+    await userEvent.click(screen.getByRole('button', { name: '前往自动化测试' }))
+    expect(navigate).toHaveBeenCalledWith('test')
   })
 
   it('leaves queries dormant when the stage is closed', () => {

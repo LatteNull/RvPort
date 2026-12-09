@@ -6,6 +6,7 @@ import { renderWithQueryClient } from '@/test/test-utils'
 import type { ProjectArchive } from '@/types/project'
 
 import { projectQueryKeys } from '../../queryKeys'
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import Archive from '.'
 
 const api = vi.hoisted(() => ({
@@ -23,21 +24,21 @@ vi.mock('../components/StageSurface', () => ({
   default: ({
     children,
     title,
-    extra,
+    refresh,
     onHistory,
     onClose,
     afterOpenChange
   }: {
     children: ReactNode
     title: ReactNode
-    extra: ReactNode
+    refresh?: StageRefreshAction
     onHistory?: () => void
     onClose: () => void
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       {children}
       {onHistory && <button onClick={onHistory}>历史入口</button>}
       <button onClick={onClose}>关闭归档</button>

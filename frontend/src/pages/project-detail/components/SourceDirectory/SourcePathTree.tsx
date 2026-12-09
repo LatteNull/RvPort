@@ -9,6 +9,19 @@ type Selection = {
   selectedPath?: string
   onSelect: (path: string) => void
   renderFileIndicator?: (path: string) => ReactNode
+  fileLabel?: (path: string) => string | undefined
+  defaultExpanded?: boolean
+}
+
+function compactTree(nodes: PathNode[]): PathNode[] {
+  return nodes.map((node) => {
+    if (!node.children) return node
+    const children = compactTree(node.children)
+    const child = children[0]
+    return children.length === 1 && child.children
+      ? { ...child, name: `${node.name}/${child.name}` }
+      : { ...node, children }
+  })
 }
 
 function toTree(paths: readonly string[]) {
@@ -34,18 +47,19 @@ function toTree(paths: readonly string[]) {
 }
 
 function DirectoryNode({ node, ...selection }: Selection & { node: PathNode }) {
-  const { selectedPath, onSelect, renderFileIndicator } = selection
+  const { selectedPath, onSelect, renderFileIndicator, fileLabel, defaultExpanded } = selection
   const [override, setOverride] = useState<{ selectedPath?: string; open: boolean }>()
   const containsSelection = Boolean(selectedPath?.startsWith(node.path))
   const expanded = node.children
     ? override && (!containsSelection || override.selectedPath === selectedPath)
       ? override.open
-      : containsSelection
+      : containsSelection || Boolean(defaultExpanded)
     : undefined
   return (
     <SourceDirectoryRow
       path={node.children ? node.path.slice(0, -1) : node.path}
       label={node.name}
+      accessibleLabel={node.children ? undefined : fileLabel?.(node.path)}
       expanded={expanded}
       current={node.path === selectedPath}
       trailing={node.children ? undefined : renderFileIndicator?.(node.path)}
@@ -93,11 +107,18 @@ function DirectoryRows({
 export default function SourcePathTree({
   paths,
   flat = false,
+  compactFolders = false,
   ...props
-}: Selection & { paths: readonly string[]; flat?: boolean; extraRow?: ReactNode }) {
-  const nodes = useMemo(
-    () => (flat ? paths.map((path) => ({ path, name: path })) : toTree(paths)),
-    [flat, paths]
-  )
+}: Selection & {
+  paths: readonly string[]
+  flat?: boolean
+  compactFolders?: boolean
+  extraRow?: ReactNode
+}) {
+  const nodes = useMemo(() => {
+    if (flat) return paths.map((path) => ({ path, name: path }))
+    const tree = toTree(paths)
+    return compactFolders ? compactTree(tree) : tree
+  }, [flat, compactFolders, paths])
   return <DirectoryRows nodes={nodes} {...props} />
 }

@@ -5,8 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 import StageStateNotice, { type StageStateVariant } from '.'
 
 const variants: Array<{ icon: string; variant: StageStateVariant }> = [
-  { icon: 'lock', variant: 'prerequisite' },
+  { icon: 'exclamation-circle', variant: 'prerequisite' },
   { icon: 'check-circle', variant: 'ready' },
+  { icon: 'clock-circle', variant: 'waiting' },
+  { icon: 'info-circle', variant: 'unavailable' },
+  { icon: 'search', variant: 'filtered' },
   { icon: 'file-add', variant: 'empty' },
   { icon: 'loading-3-quarters', variant: 'processing' },
   { icon: 'exclamation-circle', variant: 'partial' },
@@ -124,28 +127,29 @@ describe('StageStateNotice', () => {
     expect(onManageSource).toHaveBeenCalledOnce()
   })
 
-  it('marks an optional input as information even when it is unavailable', () => {
-    const { container } = render(
+  it.each([
+    { ready: true, optional: false, icon: 'check-circle' },
+    { ready: true, optional: true, icon: 'check-circle' },
+    { ready: false, optional: false, icon: 'exclamation-circle' },
+    { ready: false, optional: true, icon: 'minus-circle' }
+  ])('renders $icon for ready=$ready and optional=$optional', ({ ready, optional, icon }) => {
+    render(
       <StageStateNotice
-        description="当前源码已满足"
         prerequisites={[
           {
             key: 'build',
-            label: 'x86 构建（可选增强）',
-            optional: true,
-            ready: false,
-            value: '尚无成功构建'
+            label: 'x86 构建',
+            optional,
+            ready,
+            value: ready ? '已完成' : '尚无成功构建'
           }
         ]}
-        title="可以配置扫描"
-        variant="ready"
+        title="扫描条件"
+        variant={ready || optional ? 'ready' : 'prerequisite'}
       />
     )
-
-    const row = screen.getByText('x86 构建（可选增强）').closest('[data-optional]')
-    expect(row).toHaveAttribute('data-optional', 'true')
-    expect(row?.querySelector('[data-icon="info-circle"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-icon="lock"]')).not.toBeInTheDocument()
+    const row = screen.getByText('x86 构建').closest('[data-optional]')
+    expect(row?.querySelector(`[data-icon="${icon}"]`)).toBeInTheDocument()
   })
 
   it('announces a processing state', () => {

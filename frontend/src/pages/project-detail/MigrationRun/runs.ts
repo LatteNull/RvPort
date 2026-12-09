@@ -2,10 +2,18 @@ import { useQuery } from '@tanstack/react-query'
 
 import { getProjectAiMigrations } from '@/api/project/ai-migration'
 import type { PageResponse } from '@/types'
-import type { AiMigrationDownloadKind, AiMigrationRun } from '@/types/project/ai-migration'
+import type {
+  AiMigrationDownloadKind,
+  AiMigrationRun
+} from '@/types/project/ai-migration'
+import type { SourceWorkspaceState } from '@/types/project/source-workspace'
 import type { ProjectTask } from '@/types/project/task'
 
 import { projectQueryKeys as keys } from '../queryKeys'
+
+export function isMigrationWorkspaceLocked(state?: SourceWorkspaceState) {
+  return state === 'EDITING' || state === 'RECOVERY_REQUIRED'
+}
 
 export function isActiveMigration(status?: string) {
   return status === 'PENDING' || status === 'QUEUED' || status === 'RUNNING'
@@ -63,6 +71,26 @@ async function findRun(
   }
 }
 
+export function useLatestSuccessfulMigration(
+  projectId: string,
+  firstPage: PageResponse<AiMigrationRun> | undefined,
+  enabled: boolean
+) {
+  const succeeded = (run: AiMigrationRun) =>
+    run.projectId === projectId && run.status === 'SUCCEEDED'
+  const latest = firstPage?.items.find(succeeded)
+  const searchOlderPages = Boolean(
+    enabled && !latest && firstPage?.items.length && firstPage.total > firstPage.pageSize
+  )
+  const older = useQuery({
+    queryKey: keys.recentSuccessfulMigration(projectId),
+    queryFn: async ({ signal }) =>
+      (await findRun(projectId, signal, succeeded, () => true, 1)) ?? null,
+    enabled: searchOlderPages
+  })
+  return latest ?? (searchOlderPages ? older.data : undefined)
+}
+
 export function useCurrentMigration(
   projectId: string,
   sourceId: string | undefined,
@@ -96,6 +124,7 @@ export function useCurrentMigration(
   return {
     run: active ?? (isActiveMigration(olderRun?.status) ? olderRun : (matches?.[0] ?? olderRun)),
     isLoading: searchOlderPages && older.isLoading,
+    isFetching: searchOlderPages && older.isFetching,
     isError: searchOlderPages && older.isError
   }
 }

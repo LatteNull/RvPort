@@ -3,7 +3,7 @@ import type { DrawerProps } from 'antd'
 import { Drawer } from 'antd'
 import clsx from 'clsx'
 
-import { DRAWER_WIDTH } from '@/theme'
+import { DRAWER_WIDTH, type WORKFLOW_DRAWER_WIDTHS } from '@/theme'
 
 import moduleStyles from './index.module.scss'
 
@@ -20,9 +20,10 @@ type BaseDrawerTitle = ReactNode | BaseDrawerTitleObject
 
 export type BaseDrawerProps = Omit<
   AntdDrawerProps,
-  'footer' | 'height' | 'open' | 'title' | 'width'
+  'footer' | 'height' | 'open' | 'size' | 'title' | 'width'
 > & {
   footer?: ReactNode
+  size?: (typeof WORKFLOW_DRAWER_WIDTHS)[keyof typeof WORKFLOW_DRAWER_WIDTHS]
   title?: BaseDrawerTitle
   visible?: boolean
 }

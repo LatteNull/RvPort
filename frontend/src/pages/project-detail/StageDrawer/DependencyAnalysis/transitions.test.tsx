@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderWithQueryClient } from '@/test/test-utils'
 import type { ProjectDependencyAnalysis } from '@/types/project/dependency-analysis'
 
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import DependencyAnalysis from '.'
 
 const hook = vi.hoisted(() => ({ useDependencyAnalysisDrawer: vi.fn() }))
@@ -14,21 +15,21 @@ vi.mock('../components/StageSurface', () => ({
     children,
     title,
     footer,
-    extra,
+    refresh,
     onHistory,
     afterOpenChange
   }: {
     children: ReactNode
     title: ReactNode
     footer: ReactNode
-    extra: ReactNode
+    refresh?: StageRefreshAction
     onHistory?: () => void
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
       {footer}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       {children}
       {onHistory && <button onClick={onHistory}>历史入口</button>}
       <button onClick={() => afterOpenChange(false)}>关闭结束</button>

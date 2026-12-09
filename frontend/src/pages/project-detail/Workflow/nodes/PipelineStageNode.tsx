@@ -2,6 +2,7 @@ import { memo, useContext } from 'react'
 import {
   ApartmentOutlined,
   BuildOutlined,
+  CheckCircleFilled,
   CheckCircleOutlined,
   ClockCircleOutlined,
   CodeOutlined,
@@ -24,7 +25,7 @@ import {
 import { Handle, type Node, type NodeProps, Position } from '@xyflow/react'
 import { Tooltip } from 'antd'
 
-import { supplementalAnalysisIds } from '../canvasLayout'
+import { supplementalAnalysisIds, workflowEdges } from '../canvasLayout'
 import type { WorkflowStageStatus } from '../topology'
 import { WorkflowInspectionContext } from '../WorkflowInspectionContext'
 
@@ -32,6 +33,7 @@ import styles from './node.module.scss'
 
 export interface PipelineStageData extends Record<string, unknown> {
   flowBlocked: boolean
+  baselinePending?: boolean
   executing?: boolean
   focused: boolean
   recommended?: boolean
@@ -72,9 +74,16 @@ const stageIcon = {
   archive: InboxOutlined
 }
 
+const mainLineNodeIds = new Set(
+  workflowEdges
+    .filter(({ relation }) => relation === 'recommended')
+    .flatMap(({ source, target }) => [source, target])
+)
+
 function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeType>) {
   const inspectedNeighbors = useContext(WorkflowInspectionContext)
   const Icon = stageIcon[id as keyof typeof stageIcon]
+  const mainLine = mainLineNodeIds.has(id)
   const archive = id === 'archive'
   const reportAction = id === 'report' && !!data.actionLabel
   const Status = reportAction
@@ -82,10 +91,20 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
     : (statusIcon[data.status] ?? ClockCircleOutlined)
   const unavailable = id === 'performance-optimization'
   const showStatusIcon =
+    !data.baselinePending &&
     !archive &&
     !unavailable &&
     id !== 'test-comparison' &&
     !(data.status === 'pending' && (id === 'manual' || id === 'test') && data.actionLabel)
+  const mainLineCompleted =
+    mainLine &&
+    !data.baselinePending &&
+    data.status === 'done' &&
+    !data.titleOnly &&
+    !data.flowBlocked &&
+    !data.relationshipFocused &&
+    !data.executing
+  const showCompletionMark = mainLineCompleted && showStatusIcon && !reportAction
   const actionLabel = data.actionLabel
 
   return (
@@ -95,6 +114,8 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
         data.focused ? `${data.recommended ? '建议下一步' : '当前阶段'}：${data.title}` : undefined
       }
       className={styles.stageNode}
+      data-main-line={mainLine || undefined}
+      data-main-line-completed={mainLineCompleted || undefined}
       data-archive={archive || undefined}
       data-assessment-source={
         supplementalAnalysisIds.some((stageId) => stageId === id) || undefined
@@ -110,32 +131,31 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
       data-status={data.status}
       data-title-only={data.titleOnly || undefined}
     >
+      {data.recommended ? <span className={styles.recommendation}>建议下一步</span> : null}
       <div className={styles.stageContent}>
         <span className={styles.stageIcon} aria-hidden>
           {Icon ? <Icon /> : null}
+          {showCompletionMark ? <CheckCircleFilled className={styles.completionMark} /> : null}
         </span>
         <div className={styles.content}>
-          <div className={styles.titleRow}>
-            <strong className={styles.title}>{data.title}</strong>
-            {data.recommended ? <span className={styles.recommendation}>建议下一步</span> : null}
-          </div>
+          <strong className={styles.title}>{data.title}</strong>
           {!data.titleOnly ? (
             <div className={styles.stageDetails}>
               <Tooltip title={data.hint} mouseEnterDelay={0.15}>
                 <span className={styles.stageHint}>
-                  {showStatusIcon ? <Status aria-hidden /> : null}
+                  {showStatusIcon && !showCompletionMark ? <Status aria-hidden /> : null}
                   <span>{data.hint}</span>
                 </span>
               </Tooltip>
               {actionLabel && data.onOpen ? (
                 <button
                   className={`nodrag nopan ${styles.stageAction}`}
-                  data-primary={reportAction || undefined}
+                  data-primary={reportAction || data.baselinePending || undefined}
                   type="button"
                   aria-label={
                     id === 'test'
                       ? `${data.title}：${actionLabel}`
-                      : reportAction || id === 'manual'
+                      : data.baselinePending || reportAction || id === 'manual'
                         ? actionLabel
                         : `${actionLabel}${data.title}`
                   }
@@ -160,6 +180,15 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
           type="source"
           position={Position.Right}
           style={{ top: 30 }}
+        />
+      ) : null}
+      {id === 'memory-order-analysis' || id === 'floating-point-analysis' ? (
+        <Handle
+          id="source-input"
+          className={styles.stageHandle}
+          type="target"
+          position={Position.Top}
+          style={{ left: '30%' }}
         />
       ) : null}
       {reportAction ? <span className={styles.readyPort} aria-hidden /> : null}

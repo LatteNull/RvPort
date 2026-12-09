@@ -60,7 +60,7 @@ interface MonacoEditorProps {
   readOnly?: boolean
   revealLineKey?: number | string
   revealLineNumber?: number
-  scrollToBottomOnValueChange?: boolean
+  scrollToBottomOnValueChange?: boolean | 'follow'
   sourceGaps?: MonacoEditorSourceGap[]
   theme?: EditorProps['theme']
   totalLines?: number
@@ -101,6 +101,7 @@ export default function MonacoEditor({
   const onLoadEarlierContentRef = useRef(onLoadEarlierContent)
   const loadEarlierInFlightRef = useRef(false)
   const lastLoadEarlierAtRef = useRef(0)
+  const followingTail = useRef(true)
   const scrollRestoreRef = useRef<{ height: number; top: number } | null>(null)
   const scrollListenerRef = useRef<{ dispose: () => void } | null>(null)
   const sourceGapWidgetsRef = useRef<MonacoOverlayWidget[]>([])
@@ -130,7 +131,10 @@ export default function MonacoEditor({
         Math.max(0, editor.getScrollHeight() - restorePosition.height + restorePosition.top)
       )
       scrollRestoreRef.current = null
-    } else if (scrollToBottomOnValueChange) {
+    } else if (
+      scrollToBottomOnValueChange === true ||
+      (scrollToBottomOnValueChange === 'follow' && followingTail.current)
+    ) {
       editor.setScrollTop(editor.getScrollHeight())
     }
   }, [scrollToBottomOnValueChange])
@@ -236,10 +240,19 @@ export default function MonacoEditor({
   }, [sourceGaps])
   const handleMount = useCallback<OnMount>(
     (editor, monaco) => {
+      followingTail.current = true
       editorRef.current = editor
       monacoRef.current = monaco
       scrollListenerRef.current?.dispose()
       scrollListenerRef.current = editor.onDidScrollChange((event) => {
+        if (
+          scrollToBottomOnValueChange === 'follow' &&
+          event.scrollTopChanged &&
+          !event.scrollHeightChanged
+        ) {
+          followingTail.current =
+            event.scrollHeight - editor.getLayoutInfo().height - event.scrollTop <= 8
+        }
         const now = Date.now()
         if (
           !event.scrollTopChanged ||
@@ -274,7 +287,13 @@ export default function MonacoEditor({
       revealRequestedLine()
       syncScrollPosition()
     },
-    [applyHighlights, applySourceGaps, revealRequestedLine, syncScrollPosition]
+    [
+      applyHighlights,
+      applySourceGaps,
+      revealRequestedLine,
+      scrollToBottomOnValueChange,
+      syncScrollPosition
+    ]
   )
 
   useEffect(() => {

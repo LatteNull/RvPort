@@ -144,7 +144,7 @@ export default function ProjectPipelineWorkbenchPage() {
     },
     [isStepView, navigate, projectId]
   )
-  const handleResubmitSource = useCallback(() => handleStageChange('assets'), [handleStageChange])
+  const handleOpenSourceWorkspace = useCallback(() => handleStageChange('assets'), [handleStageChange])
   const handleViewChange = useCallback(
     (view: ProjectView) => {
       if (!projectId || view === viewLocation.view) return
@@ -287,9 +287,10 @@ export default function ProjectPipelineWorkbenchPage() {
                     focusEnabled={!isStepView}
                     selectedStageId={isStepView ? undefined : selectedStage?.id}
                     workflowStatus={workflowStatus}
+                    sourceWorkspace={overview.sourceWorkspace}
                     recentTasks={overview.recentTasks}
                     onStageClick={handleStageClick}
-                    onResubmitSource={preview ? undefined : handleResubmitSource}
+                    onOpenSourceWorkspace={preview ? undefined : handleOpenSourceWorkspace}
                   />
                 </Suspense>
               </div>

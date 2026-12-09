@@ -1,0 +1,49 @@
+@use '../../../../../styles/mixins.scss' as type;
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-fill-quaternary);
+}
+
+.identity {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.title,
+.metadata,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.title {
+  gap: 8px;
+
+  h3 {
+    @include type.section-title;
+    margin: 0;
+  }
+}
+
+.metadata {
+  @include type.helper-text;
+  gap: 4px 12px;
+  color: var(--ant-color-text-secondary);
+}
+
+.actions {
+  gap: 4px;
+}
+
+.confirmations {
+  padding-inline: 16px;
+}

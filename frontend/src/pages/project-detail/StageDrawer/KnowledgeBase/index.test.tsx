@@ -9,6 +9,7 @@ import type {
   ProjectKnowledgeBaseScan
 } from '@/types/project/knowledge-base'
 
+import { projectQueryKeys } from '../../queryKeys'
 import { StagePresentationContext } from '../components/StagePresentationContext'
 import KnowledgeBase from '.'
 
@@ -66,14 +67,16 @@ vi.mock('@/components/BaseDrawer', () => ({
     children,
     extra,
     footer,
+    size,
     title
   }: {
     children: React.ReactNode
     extra?: React.ReactNode
     footer?: React.ReactNode
+    size?: string
     title: React.ReactNode
   }) => (
-    <div>
+    <div data-drawer-width={size} data-testid="kb-drawer">
       {title}
       {extra}
       {children}
@@ -83,6 +86,26 @@ vi.mock('@/components/BaseDrawer', () => ({
 }))
 
 const stage = { id: 'kb', order: 6, title: '知识库扫描', subtitle: '', status: 'done' as const }
+const pendingBaselineReadiness = {
+  context: { runtimeEnvironmentVersion: null, sourceRevisionId: 'source-1' },
+  prerequisites: [
+    {
+      details: {},
+      key: 'ACTIVE_SOURCE',
+      reasonCode: 'ACTIVE_SOURCE_READY',
+      referenceId: 'source-1',
+      status: 'SATISFIED'
+    },
+    {
+      details: {},
+      key: 'SOURCE_BASELINE',
+      reasonCode: 'SOURCE_BASELINE_PENDING',
+      referenceId: 'source-1',
+      status: 'UNAVAILABLE'
+    }
+  ],
+  stageId: 'kb'
+}
 const scan: ProjectKnowledgeBaseScan = {
   id: 'scan-1',
   taskId: 'task-1',
@@ -257,6 +280,11 @@ describe('Knowledge base stage drawer', () => {
   it('renders findings from the latest backend scan run', async () => {
     renderKnowledgeBase()
     expect(await screen.findByText('src/simd.cpp')).toBeInTheDocument()
+    expect(screen.getByTestId('kb-drawer')).toHaveAttribute(
+      'data-drawer-width',
+      'min(100vw, 1440px)'
+    )
+    expect(screen.queryByText('x86 构建用于增强扫描')).not.toBeInTheDocument()
     expect(screen.getByText('发现项')).toBeInTheDocument()
     expect(screen.getByText('扫描文件')).toBeInTheDocument()
     expect(screen.getByText('结果构成')).toBeInTheDocument()
@@ -347,7 +375,38 @@ describe('Knowledge base stage drawer', () => {
   it('keeps a running scan in the execution state', async () => {
     renderKnowledgeBase({ ...scan, status: 'RUNNING' })
     expect(await screen.findByText('知识库扫描正在执行')).toBeInTheDocument()
+    expect(screen.getByTestId('kb-drawer')).toHaveAttribute(
+      'data-drawer-width',
+      'min(100vw, 1040px)'
+    )
+    expect(screen.getByRole('region', { name: '执行动态' })).toContainElement(
+      screen.getByRole('button', { name: '查看原始日志' })
+    )
+    expect(
+      screen
+        .getByText('任务编号')
+        .compareDocumentPosition(screen.getByRole('log', { name: '执行过程' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getByText('源码版本')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看历史记录' })).toBeInTheDocument()
+  })
+
+  it('hides the prior scan result while a new scan is running', async () => {
+    const { queryClient } = renderKnowledgeBase()
+    expect(await screen.findByText('src/simd.cpp')).toBeVisible()
+    const queryKey = [...projectQueryKeys.knowledgeBaseScans('project-1'), 'latest']
+    const latest =
+      queryClient.getQueryData<ProjectDomainLatest<ProjectKnowledgeBaseScan>>(queryKey)!
+    getProjectKnowledgeBaseScanLatest.mockResolvedValue({
+      ...latest,
+      execution: { ...latest.execution, id: 'scan-2', status: 'RUNNING', finishedAt: null }
+    })
+    await act(() => queryClient.invalidateQueries({ queryKey }))
+    expect(await screen.findByText('知识库扫描正在执行')).toBeVisible()
+    expect(screen.queryByRole('region', { name: '最近一次成功扫描' })).not.toBeInTheDocument()
+    expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看历史记录' })).toBeVisible()
   })
 
   it('keeps the latest failed scan visible and offers a business retry', async () => {
@@ -359,7 +418,7 @@ describe('Knowledge base stage drawer', () => {
 
     expect(await screen.findByText('知识库扫描执行失败')).toBeInTheDocument()
     expect(screen.getByText('KB Scanner 执行失败')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '查看日志' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看原始日志' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看历史记录' })).toHaveClass('ant-btn-link')
     expect(screen.getByRole('button', { name: '重新执行知识库扫描' })).toHaveClass(
       'ant-btn-primary'
@@ -370,12 +429,54 @@ describe('Knowledge base stage drawer', () => {
   it('does not present a stale latest result as the current source scan', async () => {
     renderKnowledgeBase({ ...scan, currentSourceRevision: false }, 'STALE')
 
-    expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveAttribute('data-variant', 'ready')
+    expect(await screen.findByText('可以开始扫描')).toBeInTheDocument()
+    expect(screen.getByText('可以开始扫描').closest('[role=status]')).toHaveAttribute(
+      'data-variant',
+      'ready'
+    )
     expect(screen.getByText('当前源码')).toBeInTheDocument()
     expect(screen.getByText('已满足')).toBeInTheDocument()
+    const previous = await screen.findByRole('button', { name: '最近一次成功扫描' })
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    await userEvent.click(previous)
+    expect(await screen.findByText('src/simd.cpp')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看历史记录' })).toBeInTheDocument()
+  })
+
+  it('shows the full read-only scan during confirmation and offers a new scan once confirmed', async () => {
+    getProjectStageReadiness.mockResolvedValue(pendingBaselineReadiness)
+    const { queryClient } = renderKnowledgeBase(scan, 'STALE')
+    expect(await screen.findByText('有新提交待确认')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: '最近一次成功扫描' })).toBeInTheDocument()
+    const previous = await screen.findByRole('button', { name: '最近一次成功扫描' })
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    await userEvent.click(previous)
+    expect(await screen.findByText('src/simd.cpp')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看扫描结果' })).not.toBeInTheDocument()
+    expect(await screen.findByText('只读记录')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新扫描' })).not.toBeInTheDocument()
+    await userEvent.click(previous)
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    getProjectStageReadiness.mockResolvedValue({
+      ...pendingBaselineReadiness,
+      prerequisites: pendingBaselineReadiness.prerequisites.map((item) => ({
+        ...item,
+        details: { baselineGeneration: 2 },
+        status: 'SATISFIED'
+      }))
+    })
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: projectQueryKeys.readinessPrefix('project-1') })
+    )
+    expect(await screen.findByText('新基线待扫描')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新扫描当前基线' })).toBeEnabled()
+    expect(screen.queryByRole('region', { name: '最近一次成功扫描' })).not.toBeInTheDocument()
+    expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看历史记录' })).toBeVisible()
+    expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
   })
 
   it('orders successful scan actions as rerun followed by the history link', async () => {
@@ -405,6 +506,10 @@ describe('Knowledge base stage drawer', () => {
     await user.click(screen.getByRole('button', { name: '查看历史记录' }))
 
     expect(await screen.findByText('历史源码')).toBeInTheDocument()
+    expect(screen.getByTestId('kb-drawer')).toHaveAttribute(
+      'data-drawer-width',
+      'min(100vw, 1040px)'
+    )
     expect(screen.getByRole('button', { name: '返回最新结果' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新扫描记录' })).toBeInTheDocument()
 
@@ -457,7 +562,11 @@ describe('Knowledge base stage drawer', () => {
     await waitFor(() =>
       expect(createProjectKnowledgeBaseScan).toHaveBeenCalledWith(
         'project-1',
-        expect.objectContaining({ language: ['C/C++', 'rust', 'go', 'java', 'python', 'asm'], sourceArch: 'x86', scope: './' })
+        expect.objectContaining({
+          language: ['C/C++', 'rust', 'go', 'java', 'python', 'asm'],
+          sourceArch: 'x86',
+          scope: './'
+        })
       )
     )
   })
@@ -569,9 +678,10 @@ describe('Knowledge base stage drawer', () => {
   it('shows a ready state when the current source has no scan record', async () => {
     renderKnowledgeBase(null)
 
-    expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
-    expect(screen.getByText('x86 构建用于增强扫描')).toBeInTheDocument()
-    expect(screen.getByText(/有匹配的编译数据库时，服务端会自动使用它/)).toBeInTheDocument()
+    expect(await screen.findByText('可以开始扫描')).toBeInTheDocument()
+    expect(
+      screen.getByText('匹配的编译数据库会自动用于增强扫描。').closest('[data-optional="true"]')
+    ).toHaveTextContent('x86 构建（可选增强）')
     expect(screen.queryByText(/当前服务仍要求完成 x86 构建/)).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveAttribute('data-variant', 'ready')
     expect(screen.getByText('当前源码')).toBeInTheDocument()
@@ -614,12 +724,88 @@ describe('Knowledge base stage drawer', () => {
     })
     renderKnowledgeBase(null)
 
-    expect(await screen.findByText('暂不能执行知识库扫描')).toBeInTheDocument()
-    expect(screen.getByText('请完成下方未满足的前置条件。')).toBeInTheDocument()
+    expect(await screen.findByText('导入源码后即可扫描')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '前往源码管理' })).toBeInTheDocument()
     expect(screen.queryByText('尚未执行知识库扫描')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建扫描' })).not.toBeInTheDocument()
     expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
+  })
+
+  it('asks users to confirm the latest commit and restores scanning after readiness updates', async () => {
+    getProjectStageReadiness.mockResolvedValue(pendingBaselineReadiness)
+    const { queryClient } = renderKnowledgeBase(null)
+    expect(await screen.findByText('有新提交待确认')).toBeInTheDocument()
+    expect(screen.getByText(/将最新提交确认为分析基线/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往源码管理' })).toHaveClass('ant-btn-primary')
+    expect(screen.queryByText('SOURCE_BASELINE')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建扫描' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('kb-drawer')).toHaveAttribute(
+      'data-drawer-width',
+      'min(100vw, 1040px)'
+    )
+
+    getProjectStageReadiness.mockResolvedValue({
+      ...pendingBaselineReadiness,
+      prerequisites: pendingBaselineReadiness.prerequisites.map((item) => ({
+        ...item,
+        status: 'SATISFIED',
+        reasonCode: 'READY'
+      }))
+    })
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: projectQueryKeys.readinessPrefix('project-1')
+      })
+    })
+    await userEvent.click(await screen.findByRole('button', { name: '新建扫描' }))
+    expect(await screen.findByRole('button', { name: '开始扫描' })).toBeEnabled()
+    expect(screen.getByTestId('kb-drawer')).toHaveAttribute(
+      'data-drawer-width',
+      'min(100vw, 1040px)'
+    )
+  })
+
+  it('keeps existing findings visible and removes scan actions when a new commit is pending', async () => {
+    getProjectStageReadiness.mockResolvedValue(pendingBaselineReadiness)
+    renderKnowledgeBase({ ...scan, enhancementAvailable: true })
+    expect(await screen.findByText('有新提交待确认')).toBeInTheDocument()
+    const previous = await screen.findByRole('button', { name: '最近一次成功扫描' })
+    expect(previous).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('src/simd.cpp')).not.toBeInTheDocument()
+    await userEvent.click(previous)
+    expect(await screen.findByText('src/simd.cpp')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /重新扫描/ })).not.toBeInTheDocument()
+  })
+
+  it('rechecks the baseline before submitting a configuration that is already open', async () => {
+    renderKnowledgeBase(null)
+    await userEvent.click(await screen.findByRole('button', { name: '新建扫描' }))
+    const start = await screen.findByRole('button', { name: '开始扫描' })
+    getProjectStageReadiness.mockResolvedValue(pendingBaselineReadiness)
+    await userEvent.click(start)
+    expect(await screen.findByText('有新提交待确认')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往源码管理' })).toBeInTheDocument()
+    expect(start).toBeDisabled()
+    expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()
+  })
+
+  it('shows the actual reason when the baseline is unavailable for another reason', async () => {
+    getProjectStageReadiness.mockResolvedValue({
+      ...pendingBaselineReadiness,
+      prerequisites: pendingBaselineReadiness.prerequisites.map((item) =>
+        item.key === 'SOURCE_BASELINE'
+          ? {
+              ...item,
+              reasonCode: 'SOURCE_WORKSPACE_RECOVERY_REQUIRED',
+              details: { message: '源码发布尚需恢复，请稍后重试' }
+            }
+          : item
+      )
+    })
+    renderKnowledgeBase(null)
+    expect(await screen.findByText('源码发布尚需恢复，请稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText('有新提交待确认')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建扫描' })).not.toBeInTheDocument()
   })
 
   it.each(['MISSING', 'FAILED'] as const)(
@@ -649,10 +835,9 @@ describe('Knowledge base stage drawer', () => {
       })
       renderKnowledgeBase(null)
 
-      expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
-      expect(screen.getByText('x86 构建用于增强扫描')).toBeInTheDocument()
+      expect(await screen.findByText('可以开始扫描')).toBeInTheDocument()
       expect(screen.queryByText(/当前服务仍要求完成 x86 构建/)).not.toBeInTheDocument()
-      expect(screen.queryByText('暂不能执行知识库扫描')).not.toBeInTheDocument()
+      expect(screen.queryByText('导入源码后即可扫描')).not.toBeInTheDocument()
       expect(screen.getByText('x86 构建（可选增强）')).toBeInTheDocument()
       expect(
         screen.getByText(status === 'MISSING' ? '尚无成功构建' : 'x86 构建失败')
@@ -686,7 +871,7 @@ describe('Knowledge base stage drawer', () => {
     })
     renderKnowledgeBase(null)
 
-    expect(await screen.findByText('已满足知识库扫描条件')).toBeInTheDocument()
+    expect(await screen.findByText('可以开始扫描')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '新建扫描' }))
     expect(await screen.findByRole('button', { name: '开始扫描' })).toBeEnabled()
     expect(screen.queryByText(/当前服务仍要求先完成当前源码的 x86 构建/)).not.toBeInTheDocument()
@@ -698,7 +883,7 @@ describe('Knowledge base stage drawer', () => {
     renderKnowledgeBase(null)
 
     expect(await screen.findByText('知识库扫描加载失败')).toBeInTheDocument()
-    expect(screen.queryByText('暂不能执行知识库扫描')).not.toBeInTheDocument()
+    expect(screen.queryByText('导入源码后即可扫描')).not.toBeInTheDocument()
   })
 
   it('loads a finding and source context together', async () => {
@@ -1097,7 +1282,7 @@ describe('Knowledge base stage drawer', () => {
         result: null
       })
     })
-    expect(await screen.findByText('暂不能执行知识库扫描')).toBeInTheDocument()
+    expect(await screen.findByText('导入源码后即可扫描')).toBeInTheDocument()
     await actor.click(screen.getByRole('button', { name: '前往源码管理' }))
     expect(onStageChange).toHaveBeenCalledExactlyOnceWith('assets')
     expect(createProjectKnowledgeBaseScan).not.toHaveBeenCalled()

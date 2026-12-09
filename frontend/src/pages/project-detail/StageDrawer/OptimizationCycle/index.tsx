@@ -8,7 +8,8 @@ import type { ProjectOptimizationCycle } from '@/types/project'
 
 import { projectQueryKeys } from '../../queryKeys'
 import RecordViewTitle from '../components/RecordViewTitle'
-import StageStateNotice, { type StageStatePrerequisite } from '../components/StageStateNotice'
+import StageStartNotice from '../components/StageStartNotice'
+import type { StageStatePrerequisite } from '../components/StageStateNotice'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
 import type { StageDrawerProps } from '../types'
@@ -135,24 +136,27 @@ export default function Optimize({
           </ContentState>
         </div>
       ) : view.type === 'latest' && !drawer.ready ? (
-        <StageStateNotice
+        <StageStartNotice
           description="当前没有可用源码版本，请先完成源码导入并设为当前源码。"
           prerequisites={sourcePrerequisites}
           title="暂不能查看优化闭环"
-          variant="prerequisite"
+          ready={false}
         />
       ) : !displayedCycle ? (
-        <div className={styles.statePanel}>
-          <ContentState
-            description={
-              drawer.freshness === 'STALE'
-                ? '当前源码尚无优化轮次，历史记录中保留了旧源码的轮次。'
-                : '当前源码尚无优化轮次，请刷新或检查源码状态。'
-            }
-          >
-            <Button onClick={() => onStageChange?.('assets')}>前往源码管理</Button>
-          </ContentState>
-        </div>
+        <StageStartNotice
+          ready={false}
+          title="等待当前源码的优化轮次"
+          description={
+            drawer.freshness === 'STALE'
+              ? '当前源码尚无优化轮次，历史记录中保留了旧源码的轮次。'
+              : '当前源码尚无优化轮次，请刷新或检查源码状态。'
+          }
+          primaryAction={
+            onStageChange
+              ? { label: '前往源码管理', onClick: () => onStageChange('assets') }
+              : undefined
+          }
+        />
       ) : (
         <div className={styles.content}>
           <section className={styles.overviewSection}>

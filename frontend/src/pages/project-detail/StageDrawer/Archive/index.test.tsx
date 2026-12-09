@@ -208,7 +208,9 @@ describe('Archive drawer', () => {
     })
     const { onStageChange } = renderDrawer()
 
-    expect(await screen.findByText('暂不能执行项目归档')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /当前源码.*请先配置源码/ })
+    ).toBeInTheDocument()
     expect(screen.getByText('当前源码')).toBeInTheDocument()
     expect(screen.getByText('请先配置源码')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '前往优化闭环' })).not.toBeInTheDocument()
@@ -275,7 +277,7 @@ describe('Archive drawer', () => {
     mockArchiveState({ freshness: 'EMPTY', result: null })
     renderDrawer()
 
-    expect(await screen.findByText('已满足项目归档条件')).toBeInTheDocument()
+    expect(await screen.findByText('可以开始项目归档')).toBeInTheDocument()
     expect(screen.getByText('可归档内容')).toBeInTheDocument()
     expect(screen.getByText('有 1 项可归档')).toBeInTheDocument()
     expect(screen.getByRole('status')).toContainElement(
@@ -385,7 +387,9 @@ describe('Archive drawer', () => {
     mockArchiveState({ freshness: 'EMPTY', prerequisiteStatus: 'MISSING', result: null })
     renderDrawer()
 
-    expect(await screen.findByText('暂不能执行项目归档')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /可归档内容.*当前版本暂无可归档产物/ })
+    ).toBeInTheDocument()
     expect(screen.getByText('可归档内容')).toBeInTheDocument()
     expect(screen.getByText('当前版本暂无可归档产物')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^前往/ })).not.toBeInTheDocument()

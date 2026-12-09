@@ -106,6 +106,47 @@
   &:hover {
     border-color: #6794cc;
   }
+
+  &[data-main-line='true'][data-main-line-completed='true'] {
+    background: var(--workflow-completed);
+    border-color: var(--workflow-completed-border);
+
+    .stageIcon {
+      position: relative;
+      background: var(--workflow-completed-icon-surface);
+    }
+
+    .stageHint {
+      color: var(--workflow-completed-text);
+      font-weight: 500;
+    }
+
+    .stageHint > :global(.anticon) {
+      color: currentColor;
+    }
+
+    &:hover {
+      border-color: var(--workflow-primary);
+    }
+  }
+
+  &[data-main-line='true']:is([data-status='running'], [data-executing='true']):not(
+      [data-flow-blocked='true']
+    ) {
+    background: var(--workflow-running);
+    border-color: var(--workflow-running-border);
+    outline-color: var(--workflow-running-border);
+
+    .stageIcon {
+      background: var(--ant-color-bg-container);
+    }
+
+    .stageIcon,
+    .stageHint,
+    .stageHint > :global(.anticon) {
+      color: var(--workflow-running-text);
+    }
+  }
 }
 
 .readyPort {
@@ -141,29 +182,35 @@
   font-size: 21px;
 }
 
+.completionMark {
+  position: absolute;
+  inset-inline-end: -3px;
+  inset-block-end: -2px;
+  padding: 2px;
+  color: var(--workflow-completed-text);
+  background: var(--workflow-completed);
+  border-radius: 50%;
+  font-size: 13px;
+}
+
 .content {
   flex: 1;
   min-width: 0;
 }
 
-.titleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1px 4px;
-}
-
 .recommendation {
-  margin-inline-start: auto;
-  padding: 0 3px;
-  color: #0958d9;
-  background: #dceaff;
-  border: 1px solid #b9d4fb;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding: 1px 8px;
+  border-radius: 0 10px 0 6px;
+  background: var(--ant-color-primary-bg-hover, #dceaff);
+  color: var(--ant-color-primary-text, #0958d9);
+  font-size: 11px;
+  font-weight: 500;
   line-height: 15px;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .title {
@@ -265,8 +312,8 @@
   pointer-events: none;
 
   &[data-tone='recommended'] {
-    background: #e8f2ff;
-    border-color: #bed8fa;
+    background: var(--workflow-lane);
+    border-color: var(--workflow-lane-border);
 
     .groupHeading {
       padding-left: 24px;
@@ -276,7 +323,7 @@
         inset: 14px auto auto 11px;
         width: 4px;
         height: 18px;
-        background: var(--ant-color-primary, #1f70ea);
+        background: var(--workflow-primary);
         border-radius: 2px;
         content: '';
       }

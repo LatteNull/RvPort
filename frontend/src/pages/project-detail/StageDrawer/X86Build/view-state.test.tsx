@@ -6,6 +6,7 @@ import { createBuild } from '@/test/build-fixtures'
 import { renderWithQueryClient } from '@/test/test-utils'
 import type { ProjectBuildValidation } from '@/types/project'
 
+import StageRefreshButton, { type StageRefreshAction } from '../components/StageRefreshButton'
 import X86Build from '.'
 
 const boundary = vi.hoisted(() => ({
@@ -33,20 +34,20 @@ vi.mock('@/components/CodeMirrorEditor', () => ({
 vi.mock('../components/StageSurface', () => ({
   default: ({
     children,
-    extra,
+    refresh,
     title,
     onClose,
     afterOpenChange
   }: {
     children: ReactNode
-    extra: ReactNode
+    refresh?: StageRefreshAction
     title: ReactNode
     onClose: () => void
     afterOpenChange: (open: boolean) => void
   }) => (
     <div>
       {title}
-      {extra}
+      {refresh ? <StageRefreshButton {...refresh} /> : null}
       {children}
       <button onClick={onClose}>关闭入口</button>
       <button onClick={() => afterOpenChange(false)}>关闭结束</button>

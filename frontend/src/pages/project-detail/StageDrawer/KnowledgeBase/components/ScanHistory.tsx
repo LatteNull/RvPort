@@ -27,38 +27,38 @@ export function ScanHistory({
     {
       title: '扫描 ID',
       dataIndex: 'id',
-      width: 150,
+      width: 113,
       render: (value: string) => (
         <Tooltip title={value}>
           <ShortIdentifier value={value} />
         </Tooltip>
       )
     },
-    { title: '状态', dataIndex: 'status', width: 100, render: statusTag },
+    { title: '状态', dataIndex: 'status', width: 78, render: statusTag },
     {
       title: '源码上下文',
       dataIndex: 'currentSourceRevision',
-      width: 120,
+      width: 95,
       render: (current: boolean | undefined) =>
         current ? <Tag color="success">当前源码</Tag> : <Tag>历史源码</Tag>
     },
     {
       title: '源码版本',
       dataIndex: 'sourceRevisionId',
-      width: 150,
+      width: 113,
       render: (value: string) => (
         <Tooltip title={value}>
           <ShortIdentifier value={value} />
         </Tooltip>
       )
     },
-    { title: '知识库版本', dataIndex: 'kbVersion', width: 130, render: (value) => value || '--' },
-    { title: '开始时间', dataIndex: 'startedAt', width: 170, render: formatDateTime },
-    { title: '完成时间', dataIndex: 'finishedAt', width: 170, render: formatDateTime },
+    { title: '知识库版本', dataIndex: 'kbVersion', width: 104, render: (value) => value || '--' },
+    { title: '开始时间', dataIndex: 'startedAt', width: 157, render: formatDateTime },
+    { title: '完成时间', dataIndex: 'finishedAt', width: 157, render: formatDateTime },
     {
       title: '操作',
       fixed: 'right',
-      width: 110,
+      width: 74,
       render: (_, record) => (
         <Button
           className={tableButtons.textButton}
@@ -89,7 +89,7 @@ export function ScanHistory({
         })
       }
       rowKey="id"
-      scroll={{ x: 1100 }}
+      scroll={{ x: 891 }}
       tableLayout="fixed"
     />
   )

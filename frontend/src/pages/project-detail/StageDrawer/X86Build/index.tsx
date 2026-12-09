@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { DownOutlined, LeftOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
+import { useRef, useState } from 'react'
+import { DownOutlined, UpOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Flex, Form, Tooltip } from 'antd'
+import { Alert, Button, Flex, Form } from 'antd'
 
 import {
   cancelProjectBuildValidation,
@@ -19,6 +19,7 @@ import { feedback } from '@/utils/feedback'
 import { projectQueryKeys } from '../../queryKeys'
 import { useBuildReadinessContext } from '../buildReadinessContext'
 import PrerequisitePanel from '../components/PrerequisitePanel'
+import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
 import { useStageDraft } from '../components/useStageDraft'
 import type { StageDrawerProps } from '../types'
@@ -58,6 +59,7 @@ export default function X86Build({
     enabled: visible && Boolean(selectedBuild),
     initialData: selectedBuild ?? undefined
   })
+  const configurationHeading = useRef<HTMLHeadingElement>(null)
   const [configurationCollapsed, setConfigurationCollapsed] = useState(false)
   const readinessQuery = useQuery({
     queryKey: projectQueryKeys.readiness(projectId, 'x86-build'),
@@ -146,24 +148,14 @@ export default function X86Build({
     }
   })
   const title = selectedBuild ? (
-    <Flex align="center" gap={4}>
-      <Tooltip title="返回构建记录">
-        <Button
-          aria-label="返回构建记录"
-          icon={<LeftOutlined />}
-          shape="circle"
-          type="text"
-          onClick={() => setSelectedBuild(null)}
-        />
-      </Tooltip>
-      <span>x86 构建详情</span>
-    </Flex>
+    <RecordViewTitle
+      backLabel="返回构建记录"
+      title="x86 构建详情"
+      onBack={() => setSelectedBuild(null)}
+    />
   ) : (
-    <Flex align="center" gap={12}>
-      <span>{stage?.title ?? 'x86 构建'}</span>
-    </Flex>
+    (stage?.title ?? 'x86 构建')
   )
-
   return (
     <StageSurface
       afterOpenChange={(open) => {
@@ -172,18 +164,8 @@ export default function X86Build({
         setScript(null)
         form.resetFields()
       }}
-      extra={
-        !selectedBuild ? (
-          <Tooltip title="刷新构建信息">
-            <Button
-              aria-label="刷新构建信息"
-              icon={<ReloadOutlined />}
-              loading={false}
-              type="text"
-              onClick={() => void refetch()}
-            />
-          </Tooltip>
-        ) : undefined
+      refresh={
+        !selectedBuild ? { label: '刷新构建信息', onClick: () => void refetch() } : undefined
       }
       loading={false}
       title={title}
@@ -222,12 +204,19 @@ export default function X86Build({
               </div>
             </Flex>
             <PrerequisitePanel
-              description={sourceReady ? undefined : '请完成下方未满足的前置条件。'}
+              readyAction={{
+                label: '查看构建配置',
+                onClick: () => {
+                  setConfigurationCollapsed(false)
+                  configurationHeading.current?.focus()
+                }
+              }}
               items={[
                 {
                   actionLabel: missingSourceRevision ? '前往源码管理' : undefined,
                   href: missingSourceRevision ? null : context.activeSourceRepositoryUrl,
                   key: 'source',
+                  ready: !missingSourceRevision,
                   label: '当前源码',
                   onAction: missingSourceRevision ? () => onStageChange?.('assets') : undefined,
                   value: missingSourceRevision ? '尚未配置' : (context.activeSourceName ?? '--'),
@@ -236,6 +225,7 @@ export default function X86Build({
                 {
                   actionLabel: missingSourceEnvironment ? '前往环境管理' : undefined,
                   key: 'environment',
+                  ready: !missingSourceEnvironment,
                   label: '当前环境',
                   onAction: missingSourceEnvironment ? () => onStageChange?.('env') : undefined,
                   value: missingSourceEnvironment
@@ -252,7 +242,9 @@ export default function X86Build({
             <section className={styles.section}>
               <Flex align="center" justify="space-between">
                 <div className={styles.sectionHeading}>
-                  <h3>构建配置</h3>
+                  <h3 ref={configurationHeading} tabIndex={-1}>
+                    构建配置
+                  </h3>
                   <p>命令在 x86 源环境执行，环境变量仅对本次任务生效。</p>
                 </div>
                 <Button

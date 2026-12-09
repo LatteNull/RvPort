@@ -31,7 +31,7 @@ describe('BaseDrawer', () => {
       { className: 'custom-drawer' },
       { closable: { placement: 'start', disabled: true } },
       { placement: 'left' },
-      { size: 720 },
+      { size: 'min(100vw, 1440px)' },
       { footer: <button>保存</button> },
       { keyboard: false },
       { mask: false },

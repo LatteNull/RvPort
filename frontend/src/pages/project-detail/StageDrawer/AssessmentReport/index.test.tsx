@@ -7,16 +7,18 @@ import AssessmentReport from '.'
 vi.mock('../components/StageSurface', () => ({
   default: ({
     children,
+    size,
     onHistory,
     onClose,
     title
   }: {
     children: React.ReactNode
+    size?: string
     onHistory?: () => void
     onClose: () => void
     title: React.ReactNode
   }) => (
-    <div>
+    <div aria-label="结果评估抽屉" role="region" data-width={size}>
       {title}
       {onHistory ? <button onClick={onHistory}>历史记录</button> : null}
       {children}
@@ -27,13 +29,16 @@ vi.mock('../components/StageSurface', () => ({
 vi.mock('./components/AssessmentWorkspace', () => ({
   default: ({
     onConfirmedChange,
+    onReportVisibleChange,
     onManualRepair
   }: {
     onConfirmedChange: (confirmed: boolean) => void
+    onReportVisibleChange?: (available: boolean) => void
     onManualRepair?: () => void
   }) => (
     <div>
       当前复核工作台<button onClick={() => onConfirmedChange(true)}>确认清单</button>
+      <button onClick={() => onReportVisibleChange?.(true)}>打开当前报告</button>
       {onManualRepair ? <button onClick={onManualRepair}>进入迁移修复</button> : null}
     </div>
   )
@@ -56,6 +61,24 @@ const props = {
 }
 
 describe('结果评估抽屉', () => {
+  it('uses standard width while preparing and opens wide for current and historical reports', async () => {
+    const user = userEvent.setup()
+    render(<AssessmentReport {...props} />)
+    const drawer = screen.getByRole('region', { name: '结果评估抽屉' })
+    expect(drawer).toHaveAttribute('data-width', 'min(100vw, 1040px)')
+
+    await user.click(screen.getByRole('button', { name: '历史记录' }))
+    expect(drawer).toHaveAttribute('data-width', 'min(100vw, 1040px)')
+    await user.click(screen.getByRole('button', { name: '打开历史报告' }))
+    expect(drawer).toHaveAttribute('data-width', 'min(100vw, 1440px)')
+    await user.click(screen.getByRole('button', { name: '返回历史记录' }))
+    await user.click(screen.getByRole('button', { name: '返回当前概览' }))
+    expect(drawer).toHaveAttribute('data-width', 'min(100vw, 1040px)')
+
+    await user.click(screen.getByRole('button', { name: '打开当前报告' }))
+    expect(drawer).toHaveAttribute('data-width', 'min(100vw, 1440px)')
+  })
+
   it('forwards the confirmed workspace repair entry', async () => {
     const user = userEvent.setup()
     render(<AssessmentReport {...props} />)

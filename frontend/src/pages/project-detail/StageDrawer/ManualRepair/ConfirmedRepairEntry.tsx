@@ -1,14 +1,16 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Flex } from 'antd'
+import { Button, Flex, Pagination } from 'antd'
 
 import { getAssessmentConfirmation, getAssessmentLatest } from '@/api/project/assessment-review'
 import ContentState from '@/components/ContentState'
 
-import { currentConfirmedFixList } from '../../assessmentConfirmation'
+import { confirmedReviewItem, currentConfirmedFixList } from '../../assessmentConfirmation'
 import { assessmentReviewQueryKeys as keys } from '../../assessmentReviewQueryKeys'
-import ConfirmationSnapshot from '../components/ConfirmationSnapshot'
 import type { StageDrawerProps } from '../types'
+import { reviewItemTitle } from '../utils/findingTitle'
+
+import styles from './index.module.scss'
 
 export default function ConfirmedRepairEntry({
   projectId,
@@ -29,13 +31,16 @@ export default function ConfirmedRepairEntry({
   const setPage = (page: number) => {
     if (fix?.confirmationId) setCursor({ id: fix.confirmationId, page })
   }
-  const eligible = Boolean(
-    !latest.isError &&
-    !latest.isFetching &&
+  const report = latest.data?.currentReport
+  const current = Boolean(
     latest.data?.freshness === 'CURRENT' &&
-    currentConfirmedFixList(fix) &&
-    (fix?.itemCount ?? 0) > 0
+    report?.sourceRevisionId &&
+    report.sourceRevisionId === latest.data.context.sourceRevisionId &&
+    report.draftVersion != null &&
+    currentConfirmedFixList(fix, report.reportId, report.draftVersion)
   )
+  const empty = current && fix?.reasonCode === 'CONFIRMED_EMPTY'
+  const eligible = current && !empty && !latest.isError && !latest.isFetching
   const params = { page, pageSize: 20, scope: 'TO_FIX' as const }
   const detail = useQuery({
     queryKey: keys.confirmation(fix?.reportId ?? '', fix?.confirmationId ?? '', params),
@@ -46,21 +51,12 @@ export default function ConfirmedRepairEntry({
   const usable =
     eligible &&
     detail.data?.availableForCurrentWorkflow &&
+    detail.data.reportId === fix?.reportId &&
     detail.data.confirmationId === fix?.confirmationId &&
     detail.data.draftVersion === fix?.draftVersion &&
-    detail.data.itemCount > 0
+    detail.data.itemCount === fix?.itemCount
   return (
     <Flex gap={12} vertical>
-      {visible && projectId && onStageChange ? (
-        <section aria-label="提交修复源码">
-          <Flex align="center" gap={8} wrap>
-            <span>修复后，请在源码管理提交新版本并确认分析基线，再基于新基线扫描。</span>
-            <Button type="link" onClick={() => onStageChange('assets')}>
-              重新提交源码
-            </Button>
-          </Flex>
-        </section>
-      ) : null}
       {latest.isPending || latest.isFetching ? (
         <ContentState kind="loading" description="正在核对当前确认清单" />
       ) : latest.isError ? (
@@ -71,14 +67,18 @@ export default function ConfirmedRepairEntry({
         <ContentState
           kind="empty"
           description={
-            fix?.reasonCode === 'CONFIRMED_EMPTY'
+            empty
               ? '当前已确认无需修复。'
-              : fix?.reasonCode === 'REPORT_CONTEXT_CHANGED'
+              : latest.data?.freshness === 'STALE' || fix?.reasonCode === 'REPORT_CONTEXT_CHANGED'
                 ? '迁移上下文已变化，请重新生成并确认清单。'
                 : '请先确认当前版本的待修复清单。'
           }
         >
-          <Button onClick={() => onStageChange?.('report')}>前往结果评估</Button>
+          {onStageChange && (
+            <Button onClick={() => onStageChange(empty ? 'build' : 'report')}>
+              {empty ? '前往构建验证' : '前往结果评估'}
+            </Button>
+          )}
         </ContentState>
       ) : detail.isPending || detail.isFetching ? (
         <ContentState kind="loading" description="正在读取已确认待修复项" />
@@ -88,19 +88,55 @@ export default function ConfirmedRepairEntry({
         </ContentState>
       ) : !usable ? (
         <ContentState kind="error" description="该确认清单已失效，请重新核对当前版本。">
-          <Button onClick={() => void latest.refetch()}>刷新当前清单</Button>
+          {onStageChange && <Button onClick={() => onStageChange('report')}>前往结果评估</Button>}
         </ContentState>
       ) : (
-        <Fragment>
-          <p>当前有效清单 · 待修复 {fix?.itemCount} 项</p>
-          <ConfirmationSnapshot
-            key={fix?.confirmationId}
-            showSummary={false}
-            detail={detail.data!}
-            page={page}
-            onPage={setPage}
-          />
-        </Fragment>
+        <>
+          <Flex align="center" justify="space-between" gap={8} wrap>
+            <strong>待修复 {fix?.itemCount} 项</strong>
+            {onStageChange && (
+              <Button type="link" onClick={() => onStageChange('report')}>
+                查看评估报告
+              </Button>
+            )}
+          </Flex>
+          <ul className={styles.fixList} aria-label="待修复问题">
+            {detail.data.items.map((row) => {
+              const item = confirmedReviewItem(row)
+              return (
+                <li key={row.itemId}>
+                  <span>{item?.title ? reviewItemTitle(item) : '问题名称缺失'}</span>
+                  {item?.relativePath && (
+                    <code>
+                      {item.relativePath}
+                      {item.startLine ? `:${item.startLine}` : ''}
+                    </code>
+                  )}
+                  {item?.sourceType === 'DEPENDENCY_RESULT' && onStageChange && (
+                    <Button type="link" onClick={() => onStageChange('rv-dependency-analysis')}>
+                      查看依赖分析
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          {detail.data.total > params.pageSize && (
+            <Pagination
+              size="small"
+              current={page}
+              pageSize={params.pageSize}
+              total={detail.data.total}
+              showSizeChanger={false}
+              onChange={setPage}
+            />
+          )}
+          {onStageChange && (
+            <div>
+              <Button onClick={() => onStageChange('assets')}>提交修复后的源码</Button>
+            </div>
+          )}
+        </>
       )}
     </Flex>
   )

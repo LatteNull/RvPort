@@ -1,4 +1,5 @@
-import { MemoryRouter } from 'react-router'
+import { type ReactNode, useRef } from 'react'
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AxiosError } from 'axios'
@@ -19,7 +20,8 @@ const api = vi.hoisted(() => ({
   report: vi.fn(),
   readiness: vi.fn(),
   create: vi.fn(),
-  runs: vi.fn()
+  runs: vi.fn(),
+  artifact: vi.fn()
 }))
 vi.mock('@/api/admin/models', () => ({ getModelStageAssignments: api.assignments }))
 vi.mock('@/api/project/knowledge-base', () => ({ getProjectKnowledgeBaseScans: api.scans }))
@@ -29,7 +31,27 @@ vi.mock('@/api/project/assessment-review', () => ({
 vi.mock('@/api/project/workflow', () => ({ getProjectStageReadiness: api.readiness }))
 vi.mock('@/api/project/ai-migration', () => ({
   createProjectAiMigration: api.create,
-  getProjectAiMigrations: api.runs
+  getProjectAiMigrations: api.runs,
+  getAiMigrationArtifactContent: api.artifact
+}))
+
+vi.mock('../../MigrationRun', () => ({
+  default: ({
+    runId,
+    inlineReview,
+    baselineNotice,
+    readOnly
+  }: {
+    runId: string
+    baselineNotice?: ReactNode
+    inlineReview?: boolean
+    readOnly?: boolean
+  }) => (
+    <div data-inline={inlineReview} data-locked={readOnly}>
+      修复运行 {runId}
+      {baselineNotice}
+    </div>
+  )
 }))
 
 const sourceId = 'source-1'
@@ -49,22 +71,63 @@ function migrationReadiness(reasonCode: string, selectedCount: number, projectab
   }
 }
 
-function render(visible = true) {
+const entryPath = '/projects/project-1/workflow/manual'
+const progressPath = `${entryPath}/runs/run-1`
+
+function RouteLocation() {
+  const { pathname, search } = useLocation()
+  return (
+    <output aria-label="当前路由">
+      {useNavigationType()} {pathname}
+      {search}
+    </output>
+  )
+}
+
+function MigrationEntry(props: React.ComponentProps<typeof AiMigration>) {
+  const refresh = useRef<(() => void) | null>(null)
+  return (
+    <>
+      <button type="button" onClick={() => refresh.current?.()}>
+        刷新
+      </button>
+      <AiMigration {...props} refreshRef={refresh} />
+    </>
+  )
+}
+
+function render(
+  visible = true,
+  sourceWorkspace?: ProjectOverview['sourceWorkspace'],
+  initialHistory = false
+) {
+  let showHistory = initialHistory
   const onOpenRun = vi.fn()
+  const onStageChange = vi.fn()
   const refetch = vi.fn()
   const view = (open: boolean) => (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entryPath + (initialHistory ? '?view=history' : '')]}>
+      <RouteLocation />
       <ProjectOverviewContext.Provider
         value={{
           projectId,
-          data: { currentContext: { activeSourceRevision: { id: sourceId } } } as ProjectOverview,
+          data: {
+            currentContext: { activeSourceRevision: { id: sourceId } },
+            sourceWorkspace
+          } as ProjectOverview,
           isLoading: false,
           isFetching: false,
           isError: false,
           refetch
         }}
       >
-        <AiMigration projectId={projectId} visible={open} onOpenRun={onOpenRun} />
+        <MigrationEntry
+          projectId={projectId}
+          visible={open}
+          history={showHistory}
+          onOpenRun={onOpenRun}
+          onStageChange={sourceWorkspace ? onStageChange : undefined}
+        />
       </ProjectOverviewContext.Provider>
     </MemoryRouter>
   )
@@ -72,7 +135,12 @@ function render(visible = true) {
   return {
     ...page,
     onOpenRun,
-    show: (open: boolean) => page.rerender(view(open))
+    onStageChange,
+    show: (open: boolean) => page.rerender(view(open)),
+    openHistory: () => {
+      showHistory = true
+      page.rerender(view(true))
+    }
   }
 }
 
@@ -92,6 +160,88 @@ beforeEach(() => {
   api.runs.mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 20 })
 })
 
+it('directs pending source commits to baseline confirmation even when the previous report was eligible', async () => {
+  api.runs.mockResolvedValue({
+    items: [makeMigrationRun({ status: 'SUCCEEDED' })],
+    total: 1,
+    page: 0,
+    pageSize: 20
+  })
+  const page = render(true, {
+    state: 'BASELINE_PENDING',
+    baselineCommit: '1234567890abcdef'
+  } as ProjectOverview['sourceWorkspace'])
+  const notice = await screen.findByText('已生成新的源码提交，需确认新的分析基线。')
+  const next = within(notice).getByRole('button', { name: '前往源码管理' })
+  expect(screen.queryByRole('heading', { name: '最近一次成功修复' })).not.toBeInTheDocument()
+  expect(next).toBeVisible()
+  const config = screen.getByRole('button', { name: /迁移输入与执行配置/ })
+  expect(config).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(config)
+  await waitFor(() => {
+    const inputs = screen.getByRole('region', { name: '迁移输入' })
+    expect(within(inputs).getByText('12345678')).toBeVisible()
+  })
+  expect(screen.queryByRole('button', { name: '发起迁移' })).not.toBeInTheDocument()
+  const result = screen.getByRole('region', { name: '最近一次成功修复' })
+  expect(within(result).queryByText('只读')).not.toBeInTheDocument()
+  expect(await within(result).findByText('修复运行 run-1')).toHaveAttribute('data-inline', 'true')
+  expect(within(result).getByText('修复运行 run-1')).toHaveAttribute('data-locked', 'false')
+  await userEvent.click(next)
+  expect(page.onStageChange).toHaveBeenCalledWith('assets')
+  expect(api.create).not.toHaveBeenCalled()
+})
+
+it('keeps old-baseline fixes in history and sends the confirmed baseline to assessment', async () => {
+  api.report.mockResolvedValue({ currentReport: null })
+  api.runs.mockResolvedValue({
+    items: [
+      makeMigrationRun({
+        id: 'old-run',
+        sourceRevisionId: 'source-old',
+        status: 'SUCCEEDED',
+        summary: { artifactVersion: 1 },
+        artifacts: [{ id: 'diff-1', artifactType: 'MIGRATION_DIFF_V1' }]
+      })
+    ],
+    total: 1,
+    page: 0,
+    pageSize: 20
+  })
+  const page = render(true, {
+    state: 'READY',
+    initialCommit: 'old-commit',
+    baselineCommit: 'new-commit'
+  } as ProjectOverview['sourceWorkspace'])
+
+  expect(await screen.findByText('新基线待评估')).toBeVisible()
+  expect(screen.queryByRole('region', { name: '最近一次成功修复' })).not.toBeInTheDocument()
+  expect(screen.queryByText('修复运行 old-run')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '前往评估报告' }))
+  expect(page.onStageChange).toHaveBeenCalledWith('report')
+  expect(api.create).not.toHaveBeenCalled()
+  page.openHistory()
+  expect((await screen.findByRole('link', { name: '查看结果' })).getAttribute('href')).toContain(
+    'old-run'
+  )
+})
+
+it('shows a successful repair for the current baseline after confirmation', async () => {
+  api.runs.mockResolvedValue({
+    items: [makeMigrationRun({ status: 'SUCCEEDED', sourceRevisionId: sourceId })],
+    total: 1,
+    page: 0,
+    pageSize: 20
+  })
+  render(true, {
+    state: 'READY',
+    initialCommit: 'old-commit',
+    baselineCommit: 'new-commit',
+    baselineRevisionId: sourceId
+  } as ProjectOverview['sourceWorkspace'])
+  expect(await screen.findByText('修复运行 run-1')).toHaveAttribute('data-inline', 'true')
+})
+
 it('loads one shared first page only when the repair panel is visible', async () => {
   api.runs.mockResolvedValue({ items: [makeMigrationRun()], total: 1, page: 0, pageSize: 20 })
   const page = render(false)
@@ -103,7 +253,9 @@ it('loads one shared first page only when the repair panel is visible', async ()
   await refresh()
   expect(api.runs).not.toHaveBeenCalled()
   page.show(true)
-  expect(await screen.findByRole('button', { name: '查看进度' })).toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.getByLabelText('当前路由')).toHaveTextContent(`REPLACE ${progressPath}`)
+  )
   expect(api.runs).toHaveBeenCalledTimes(1)
   await refresh()
   expect(api.runs).toHaveBeenCalledTimes(2)
@@ -113,12 +265,45 @@ it('loads one shared first page only when the repair panel is visible', async ()
   expect(api.runs).toHaveBeenCalledTimes(2)
 })
 
+it.each(['PENDING', 'QUEUED', 'RUNNING'] as const)(
+  'opens migration progress for %s',
+  async (status) => {
+    api.runs.mockResolvedValue({
+      items: [
+        makeMigrationRun({ status }),
+        makeMigrationRun({ id: 'old-run', status: 'SUCCEEDED' })
+      ],
+      total: 2,
+      page: 0,
+      pageSize: 20
+    })
+    const { onOpenRun } = render()
+    await waitFor(() =>
+      expect(screen.getByLabelText('当前路由')).toHaveTextContent(`REPLACE ${progressPath}`)
+    )
+    expect(screen.queryByRole('button', { name: '查看进度' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '最近一次成功修复' })).not.toBeInTheDocument()
+    expect(onOpenRun).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+  }
+)
+
+it('keeps an explicitly opened history on the history route while a migration is running', async () => {
+  api.runs.mockResolvedValue({ items: [makeMigrationRun()], total: 1, page: 0, pageSize: 20 })
+  render(true, undefined, true)
+  expect(await screen.findByRole('link', { name: '查看进度' })).toHaveAttribute(
+    'href',
+    progressPath
+  )
+  expect(screen.getByLabelText('当前路由')).toHaveTextContent(`POP ${entryPath}?view=history`)
+})
+
 it('distinguishes an unreadable model binding from history failure and retries only the history', async () => {
   api.assignments.mockRejectedValue(new Error('model service unavailable'))
   api.runs
     .mockRejectedValueOnce(new Error('migration history unavailable'))
     .mockResolvedValue({ items: [], total: 0, page: 0, pageSize: 20 })
-  render()
+  const page = render()
 
   const bindings = screen.getByRole('region', { name: '执行配置' })
   expect(await within(bindings).findAllByText('读取失败')).toHaveLength(2)
@@ -126,6 +311,7 @@ it('distinguishes an unreadable model binding from history failure and retries o
   expect(await screen.findByText('无法读取迁移模型和 Agent 配置，请刷新后重试。')).toBeVisible()
   expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
 
+  page.openHistory()
   const history = screen.getByRole('region', { name: '迁移运行历史' })
   expect(await within(history).findByText('迁移运行记录读取失败。')).toBeVisible()
   await userEvent.click(within(history).getByRole('button', { name: /^重\s*试$/ }))
@@ -143,7 +329,7 @@ it('does not poll the list while a migration is running', async () => {
   const page = render()
   try {
     await act(() => vi.advanceTimersByTimeAsync(1))
-    expect(screen.getByRole('button', { name: '查看进度' })).toBeInTheDocument()
+    expect(screen.getByLabelText('当前路由')).toHaveTextContent(`REPLACE ${progressPath}`)
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     expect(api.runs).toHaveBeenCalledTimes(1)
   } finally {
@@ -163,7 +349,10 @@ it('keeps the most recent result for this source available without blocking a ne
     page: 0,
     pageSize: 20
   })
-  render()
+  const page = render()
+  await waitFor(() => expect(screen.getByRole('button', { name: '发起迁移' })).toBeEnabled())
+  expect(screen.queryByRole('region', { name: '迁移运行历史' })).not.toBeInTheDocument()
+  page.openHistory()
   const summary = await screen.findByText('当前源码最近运行')
   const history = screen.getByRole('region', { name: '迁移运行历史' })
   expect(within(history).queryByText(/scan-1|关联扫描/)).not.toBeInTheDocument()
@@ -172,7 +361,7 @@ it('keeps the most recent result for this source available without blocking a ne
     'href',
     '/projects/project-1/workflow/manual/runs/completed?view=review'
   )
-  expect(screen.getByRole('button', { name: '发起迁移' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: '发起迁移' })).not.toBeInTheDocument()
 })
 
 it('opens the run from the task resource and locks repeated submissions', async () => {
@@ -211,10 +400,12 @@ it('checks an active run past other versions and retains older results in the hi
       ? { items: [failed, success], total: 21, page, pageSize: 20 }
       : { items: [makeMigrationRun()], total: 21, page, pageSize: 20 }
   )
-  const { onOpenRun } = render()
-  await userEvent.click(await screen.findByRole('button', { name: '查看进度' }))
-  expect(onOpenRun).toHaveBeenCalledWith('run-1')
-  expect(screen.getByRole('link', { name: '查看结果' })).toHaveAttribute(
+  const { openHistory } = render()
+  await waitFor(() =>
+    expect(screen.getByLabelText('当前路由')).toHaveTextContent(`REPLACE ${progressPath}`)
+  )
+  openHistory()
+  expect(await screen.findByRole('link', { name: '查看结果' })).toHaveAttribute(
     'href',
     '/projects/project-1/workflow/manual/runs/success?view=review'
   )
@@ -236,15 +427,13 @@ it('opens and refreshes without querying KB scans and explains service-side lack
   await waitFor(() => expect(start).toBeEnabled())
   expect(api.scans).not.toHaveBeenCalled()
   await userEvent.click(start)
-  expect(
-    await screen.findByText('当前评估报告的待修复条目中没有可提交的迁移项。')
-  ).toBeInTheDocument()
+  expect(await screen.findByText('当前评估报告没有可迁移条目。')).toBeInTheDocument()
 })
 
 it('requires a current report and does not require a confirmed fix list', async () => {
   api.report.mockResolvedValueOnce({ currentReport: null })
   render()
-  expect(await screen.findByText('请先生成当前源码的评估报告。')).toBeVisible()
+  expect(await screen.findByText('当前源码尚未生成评估报告')).toBeVisible()
   expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: /^刷\s*新$/ }))
   await waitFor(() => expect(screen.getByRole('button', { name: '发起迁移' })).toBeEnabled())
@@ -253,11 +442,19 @@ it('requires a current report and does not require a confirmed fix list', async 
 
 it.each([
   ['AI_MIGRATION_REPORT_STALE', 3, '评估报告已过期，请重新生成后发起迁移。'],
-  ['AI_MIGRATION_NO_ENTRIES', 0, '当前评估报告的待修复条目中没有可提交的迁移项。']
+  ['AI_MIGRATION_NO_ENTRIES', 0, '当前评估报告没有可迁移条目。']
 ] as const)('rejects unavailable report input %#', async (reasonCode, selectedCount, message) => {
   api.readiness.mockResolvedValue(migrationReadiness(reasonCode, selectedCount, 0))
   render()
   expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
+  expect(api.create).not.toHaveBeenCalled()
+})
+
+it('shows why a previous report cannot be used when the current context is stale', async () => {
+  api.report.mockResolvedValue({ currentReport: null, freshness: 'STALE' })
+  render()
+  expect(await screen.findByText('评估报告已过期，请重新生成后发起迁移。')).toBeVisible()
   expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
   expect(api.create).not.toHaveBeenCalled()
 })
@@ -274,8 +471,7 @@ it('starts from report fix items without a confirmed list after readiness allows
     resource: { type: 'ai_migration_run', id: 'run-1' }
   })
   render()
-  expect(await screen.findByText(/待修复 8 条，可提交 0 条，暂不可提交 8 条/)).toBeVisible()
-  expect(screen.getByText(/人工补充或无法定位到源码的条目会被跳过/)).toBeVisible()
+  expect(await screen.findByText(/8 条已在报告中排除/)).toBeVisible()
   const start = screen.getByRole('button', { name: '发起迁移' })
   expect(start).toBeDisabled()
   expect(api.create).not.toHaveBeenCalled()
@@ -299,5 +495,44 @@ it('links to account model configuration when the chosen protocol differs', asyn
     'href',
     '/settings/models'
   )
-  expect(screen.getByRole('button', { name: '发起迁移' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '发起迁移' })).not.toBeInTheDocument()
+})
+
+it('prioritizes the runnable count and omits an empty exception count', async () => {
+  api.readiness.mockResolvedValue(migrationReadiness('REPORT_READY', 8, 8))
+  render()
+
+  const count = await screen.findByRole('heading', { name: '8 条可迁移' })
+  expect(
+    within(count.closest('[role="status"]')!).getByRole('button', { name: '发起迁移' })
+  ).toBeEnabled()
+  expect(screen.queryByText(/已在报告中排除/)).not.toBeInTheDocument()
+  expect(screen.getByText('分析基线')).toBeVisible()
+  expect(screen.queryByText('还没有发起过 AI 迁移')).not.toBeInTheDocument()
+})
+
+it('allows submission when readiness reports an eligible source without item counts', async () => {
+  api.readiness.mockResolvedValue({
+    prerequisites: [
+      {
+        key: 'REPORT',
+        status: 'SATISFIED',
+        referenceId: null,
+        reasonCode: 'REPORT_READY',
+        details: { sourceCount: 1 }
+      }
+    ]
+  })
+  api.create.mockResolvedValue({
+    id: 'task-1',
+    projectId,
+    resource: { type: 'ai_migration_run', id: 'run-1' }
+  })
+  const { onOpenRun } = render()
+  expect(await screen.findByRole('heading', { name: '可以开始 AI 迁移' })).toBeVisible()
+  expect(screen.queryByText(/条可迁移|已在报告中排除/)).not.toBeInTheDocument()
+  const start = screen.getByRole('button', { name: '发起迁移' })
+  await waitFor(() => expect(start).toBeEnabled())
+  await userEvent.click(start)
+  expect(onOpenRun).toHaveBeenCalledExactlyOnceWith('run-1')
 })

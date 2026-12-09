@@ -6,13 +6,8 @@ import type { ProjectAutomatedTest, ProjectTestComparison } from '@/types/projec
 import CurrentExecutionResult, {
   CurrentExecutionResultGrid
 } from '../../components/CurrentExecutionResult'
-import {
-  getComparisonPresentation,
-  getComparisonSummary,
-  renderComparisonStatusTag,
-  renderTestRiskTag,
-  renderTestStatusTag
-} from '../presentation'
+import { getComparisonPresentation, getComparisonSummary } from '../../utils/comparisonPresentation'
+import { renderComparisonStatusTag, renderTestRiskTag, renderTestStatusTag } from '../presentation'
 import { isTerminalTestStatus } from '../useAutomatedTestDrawer'
 
 import styles from '../index.module.scss'

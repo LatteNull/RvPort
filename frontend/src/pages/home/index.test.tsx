@@ -1,10 +1,15 @@
 import { MemoryRouter, useLocation } from 'react-router'
-import { screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ConfigProvider } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resetAuthStoreForTests, useAuthStore } from '@/store/authStore'
 import { renderWithStrictQueryClient as renderWithQueryClient } from '@/test/strict-mode-utils'
+import type { User } from '@/types'
 import type { ProjectListItem } from '@/types/project'
+
+import type { CreateProjectAction } from './components/CreateProjectModal'
 
 const { fetchNextPage, useProjectList } = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
@@ -28,15 +33,12 @@ vi.mock('./components/CreateProjectModal', () => ({
     onCreated,
     visible
   }: {
-    onCreated: (
-      project: ProjectListItem,
-      action: 'configure-environment' | 'open-workbench'
-    ) => void
+    onCreated: (project: ProjectListItem, action: CreateProjectAction) => void
     visible: boolean
   }) =>
     visible ? (
       <div>
-        <button onClick={() => onCreated(project, 'configure-environment')}>完成并配置环境</button>
+        <button onClick={() => onCreated(project, 'import-source')}>创建并导入源码</button>
         <button onClick={() => onCreated(project, 'open-workbench')}>完成并进入工作台</button>
       </div>
     ) : null
@@ -76,7 +78,9 @@ function renderPage() {
   return renderWithQueryClient(
     <MemoryRouter initialEntries={['/home']}>
       <LocationProbe />
-      <HomePage />
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <HomePage />
+      </ConfigProvider>
     </MemoryRouter>
   )
 }
@@ -94,6 +98,38 @@ describe('HomePage', () => {
       refetch: vi.fn(),
       total: 42
     })
+  })
+
+  it('首次改密和会话验证期间保留首次提醒，重新登录后才开始七天计时', async () => {
+    const user: User = {
+      id: 'password-first',
+      username: 'demo',
+      displayName: 'Demo',
+      email: null,
+      status: 'ACTIVE',
+      isSuperAdmin: false,
+      mustChangePassword: false,
+      createdAt: '',
+      updatedAt: null,
+      lastLoginAt: null
+    }
+    const key = 'rvport.project-onboarding.v1.password-first'
+    useAuthStore.setState({ user, sessionCheckedAt: null })
+    const view = renderPage()
+    try {
+      expect(screen.queryByRole('button', { name: '开始导览' })).toBeNull()
+      act(() => useAuthStore.getState().setUser({ ...user, mustChangePassword: true }))
+      expect(screen.queryByRole('button', { name: '开始导览' })).toBeNull()
+      expect(localStorage.getItem(key)).toBeNull()
+      act(() => useAuthStore.getState().logout())
+      act(() => useAuthStore.getState().setUser(user))
+      await waitFor(() => expect(screen.getByRole('button', { name: '开始导览' })).toBeVisible())
+      expect(localStorage.getItem(key)).toBeTruthy()
+    } finally {
+      view.unmount()
+      resetAuthStoreForTests()
+      localStorage.removeItem(key)
+    }
   })
 
   it('shows initial loading, allows retry after an initial failure, and preserves loaded cards during a background failure', async () => {
@@ -200,7 +236,7 @@ describe('HomePage', () => {
     renderPage()
     await user.type(screen.getByPlaceholderText('搜索项目名称或描述'), 'demo{Enter}')
     expect(screen.getByRole('status', { name: '没有符合筛选条件的项目' })).toHaveAttribute(
-      'data-state',
+      'data-variant',
       'filtered'
     )
     await user.click(screen.getByRole('button', { name: '清空筛选' }))
@@ -220,7 +256,7 @@ describe('HomePage', () => {
   })
 
   it.each([
-    ['完成并配置环境', '/projects/project-1/workflow/env'],
+    ['创建并导入源码', '/projects/project-1/workflow/assets'],
     ['完成并进入工作台', '/projects/project-1/workflow']
   ])('navigates %s to its declared destination', async (buttonName, expectedLocation) => {
     const user = userEvent.setup()
@@ -229,6 +265,6 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: '+ 新建' }))
     await user.click(await screen.findByRole('button', { name: buttonName }))
 
-    expect(screen.getByLabelText('当前地址')).toHaveTextContent(expectedLocation)
+    expect(screen.getByLabelText('当前地址').textContent).toBe(expectedLocation)
   })
 })

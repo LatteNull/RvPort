@@ -92,7 +92,7 @@ describe('optimization view transitions', () => {
     view.rerender(
       <Optimize visible projectId="project-1" onClose={vi.fn()} onStageChange={change} />
     )
-    expect(screen.getByText('暂不能查看优化闭环')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /当前源码.*未导入或未激活/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '前往源码管理' }))
     expect(change).toHaveBeenCalledWith('assets')
     state = drawer({ currentCycle: null, freshness: 'STALE' })
@@ -100,7 +100,7 @@ describe('optimization view transitions', () => {
     expect(
       screen.getByText('当前源码尚无优化轮次，历史记录中保留了旧源码的轮次。')
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '前往源码管理' }))
+    expect(screen.queryByRole('button', { name: '前往源码管理' })).not.toBeInTheDocument()
     state = { ...state, freshness: 'EMPTY' }
     view.rerender(<Optimize visible projectId="project-1" onClose={vi.fn()} />)
     expect(screen.getByText('当前源码尚无优化轮次，请刷新或检查源码状态。')).toBeInTheDocument()

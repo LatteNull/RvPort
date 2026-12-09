@@ -18,6 +18,7 @@ import type {
 } from '@/types/project/source-workspace'
 import { feedback } from '@/utils/feedback'
 
+import { assessmentReviewQueryKeys } from '../../../assessmentReviewQueryKeys'
 import { projectQueryKeys } from '../../../queryKeys'
 import { sourceWorkspaceQueryKeys } from '../../../sourceWorkspaceQueryKeys'
 import { SourceCommitHistory } from './SourceCommitHistory'
@@ -94,12 +95,16 @@ export function SourceWorkspacePanel({
   workspace,
   revisionId,
   visible,
+  editingSource = false,
+  importAction,
   children
 }: {
   projectId: string
   workspace: SourceWorkspace
   revisionId?: string
   visible: boolean
+  editingSource?: boolean
+  importAction?: ReactNode
   children: ReactNode
 }) {
   const queryClient = useQueryClient()
@@ -110,7 +115,8 @@ export function SourceWorkspacePanel({
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: projectQueryKeys.overview(projectId) }),
       queryClient.invalidateQueries({ queryKey: sourceWorkspaceQueryKeys.history(projectId) }),
-      queryClient.invalidateQueries({ queryKey: projectQueryKeys.readinessPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: projectQueryKeys.readinessPrefix(projectId) }),
+      queryClient.invalidateQueries({ queryKey: assessmentReviewQueryKeys.project(projectId) })
     ])
   }
   const save = useSessionMutation({
@@ -159,7 +165,6 @@ export function SourceWorkspacePanel({
         operation.body.expectedWorkspaceVersion !== workspaceVersion
       : operation?.kind === 'initialize' &&
         (workspace.state !== 'UNINITIALIZED' || revisionId !== operation.revisionId)
-  const blocked = workspace.state === 'EDITING' || workspace.state === 'RECOVERY_REQUIRED'
   const pending = workspace.pendingCommitCount > 0
   const managed = workspace.state !== 'UNINITIALIZED'
   const statusReason =
@@ -182,32 +187,39 @@ export function SourceWorkspacePanel({
   }
 
   return (
-    <div className={styles.workspace}>
+    <div className={styles.workspace} data-managed={managed || undefined}>
       {managed ? (
-        <section aria-label="源码状态" className={styles.status} data-pending={pending || blocked}>
+        <section aria-label="源码状态" className={styles.status}>
           <div>
-            <h3 className={styles.sectionTitle}>
-              {pending ? `${workspace.pendingCommitCount} 个提交待确认` : '源码基线'}
-            </h3>
-            <div className={styles.meta}>
+            <div className={styles.baselineLine}>
               {baselineCommit ? (
                 <span>
-                  当前分析基线 <CommitLabel commit={baselineCommit} />
+                  <strong>当前分析基线</strong>{' '}
+                  {baselineCommit === workspace.initialCommit ? 'v1 · ' : null}
+                  <CommitLabel commit={baselineCommit} />
                 </span>
               ) : null}
-              {headCommit ? (
+              {headCommit && headCommit !== baselineCommit ? (
                 <span>
                   最新提交 <CommitLabel commit={headCommit} />
+                </span>
+              ) : null}
+              {pending ? (
+                <span className={styles.pendingCount}>
+                  {workspace.pendingCommitCount} 个提交待确认
                 </span>
               ) : null}
             </div>
             {statusReason ? <p>{statusReason}</p> : null}
           </div>
-          {canConfirm ? (
-            <Button type="primary" onClick={startConfirm}>
-              确认最新提交为基线
-            </Button>
-          ) : null}
+          <div className={styles.statusActions}>
+            {importAction}
+            {canConfirm ? (
+              <Button type="primary" onClick={startConfirm}>
+                确认最新提交为基线
+              </Button>
+            ) : null}
+          </div>
         </section>
       ) : revisionId ? (
         <Alert
@@ -227,7 +239,7 @@ export function SourceWorkspacePanel({
         />
       ) : null}
       {notice && !operation ? <Alert showIcon title={notice} type="warning" /> : null}
-      {workspace.analysisChain ? (
+      {!editingSource && workspace.analysisChain ? (
         <AnalysisChain
           key={workspace.analysisChain.chainId}
           projectId={projectId}
@@ -237,7 +249,11 @@ export function SourceWorkspacePanel({
       ) : null}
       {children}
       {managed ? (
-        <SourceCommitHistory projectId={projectId} workspace={workspace} visible={visible} />
+        <SourceCommitHistory
+          projectId={projectId}
+          workspace={workspace}
+          visible={visible && !editingSource}
+        />
       ) : null}
       <Modal
         open={visible && Boolean(operation)}

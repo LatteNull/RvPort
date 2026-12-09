@@ -30,7 +30,7 @@ export const migrationIssueByCode: Record<
     label: '核对评估报告'
   },
   AI_MIGRATION_NO_ENTRIES: {
-    text: '当前评估报告的待修复条目中没有可提交的迁移项。',
+    text: '当前评估报告没有可迁移条目。',
     target: 'report',
     label: '前往评估报告'
   }

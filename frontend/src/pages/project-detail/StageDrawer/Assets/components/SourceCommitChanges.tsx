@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button } from 'antd'
 
@@ -10,11 +10,14 @@ import type {
   SourceDiffFile
 } from '@/types/project/source-workspace'
 
+import SourceDirectory from '../../../components/SourceDirectory'
+import SourcePathTree from '../../../components/SourceDirectory/SourcePathTree'
 import { sourceWorkspaceQueryKeys } from '../../../sourceWorkspaceQueryKeys'
 
 import styles from '../workspace.module.scss'
 
 const changeLabels = { ADDED: '新增', MODIFIED: '修改', DELETED: '删除', RENAMED: '重命名' }
+const changeMarkers = { ADDED: 'A', MODIFIED: 'M', DELETED: 'D', RENAMED: 'R' }
 const lineMarkers = { ADDED: '+', DELETED: '−', CONTEXT: ' ' }
 
 function changePath(file: SourceDiffFile) {
@@ -56,30 +59,40 @@ function SourceFileDiff({
   const firstUnavailable = pages.find((page) => !page.contentAvailable)
   const lines = pages.flatMap((page) => page.lines)
 
-  if (!canRead) return <p role="status">{unavailable(file)}</p>
+  if (!canRead)
+    return (
+      <p className={styles.diffNotice} role="status">
+        {unavailable(file)}
+      </p>
+    )
   if (query.isPending) return <ContentState compact kind="loading" description="正在读取代码差异" />
 
   return (
     <div className={styles.diff}>
       {lines.length ? (
         <div aria-label="代码差异" className={styles.diffBody} role="region" tabIndex={0}>
-          {lines.map((line) => (
-            <div
-              className={styles.diffLine}
-              data-kind={line.kind}
-              key={`${line.hunk}:${line.oldLine}:${line.newLine}`}
-            >
-              <span>{line.oldLine}</span>
-              <span>{line.newLine}</span>
-              <span aria-label={line.kind === 'CONTEXT' ? '上下文' : changeLabels[line.kind]}>
-                {lineMarkers[line.kind]}
-              </span>
-              <code>{line.text}</code>
-            </div>
+          {lines.map((line, index) => (
+            <Fragment key={`${line.hunk}:${line.oldLine}:${line.newLine}`}>
+              {line.hunk !== lines[index - 1]?.hunk ? (
+                <div className={styles.hunkLabel}>变更块 {line.hunk}</div>
+              ) : null}
+              <div className={styles.diffLine} data-kind={line.kind}>
+                <span>{line.oldLine}</span>
+                <span>{line.newLine}</span>
+                <span aria-label={line.kind === 'CONTEXT' ? '上下文' : changeLabels[line.kind]}>
+                  {lineMarkers[line.kind]}
+                </span>
+                <code>{line.text}</code>
+              </div>
+            </Fragment>
           ))}
         </div>
       ) : null}
-      {firstUnavailable ? <p role="status">{unavailable(firstUnavailable)}</p> : null}
+      {firstUnavailable ? (
+        <p className={styles.diffNotice} role="status">
+          {unavailable(firstUnavailable)}
+        </p>
+      ) : null}
       {query.isError ? (
         <ContentState compact kind="error" description="代码差异读取失败">
           <Button
@@ -93,7 +106,9 @@ function SourceFileDiff({
         </ContentState>
       ) : null}
       {!lines.length && !firstUnavailable && query.isSuccess && !query.hasNextPage ? (
-        <p role="status">无文本行改动</p>
+        <p className={styles.diffNotice} role="status">
+          此文件无文本行改动
+        </p>
       ) : null}
       {query.hasNextPage && !query.isFetchNextPageError ? (
         <Button
@@ -111,10 +126,14 @@ function SourceFileDiff({
 function SourceDiffFiles({
   projectId,
   pair,
+  baseSequence,
+  targetSequence,
   visible
 }: {
   projectId: string
   pair: SourceCommitPair
+  baseSequence?: number
+  targetSequence: number
   visible: boolean
 }) {
   const [fileKey, selectFile] = useState<string>()
@@ -126,12 +145,23 @@ function SourceDiffFiles({
     getNextPageParam: (page) => page.nextCursor ?? undefined
   })
   const files = query.data?.pages.flatMap((page) => page.items) ?? []
-  const selected = files.find((file) => file.diffFileKey === fileKey) ?? files[0]
+  const selectedIndex = Math.max(
+    0,
+    files.findIndex((file) => file.diffFileKey === fileKey)
+  )
+  const selected = files[selectedIndex]
+  const next = files[selectedIndex + 1]
   const count = query.data?.pages[0]?.total
+  const filesByPath = new Map<string, SourceDiffFile>()
+  for (const file of files) {
+    const path = file.newPath ?? file.oldPath
+    if (path) filesByPath.set(path, file)
+  }
   const loadMoreFiles =
     query.hasNextPage && !query.isFetchNextPageError ? (
       <Button
         size="small"
+        type="text"
         loading={query.isFetchingNextPage}
         onClick={() => void query.fetchNextPage()}
       >
@@ -143,9 +173,11 @@ function SourceDiffFiles({
       <div className={styles.heading}>
         <h4>代码变更</h4>
         <span className={styles.meta}>
-          <code title={pair.baseCommit}>{pair.baseCommit.slice(0, 7)}</code> →
-          <code title={pair.targetCommit}>{pair.targetCommit.slice(0, 7)}</code>
-          {count !== undefined ? `· ${count} 个文件` : null}
+          <code title={pair.baseCommit}>
+            {baseSequence ? `v${baseSequence}` : pair.baseCommit.slice(0, 7)}
+          </code>{' '}
+          →<code title={pair.targetCommit}>v{targetSequence}</code>
+          {count !== undefined ? `· ${count} 个变更文件` : null}
         </span>
       </div>
       {query.isPending && visible ? (
@@ -168,28 +200,42 @@ function SourceDiffFiles({
       ) : null}
       {selected ? (
         <div className={styles.diffLayout}>
-          <div className={styles.filePane}>
-            <ul className={styles.files} aria-label="变更文件">
-              {files.map((file) => (
-                <li key={file.diffFileKey}>
-                  <button
-                    aria-pressed={selected.diffFileKey === file.diffFileKey}
-                    className={styles.fileButton}
-                    type="button"
-                    onClick={() => selectFile(file.diffFileKey)}
-                  >
-                    <span>{changeLabels[file.changeType]}</span>
-                    <code>{changePath(file)}</code>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {loadMoreFiles}
-          </div>
+          <SourceDirectory heading="变更文件" label="变更文件" compact>
+            <SourcePathTree
+              compactFolders
+              defaultExpanded
+              paths={Array.from(filesByPath.keys())}
+              selectedPath={selected.newPath ?? selected.oldPath ?? undefined}
+              extraRow={loadMoreFiles ? <li>{loadMoreFiles}</li> : undefined}
+              onSelect={(path) => selectFile(filesByPath.get(path)?.diffFileKey)}
+              fileLabel={(path) => {
+                const file = filesByPath.get(path)
+                return file ? `${changeLabels[file.changeType]} ${changePath(file)}` : undefined
+              }}
+              renderFileIndicator={(path) => {
+                const file = filesByPath.get(path)
+                return file ? (
+                  <span aria-hidden className={styles.changeType} data-change={file.changeType}>
+                    {changeMarkers[file.changeType]}
+                  </span>
+                ) : null
+              }}
+            />
+          </SourceDirectory>
           <section className={styles.preview} aria-label="选中文件差异">
-            <h5 className={styles.previewTitle}>
-              <code>{changePath(selected)}</code>
-            </h5>
+            <header className={styles.previewHeader}>
+              <h5 className={styles.previewTitle}>
+                <code>{changePath(selected)}</code>
+              </h5>
+              <Button
+                disabled={!next}
+                size="small"
+                type="text"
+                onClick={() => selectFile(next?.diffFileKey)}
+              >
+                下一个文件
+              </Button>
+            </header>
             <SourceFileDiff
               key={selected.diffFileKey}
               pair={pair}
@@ -209,24 +255,23 @@ function SourceDiffFiles({
 export function SourceCommitChanges({
   projectId,
   commit,
+  parentSequence,
   visible
 }: {
   projectId: string
   commit: SourceCommit
+  parentSequence?: number
   visible: boolean
 }) {
   if (!commit.parentCommit) {
-    return (
-      <div className={styles.changes}>
-        <h4>代码变更</h4>
-        <p>首次导入，无上一版可对比。</p>
-      </div>
-    )
+    return <p className={styles.initialNote}>首次导入，无上一版可对比。</p>
   }
   return (
     <SourceDiffFiles
       projectId={projectId}
       pair={{ baseCommit: commit.parentCommit, targetCommit: commit.commit }}
+      baseSequence={parentSequence}
+      targetSequence={commit.sequence}
       visible={visible}
     />
   )

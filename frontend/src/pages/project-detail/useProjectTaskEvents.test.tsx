@@ -8,6 +8,7 @@ import { createReportTask } from '@/test/evaluation-report-fixtures'
 import { createTestQueryClient } from '@/test/test-utils'
 import { appNotification } from '@/utils/appNotification'
 
+import { assessmentReviewQueryKeys } from './assessmentReviewQueryKeys'
 import { makeMigrationTask } from './MigrationRun/testFixtures'
 import { useProjectTaskEventsConnected } from './projectTaskEventConnection'
 import { projectQueryKeys } from './queryKeys'
@@ -66,6 +67,7 @@ describe('useProjectTaskEvents', () => {
     expect(refreshed).toContainEqual(sourceWorkspaceQueryKeys.history('project-1'))
     expect(refreshed).toContainEqual(projectQueryKeys.overview('project-1'))
     expect(refreshed).toContainEqual(projectQueryKeys.readinessPrefix('project-1'))
+    expect(refreshed).toContainEqual(assessmentReviewQueryKeys.project('project-1'))
     expect(refreshed.some((key) => key?.[0] === 'project-source-diff')).toBe(false)
 
     invalidate.mockClear()
@@ -750,7 +752,8 @@ describe('useProjectTaskEvents', () => {
             stageId: 'evaluation-report',
             status: 'RUNNING',
             progress: 50,
-            message: '正在复核源码'
+            message: '正在复核源码',
+            occurredAt: '2026-12-03T10:00:00Z'
           })
         })
       )
@@ -760,6 +763,9 @@ describe('useProjectTaskEvents', () => {
       message: '正在复核源码',
       status: 'RUNNING'
     })
+    expect(client.getQueryData(projectQueryKeys.taskActivity('project-1', 'report-task'))).toEqual([
+      { id: 1, date: '2026-12-03T10:00:00Z', progress: 50, message: '正在复核源码' }
+    ])
     expect(invalidate).not.toHaveBeenCalled()
   })
 

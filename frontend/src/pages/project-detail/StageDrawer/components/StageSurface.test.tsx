@@ -148,7 +148,7 @@ describe('StageSurface', () => {
           afterOpenChange={afterOpenChange}
           extra={<button type="button">刷新</button>}
           footer={<button type="button">继续</button>}
-          size={1200}
+          size="min(100vw, 1440px)"
           title={{ title: '源码管理', subTitle: '管理当前源码' }}
           visible
           onClose={vi.fn()}
