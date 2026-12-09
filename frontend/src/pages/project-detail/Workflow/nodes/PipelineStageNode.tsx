@@ -40,6 +40,7 @@ export interface PipelineStageData extends Record<string, unknown> {
   selected?: boolean
   relationshipFocused?: boolean
   hintDescription?: string
+  primaryAction?: boolean
   hint: string
   title: string
   titleOnly: boolean
@@ -115,6 +116,7 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
         data.focused ? `${data.recommended ? '建议下一步' : '当前阶段'}：${data.title}` : undefined
       }
       className={styles.stageNode}
+      data-baseline-source={(data.baselinePending && id === 'assets') || undefined}
       data-main-line={mainLine || undefined}
       data-main-line-completed={mainLineCompleted || undefined}
       data-archive={archive || undefined}
@@ -155,7 +157,7 @@ function PipelineStageNodeComponent({ id, data }: NodeProps<PipelineStageNodeTyp
               {actionLabel && data.onOpen ? (
                 <button
                   className={`nodrag nopan ${styles.stageAction}`}
-                  data-primary={reportAction || data.baselinePending || undefined}
+                  data-primary={reportAction || data.primaryAction || undefined}
                   type="button"
                   aria-label={
                     id === 'test'

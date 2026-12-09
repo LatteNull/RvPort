@@ -151,6 +151,15 @@
   .stageHint[data-baseline-warning] > :global(.anticon) {
     color: var(--ant-color-warning-text, #ad6800);
   }
+
+  &[data-main-line][data-baseline-source] {
+    background: var(--ant-color-bg-container, #fff);
+
+    .stageHint {
+      color: var(--ant-color-warning-text-active, #874d00);
+      font-weight: 600;
+    }
+  }
 }
 
 .readyPort {

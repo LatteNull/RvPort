@@ -226,8 +226,12 @@ function Workflow({
               selected,
               recommended: false,
               baselinePending: true,
-              hint: '新提交待确认',
-              actionLabel: sourceWorkspace.canConfirmBaseline ? '去确认' : '查看版本',
+              hint: '源码已更新',
+              hintDescription: sourceWorkspace.canConfirmBaseline
+                ? '打开源码管理，将最新提交确认为分析基线。'
+                : '当前暂时无法确认分析基线，可打开源码管理查看版本。',
+              actionLabel: sourceWorkspace.canConfirmBaseline ? '去确认基线' : '查看版本',
+              primaryAction: sourceWorkspace.canConfirmBaseline,
               onOpen: onOpenSourceWorkspace
             }
           }
