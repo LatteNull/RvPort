@@ -1,0 +1,27 @@
+{
+  "kind": "FloatingPointPrecisionScanRequest",
+  "schema_version": "1.4",
+  "request_id": "handoff-legacy",
+  "project_root": "/workspace/tests/fixtures/comparison/handoff/source",
+  "source_profile": "x86_64-linux-gnu-clang21@1.0",
+  "target_profile": "riscv64-linux-gnu-lp64d-clang21@1.0",
+  "input": {
+    "translation_units": [
+      {
+        "file": "a.c",
+        "directory": "/workspace/tests/fixtures/comparison/handoff/source",
+        "arguments": [
+          "clang",
+          "--target=x86_64-unknown-linux-gnu",
+          "-std=c17",
+          "a.c"
+        ]
+      }
+    ]
+  },
+  "rules": {
+    "enabled": [
+      "long-double-abi"
+    ]
+  }
+}

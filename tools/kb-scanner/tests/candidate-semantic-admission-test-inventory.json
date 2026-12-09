@@ -8,15 +8,20 @@
   },
   "boundaries": "Synthetic facts/observations/role proofs and temporary unit source contexts. Existing isolated suites reused; real parser and pipeline classes excluded and Parser replaced by a failing sentinel. Semantic-role proof production is not implemented by this change.",
   "modules": {
-    "classifiers/semantic_admission.py": {"unit": "tests/unit/candidate_semantics/test_admission.py"},
+    "classifiers/semantic_admission.py": {
+      "unit": "tests/unit/candidate_semantics/test_admission.py"
+    },
     "classifiers/migration.py": {
       "unit": "tests/unit/candidate_semantics/test_admission.py",
       "supportingUnits": [
         "tests/unit/classification_assessment/test_classifier.py",
-        "tests/unit/cmake/test_risk.py"
+        "tests/unit/cmake/test_risk.py",
+        "tests/unit/test_branch_selection.py"
       ]
     },
-    "detectors/candidate_coverage.py": {"unit": "tests/unit/candidate_semantics/test_coverage.py"},
+    "detectors/candidate_coverage.py": {
+      "unit": "tests/unit/candidate_semantics/test_coverage.py"
+    },
     "detectors/local.py": {
       "unit": "tests/unit/candidate_semantics/test_coverage.py",
       "supportingUnits": [
@@ -28,16 +33,30 @@
         "tests/unit/test_usage_demand.py"
       ]
     },
-    "projection/v2/evidence_kinds.py": {"unit": "tests/unit/candidate_semantics/test_projection.py"},
-    "projection/v2/index.py": {"unit": "tests/unit/candidate_semantics/test_projection.py", "supportingUnits": ["tests/unit/schema_v2_projection/test_evidence_chain_builder.py"]},
-    "projection/v2/chain.py": {"unit": "tests/unit/candidate_semantics/test_projection.py", "supportingUnits": ["tests/unit/schema_v2_projection/test_evidence_chain_builder.py"]},
+    "projection/v2/evidence_kinds.py": {
+      "unit": "tests/unit/candidate_semantics/test_projection.py"
+    },
+    "projection/v2/index.py": {
+      "unit": "tests/unit/candidate_semantics/test_projection.py",
+      "supportingUnits": [
+        "tests/unit/schema_v2_projection/test_evidence_chain_builder.py"
+      ]
+    },
+    "projection/v2/chain.py": {
+      "unit": "tests/unit/candidate_semantics/test_projection.py",
+      "supportingUnits": [
+        "tests/unit/schema_v2_projection/test_evidence_chain_builder.py",
+        "tests/unit/test_branch_selection_projection.py"
+      ]
+    },
     "projection/v2/mapper.py": {
       "unit": "tests/unit/candidate_semantics/test_projection.py",
       "supportingUnits": [
         "tests/unit/schema_v2_projection/test_finding_mapper.py",
         "tests/unit/test_function_multiversion_pipeline.py",
         "tests/unit/test_macro_effect_projection.py",
-        "tests/unit/test_usage_projection.py"
+        "tests/unit/test_usage_projection.py",
+        "tests/unit/test_branch_selection_projection.py"
       ]
     }
   },

@@ -19,6 +19,7 @@ public final class WorkflowRecommendationPolicy {
                 .collect(Collectors.toMap(WorkflowStageResponse::id, Function.identity()));
         if (!done(indexed, PROJECT)) return PROJECT;
         if (!done(indexed, ASSETS)) return ASSETS;
+        if (running(indexed, AI_MIGRATION)) return AI_MIGRATION;
         switch (review.state()) {
             case GENERATING, PENDING_REVIEW, UNCONFIRMED, NEEDS_CONFIRMATION, UNAVAILABLE -> { return REPORT; }
             default -> { }

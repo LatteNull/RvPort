@@ -14,6 +14,8 @@
 - **THEN** 主位置 SHALL 为可用位置，关联位置 SHALL 去重且不重复主位置，不漏掉预算内其他位置
 
 ### Requirement: 版本化扫描请求
+本要求既有请求字段与 API 单端命中场景适用于 schema 1.0–1.4 的 legacy_migration。schema 2.0 SHALL 遵循双端请求契约并投影为 v2 计算对 Finding，保留以下版本验证、规则选择、suppression、引用、身份、排序与历史兼容要求。
+
 扫描器 SHALL 接受版本化 JSON 请求，必填字段为 `schema_version`、`request_id`、`project_root`、`source_profile`、`target_profile` 和源码输入选择器；源码输入选择器 SHALL 指向编译数据库或显式翻译单元列表。请求 MAY 增加 `bitcode_artifact_set`，其中包含显式 artifact root、manifest 相对路径、预期 manifest SHA-256、required profiles 和 source-mapping 要求。schema 1.3 请求 MAY 为 source/target 分别增加版本化 build context，并 MAY 增加带稳定 finding code、仓库相对路径 pattern、可选行范围和非空理由的 suppressions。请求 MAY 增加 `rules`，以稳定 code 列表选择已注册规则的全部或子集，并可使用显式空列表请求 facts-only；省略 `rules` 时 SHALL 使用该 schema/analysis version 锁定的默认规则集合。未知规则、重复冲突配置、不受支持的规则版本、无理由或越界 suppression、build context/profile 冲突、未知必填语义、不受支持的 schema 主版本、源码输入与 artifact-set 身份冲突 MUST 在分析前被拒绝。
 
 #### Scenario: 有效 AST-only 表达式规则请求
@@ -235,6 +237,8 @@ schema 1.4 suppression MAY 包含 `expires_on`。包含 `expires_on` 时请求 M
 - **THEN** 需要用户理解的内容具有语义一致的非空中文和英文字段，不将内部候选 ID 作为解释文本
 
 ### Requirement: 全规则独立问题必须分别投影为 Finding
+本要求既有请求字段与 API 单端命中场景适用于 schema 1.0–1.4 的 legacy_migration。schema 2.0 SHALL 遵循双端请求契约并投影为 v2 计算对 Finding，保留以下版本验证、规则选择、suppression、引用、身份、排序与历史兼容要求。
+
 每个 matched 独立候选 SHALL 输出一个有自身稳定 ID、assessment、直接事实、conclusion、主位置及闭合 evidenceChain 的 v2 Finding。普通候选的 affectedCount SHALL 为 1；多个证据不得重复计数。不同独立问题 MUST NOT 在输出、存储消费契约或排序阶段再次按规则、文件、TU 或位置合并。同一问题多证据位置可以保留，但每个 occurrence MUST 具有可证明的归属，辅助依赖不能自动变为额外命中。
 
 #### Scenario: API 跨函数结果
@@ -263,3 +267,29 @@ schema 1.4 suppression MAY 包含 `expires_on`。包含 `expires_on` 时请求 M
 #### Scenario: 多成员证据闭合
 - **WHEN** 多个合法配置成员合成一条 Finding
 - **THEN** 每个成员的必要证据与 assessment 均可审计，去重后的图引用闭合，不使用第一成员证据代替其他成员
+
+### Requirement: 双端请求和结果必须独立版本化且兼容历史
+请求 schema 2.0 SHALL 要求 analysis_mode=cross_architecture、request_id、独立 endpoints、configuration_pairs，并支持受约束的 pairing_hints、accuracy_contracts、验证证据和既有预算/缓存/抑制选项。旧请求只按旧模式解释。结果 SHALL 保持 v2，在注册的 org.rvport.floating-point-scanner.comparison 扩展中表达角色、配置、选择、配对依据、双端 refs、结论类别、合同和覆盖分母；新增用户可见内容必须双语。字段、引用、摘要与语义冲突在相应层工作启动前拒绝。
+
+#### Scenario: 旧请求和历史报告
+- **WHEN** 工具收到 1.0–1.4 请求或展示历史结果
+- **THEN** 请求按锁定旧模式处理，历史内容不回填，不自动假设已经获取 target 实现
+
+#### Scenario: 单问题双端位置
+- **WHEN** 同一比较问题在 source 与 target 各有一个位置
+- **THEN** 发布一条 affectedCount=1 的 Finding，优先使用可定位 target 主位置，source 标为基准，全部引用闭合
+
+#### Scenario: 缺少目标导致零 Finding
+- **WHEN** 合法请求只获得 source，尚不能比较
+- **THEN** 结果明确 target 缺口、未配对及 unknown 分母，整体 partial，不把零 Finding 展示为已证明无差异
+
+### Requirement: 双端抑制和精度证据必须可追溯
+新模式 suppression SHALL 明确端角色、可选配置/配对 scope、路径范围、规则与理由，使用比较候选身份。抑制应用于配置聚合前且不得抹去覆盖缺口。accuracy evidence SHALL 校验生产者、双方输入/构建摘要、参考、域及指标，禁止将未经核验的附件当作证明。
+
+#### Scenario: 仅抑制目标位置
+- **WHEN** 合法 suppression 匹配特定 target 配置下的一个比较候选
+- **THEN** 仅该候选不可见，其他配置/计算对继续可见，覆盖分母与审计引用保留
+
+#### Scenario: 同路径不同端
+- **WHEN** 两端使用相同仓库相对路径和行号
+- **THEN** occurrence、证据与抑制引用通过角色和配置身份区分，不能串用

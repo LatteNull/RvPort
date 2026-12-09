@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "reference": "MPFR 4.2.1 / 256 bits; independently checked exact rational sum",
+  "source": "numerical_samples.c",
+  "cases": [
+    {"mode": 0, "expected": "observed_accuracy_regression", "reason": "目标在 binary32 累加，源端在 binary64 累加；六个半 ULP 输入均丢失增量。"},
+    {"mode": 1, "expected": "no_observed_accuracy_regression", "reason": "目标使用 binary64，比源端 binary32 更准确。"},
+    {"mode": 2, "expected": "no_observed_accuracy_regression", "reason": "两端共同使用 binary32，均偏离参考但误差没有跨端恶化。"}
+  ],
+  "metric": "absolute",
+  "tolerance": "0",
+  "allowed_regression": "0",
+  "scope": "六个明确输入；不外推至函数全域或其他硬件"
+}

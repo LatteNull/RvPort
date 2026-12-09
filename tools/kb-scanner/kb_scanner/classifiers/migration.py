@@ -15,7 +15,8 @@ from ..core import (
     StageResult,
     stable_id,
 )
-from .policy import DEFAULT_CLASSIFICATION_POLICY, ClassificationPolicy
+from .policy import DEFAULT_CLASSIFICATION_POLICY, ClassificationPolicy, ClassificationDecision
+from .branch_selection import BranchExclusionIndex
 from ..core.candidate_contract import invalid_candidate
 from .semantic_admission import SemanticAdmissionIndex
 from .risk import confirmed_dependency
@@ -45,6 +46,7 @@ class MigrationClassifier:
         groups: dict[tuple[str, str, str, str], list[tuple[Observation, object, tuple[str, ...]]]] = defaultdict(list)
         rejected = []
         semantic_gate = SemanticAdmissionIndex(analysis)
+        branch_exclusions = BranchExclusionIndex(analysis)
         excluded = []
         for observation in detections.observations:
             if invalid_candidate(observation):
@@ -92,6 +94,11 @@ class MigrationClassifier:
                 # Unread system-header contents do not invalidate an already
                 # closed architecture guard excluding that include directive.
                 relation_unknown = False
+            # 文件成员关系不能覆盖同一引用尚未闭合的预处理分支。
+            if selected_reachable and branch_exclusions.uncertain.intersection(observation.evidence_ids):
+                selected_reachable = False
+                proof_complete = False
+                relation_unknown = True
             decision = self._policy.decide(
                 observation,
                 proof_complete=proof_complete,
@@ -99,6 +106,13 @@ class MigrationClassifier:
                 selected_reachable=selected_reachable,
                 inactive_reachable=inactive_reachable,
             )
+            if branch_exclusions.excludes(observation):
+                decision = ClassificationDecision('guarded_inactive', 'source-branch-statically-excluded', True)
+                selected_reachable = False
+            elif (decision.reason == 'x86-branch-statically-excluded-for-riscv'
+                  and branch_exclusions.reachable.intersection(observation.evidence_ids)):
+                # 显式局部状态/构建宏优先于宏名称的架构形态推测。
+                decision = ClassificationDecision('actionable_non_blocking', 'source-branch-active-configuration', False)
             has_alternative = bool(observation.metadata.get("compatibleSiblingBranch")) or any(
                 item.kind == "alternative_to" and item.status == "complete" for item in linked_relations
             )

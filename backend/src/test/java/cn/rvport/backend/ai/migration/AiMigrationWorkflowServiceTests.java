@@ -65,6 +65,20 @@ class AiMigrationWorkflowServiceTests {
             assertThat(actual.message()).isNotBlank();assertThat(actual.messageEn()).isNotBlank();
         }
     }
+    @Test void ownEditingIsVisibleToOtherAuthorizedReadersWithoutTheirModelOrSession() {
+        when(workspaces.find(project)).thenReturn(Optional.of(workspace(SourceWorkspace.State.EDITING)));
+        when(reports.eligible(project)).thenReturn(Optional.of(report));when(runs.ownEditing(project,report)).thenReturn(true);
+        var owner=service.current(project,source);
+        assertThat(service.current(project,UUID.randomUUID())).isEqualTo(owner);
+        assertThat(service.current(project,null)).isEqualTo(owner);
+        assertThat(owner.status()).isEqualTo(WorkflowStageStatus.RUNNING);
+        assertThat(owner.canStart()).isFalse();verifyNoInteractions(models);
+        when(runs.ownEditing(project,report)).thenReturn(false);
+        var releasedOrStale=service.current(project,source);
+        assertThat(releasedOrStale.status()).isEqualTo(WorkflowStageStatus.PENDING);
+        assertThat(releasedOrStale.reasonCode()).isEqualTo("SOURCE_WORKSPACE_EDITING");
+        assertThat(releasedOrStale.messageEn()).doesNotContain("migration is running");
+    }
     @Test void canStartUsesReadersPersonalBindingWithoutReplacingHistoricalExecution() {
         ready();when(runs.current(project,report)).thenReturn(Optional.of("SUCCEEDED"));
         assertThat(service.current(project,null).canStart()).isFalse();

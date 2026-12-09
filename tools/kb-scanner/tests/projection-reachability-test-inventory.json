@@ -14,9 +14,24 @@
     "diagnostics": "synthetic diagnostic records"
   },
   "modules": {
-    "projection/reference.py": {"unit": "tests/unit/projection_reachability/test_reference.py", "higherLayers": ["tests/test_source_evidence_chain_component.py"]},
-    "analyzers/macro_resolution.py": {"unit": "tests/unit/projection_reachability/test_macro_resolution.py", "higherLayers": ["tests/test_evidence_graph_component.py"]},
-    "analyzers/relation_diagnostics.py": {"unit": "tests/unit/projection_reachability/test_relation_diagnostics.py", "higherLayers": ["tests/test_source_evidence_chain_component.py"]},
+    "projection/reference.py": {
+      "unit": "tests/unit/projection_reachability/test_reference.py",
+      "higherLayers": [
+        "tests/test_source_evidence_chain_component.py"
+      ]
+    },
+    "analyzers/macro_resolution.py": {
+      "unit": "tests/unit/projection_reachability/test_macro_resolution.py",
+      "higherLayers": [
+        "tests/test_evidence_graph_component.py"
+      ]
+    },
+    "analyzers/relation_diagnostics.py": {
+      "unit": "tests/unit/projection_reachability/test_relation_diagnostics.py",
+      "higherLayers": [
+        "tests/test_source_evidence_chain_component.py"
+      ]
+    },
     "analyzers/build_selection.py": {
       "unit": "tests/unit/projection_reachability/test_build_reachability.py",
       "supportingUnits": [
@@ -31,9 +46,33 @@
         "tests/test_build_selection_component.py"
       ]
     },
-    "projection/mapper.py": {"unit": "tests/unit/projection_reachability/test_mapper_enrichment.py", "supportingUnits": ["tests/unit/compatible_cutover/test_mapper.py", "tests/unit/architecture_enum/test_architecture_enum.py"], "higherLayers": ["tests/test_source_evidence_chain_component.py"]},
-    "projection/diagnostics.py": {"unit": "tests/unit/projection_reachability/test_projection_diagnostics.py", "higherLayers": ["tests/test_source_evidence_chain_component.py"]},
-    "projection/renderers.py": {"unit": "tests/unit/projection_reachability/test_projection_diagnostics.py", "supportingUnits": ["tests/unit/compatible_cutover/test_renderers_projector.py"], "higherLayers": ["tests/test_compatible_cutover_contracts.py"]},
+    "projection/mapper.py": {
+      "unit": "tests/unit/projection_reachability/test_mapper_enrichment.py",
+      "higherLayers": [
+        "tests/test_source_evidence_chain_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/compatible_cutover/test_mapper.py",
+        "tests/unit/architecture_enum/test_architecture_enum.py",
+        "tests/unit/test_branch_selection_projection.py"
+      ]
+    },
+    "projection/diagnostics.py": {
+      "unit": "tests/unit/projection_reachability/test_projection_diagnostics.py",
+      "higherLayers": [
+        "tests/test_source_evidence_chain_component.py"
+      ]
+    },
+    "projection/renderers.py": {
+      "unit": "tests/unit/projection_reachability/test_projection_diagnostics.py",
+      "higherLayers": [
+        "tests/test_compatible_cutover_contracts.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/compatible_cutover/test_renderers_projector.py",
+        "tests/unit/test_input_scope.py"
+      ]
+    },
     "classifiers/policy.py": {
       "unit": "tests/unit/projection_reachability/test_classification_assessment.py",
       "supportingUnits": [
@@ -44,7 +83,8 @@
         "tests/unit/cmake/test_risk.py",
         "tests/unit/test_architecture_family.py",
         "tests/unit/test_function_multiversion_pipeline.py",
-        "tests/unit/test_test_content.py"
+        "tests/unit/test_test_content.py",
+        "tests/unit/cmake/test_graph.py"
       ],
       "higherLayers": [
         "tests/test_source_evidence_chain_component.py"
@@ -55,12 +95,30 @@
       "supportingUnits": [
         "tests/unit/candidate_semantics/test_admission.py",
         "tests/unit/classification_assessment/test_classifier.py",
-        "tests/unit/cmake/test_risk.py"
+        "tests/unit/cmake/test_risk.py",
+        "tests/unit/test_branch_selection.py"
       ],
       "higherLayers": [
         "tests/test_source_evidence_chain_component.py"
       ]
     },
-    "assessors/migration.py": {"unit": "tests/unit/projection_reachability/test_classification_assessment.py", "supportingUnits": ["tests/unit/classification_assessment/test_assessor.py"], "higherLayers": ["tests/test_source_evidence_chain_component.py"]}
+    "assessors/migration.py": {
+      "unit": "tests/unit/projection_reachability/test_classification_assessment.py",
+      "supportingUnits": [
+        "tests/unit/classification_assessment/test_assessor.py"
+      ],
+      "higherLayers": [
+        "tests/test_source_evidence_chain_component.py"
+      ]
+    },
+    "projection/v2/source_chain.py": {
+      "unit": "tests/unit/test_source_chain_query.py",
+      "supportingUnits": [
+        "tests/unit/test_function_multiversion_pipeline.py"
+      ],
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ]
+    }
   }
 }

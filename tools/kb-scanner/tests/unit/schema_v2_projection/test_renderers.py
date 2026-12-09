@@ -8,6 +8,24 @@ from .support import report
 
 
 class RendererTests(unittest.TestCase):
+    def test_candidates_open_audit_groups_closed_and_original_order_preserved(self):
+        value = report()
+        base = value.findings[0]
+        items = tuple(base.model_copy(update={'id':str(i), 'conclusion':base.conclusion.model_copy(update={
+            'status':status,'severity':severity,'actionable':actionable,'blocking':False,'archReachability':reach})})
+            for i,(status,severity,actionable,reach) in enumerate((
+                ('inactive','info',False,'inactive'), ('partial','high',True,'unknown'),
+                ('complete','info',False,'unknown'), ('complete','low',True,'unknown'))))
+        value = value.model_copy(update={'findings':items})
+        html = render_html(value).decode()
+        self.assertIn('data-view="CANDIDATES" open',html)
+        for name in ('EXCLUDED','HINTS'):
+            self.assertIn(f'data-view="{name}"><summary>',html)
+            self.assertNotIn(f'data-view="{name}" open',html)
+        self.assertEqual(4,html.count('<article>'))
+        self.assertEqual(['0','1','2','3'],[i['id'] for i in json.loads(render_json(value))['findings']])
+        self.assertNotIn('<article>',render_html(value.model_copy(update={'findings':()})).decode())
+
     def test_json_preserves_both_languages_html_only_uses_escaped_chinese(self):
         original = report()
         finding = original.findings[0]

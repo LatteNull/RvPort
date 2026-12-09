@@ -403,9 +403,7 @@ def test_mixed_precision_preserves_matched_and_unknown_candidates_in_same_tu() -
     assert result.counts["matched"] == 1
     assert result.counts["unknown"] == 1
     assert len(result.findings) == 1
-    assert result.findings[0]["evidence"] == [
-        {"kind": "source_fact", "ref": matched["fact_id"]}
-    ]
+    assert result.findings[0]["evidence"] == [{"kind": "source_fact", "ref": matched["fact_id"]}]
 
 
 def test_expression_rule_unknown_use_and_non_riscv_target() -> None:
@@ -526,12 +524,23 @@ class _ExpressionFrontend:
                 },
             ],
         }
-        body["inner"].append({"kind": "VarDecl", "id": "sum", "name": "sum",
-                              "loc": {"file": path, "line": 1, "col": 20},
-                              "type": {"qualType": "double"}})
-        body["inner"] = [{"kind": "FunctionDecl", "name": "compute",
-                          "loc": {"file": path, "line": 1, "col": 1},
-                          "inner": body["inner"]}]
+        body["inner"].append(
+            {
+                "kind": "VarDecl",
+                "id": "sum",
+                "name": "sum",
+                "loc": {"file": path, "line": 1, "col": 20},
+                "type": {"qualType": "double"},
+            }
+        )
+        body["inner"] = [
+            {
+                "kind": "FunctionDecl",
+                "name": "compute",
+                "loc": {"file": path, "line": 1, "col": 1},
+                "inner": body["inner"],
+            }
+        ]
         return body
 
 
@@ -586,6 +595,4 @@ def test_schema_13_application_runs_ten_rules_and_audits_suppression(tmp_path) -
     assert "mixed-precision-conversion" in {
         item["conclusion"]["findingCode"] for item in limited["findings"]
     }
-    assert any(
-        item["code"] == "suppression_budget_exceeded" for item in limited["diagnostics"]
-    )
+    assert any(item["code"] == "suppression_budget_exceeded" for item in limited["diagnostics"])

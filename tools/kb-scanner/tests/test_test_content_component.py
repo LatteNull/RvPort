@@ -30,7 +30,7 @@ class OriginalTestContentComponentTests(unittest.TestCase):
         self.assertFalse(any(r["kind"]=="exercises" and r["target"]=="-march=rv64gc"
                              for r in test["trace"]["relations"]))
         flag=next(f for f in report["findings"] if f["symbol"]=="-march=rv64gc" and f["source_kind"]=="compile_command")
-        self.assertEqual("medium",flag["severity"])
+        self.assertEqual("info",flag["severity"])
         self.assertTrue(any(e["value"]=="-march=rv64gc" for e in flag["trace"]["evidence"]))
         self.assertTrue(flag["trace"]["relations"])
         self.assertEqual({"adds_argument"},

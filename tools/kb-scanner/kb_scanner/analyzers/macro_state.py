@@ -21,6 +21,8 @@ class MacroState:
     evidence_id: str
     origins: tuple[str, ...] = ()
     function_like: bool = False
+    alternatives: tuple = ()
+    constraint_origins: tuple[str, ...] = ()
 
     @property
     def evidence_ids(self):

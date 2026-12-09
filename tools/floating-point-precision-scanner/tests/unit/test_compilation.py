@@ -47,13 +47,21 @@ def test_language_detection_rejects_unknown() -> None:
 
 @pytest.mark.parametrize(
     ("value", "language", "standard", "dialect"),
-    [("c89", "c", "c89", "iso"), ("gnu99", "c", "c99", "gnu"),
-     ("c++03", "c++", "c++03", "iso"), ("gnu++14", "c++", "c++14", "gnu")],
+    [
+        ("c89", "c", "c89", "iso"),
+        ("gnu99", "c", "c99", "gnu"),
+        ("c++03", "c++", "c++03", "iso"),
+        ("gnu++14", "c++", "c++14", "gnu"),
+    ],
 )
 def test_legacy_language_standard_is_preserved(value, language, standard, dialect) -> None:
     context = normalize_language_standard(value, language)
-    assert context == {"standard": standard, "dialect": dialect, "standard_source": "explicit",
-                       "standard_option": f"-std={value}"}
+    assert context == {
+        "standard": standard,
+        "dialect": dialect,
+        "standard_source": "explicit",
+        "standard_option": f"-std={value}",
+    }
 
 
 def test_compiler_default_is_explicitly_identified() -> None:

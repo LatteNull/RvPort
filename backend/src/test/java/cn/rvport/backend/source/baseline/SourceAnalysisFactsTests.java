@@ -11,6 +11,22 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class SourceAnalysisFactsTests {
+    @Test void editingKeepsDomainFreshnessAndPublishedResultOnlyForUnchangedBaseline() {
+        var map=Map.<String,Object>of("state","EDITING","headCommit",A,"baselineCommit",A,"baselineRevisionId",BASE);
+        when(queries.facts(PROJECT,PROJECT)).thenReturn(map);
+        for(var freshness:DomainLatestFreshness.values()) {
+            var response=new DomainLatestResponse<>(new ProjectContextSnapshot(BASE,1L),freshness,null,"latest","published");
+            var result=facts.latest(response,PROJECT,PROJECT);
+            assertThat(result.freshness()).isEqualTo(freshness);
+            assertThat(result.currentResult()).isEqualTo("published");
+            assertThat(result.sourceWorkspace()).isSameAs(map);
+        }
+        when(queries.facts(PROJECT,PROJECT)).thenReturn(Map.of("state","EDITING","headCommit",B,"baselineCommit",A,"baselineRevisionId",BASE));
+        var stale=facts.latest(new DomainLatestResponse<>(new ProjectContextSnapshot(BASE,1L),DomainLatestFreshness.CURRENT,null,"old","old"),PROJECT,PROJECT);
+        assertThat(stale.freshness()).isEqualTo(DomainLatestFreshness.STALE);
+        assertThat(stale.currentResult()).isNull();assertThat(stale.result()).isEqualTo("old");
+        verifyNoInteractions(workspaces);
+    }
     final SourceWorkspaceRepository workspaces=mock(SourceWorkspaceRepository.class);
     final SourceWorkspaceQueryService queries=mock(SourceWorkspaceQueryService.class);
     final SourceAnalysisFacts facts=new SourceAnalysisFacts(workspaces,queries,new ObjectMapper());

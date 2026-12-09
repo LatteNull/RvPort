@@ -1,0 +1,1528 @@
+{
+  "change": "fix-branch-selection-proof-propagation",
+  "reviewedAt": "2026-12-04",
+  "baselineCommit": "062b7e663657880987b6ec36f1e3eee1dc90b718",
+  "decisions": [
+    {
+      "fixture": "source-evidence-chain",
+      "status": "reviewed",
+      "reason": "V2 原事实、结论、occurrences 及所有既有边逐项相同；新增 defines 关系，引用级 selects 仅沿匹配的调用身份查询，保留原 missing_input，不引入 configuration_conflict。路径数由 4/17 增为 5/18；V1 trace 同步增加证明。",
+      "before": {
+        "1.0": {
+          "after": "38f08ee8a276d7d6ed5fbb81228b2505df0f028b6c91e24d4cc0d396fe13f55a",
+          "logSha256": "e1e74781c2aebbf985b4ad8631018f799ce07c44b2131c988f40a5489dc076a2"
+        },
+        "2.0": {
+          "after": "6b255768b84bf6a624a519cc324cfae1ee7f0d4553c2f65b1ff4a431330c13c5",
+          "logSha256": "21aa1e7d9052004110785daa165f5f0dc9139b1fb42a77342c184af91a86c241",
+          "strippedSha256": "5e2ef11de060eda1b3b7054cef7505e1a3a5d2f7fe96ef680f2cab5e8212c81f",
+          "withoutCandidateUsageSha256": "b1dd4bca1e3f415241a669786b780bcf628f546619742d563bf1995b4b13eec3"
+        }
+      },
+      "after": {
+        "1.0": {
+          "after": "713d518424fdbda319633533e5e8f33420910445660fe45b2cbb664a286136a5",
+          "logSha256": "e1e74781c2aebbf985b4ad8631018f799ce07c44b2131c988f40a5489dc076a2"
+        },
+        "2.0": {
+          "after": "08c924dfdb5b15a79987d21336e8097357d71a45550fd6f926c925bbbfc97083",
+          "logSha256": "21aa1e7d9052004110785daa165f5f0dc9139b1fb42a77342c184af91a86c241",
+          "strippedSha256": "8e8a119b99acc9b44b90efbca790c0dc463e2fc3a0d0544fe27b36c02adc30b2",
+          "withoutCandidateUsageSha256": "79a9e39b7e2294d43b8b89f02c917451bdf4c6c19c31e9c4f8e52bb8cb19bcb2"
+        }
+      }
+    },
+    {
+      "fixture": "generated-and-curated-facts",
+      "status": "reviewed",
+      "reason": "发现数、分类、风险、actionable、blocking 与静态 readiness 不变。trace 增加 unknown 守卫关系与证明；缺失 include 增加来源位置诊断，未据此排除真实未知引用。",
+      "before": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 7,
+          "findings": 3,
+          "issues": 2,
+          "hints": 1,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 1,
+          "referenceSources": 2,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "ASM.X86.INSTRUCTION": 1,
+          "COMMENT.ARCH.HINT": 1,
+          "C_CPP.X86.PLATFORM_MACRO": 1
+        },
+        "findingTypeCounts": {
+          "guarded": 1,
+          "hint": 1,
+          "issue": 1
+        },
+        "severityCounts": {
+          "high": 1,
+          "info": 1,
+          "low": 1
+        },
+        "blocking": 0,
+        "actionable": 1,
+        "semanticFindingsSha256": "4860db21993360127b7f92a2c79a63b50a84d9150521af3b7f64ada410d49c6e",
+        "diagnosticsSha256": "a82be40c6889429f689b40b1f9a87140600080a7aa121b85f96f905e327f81ee"
+      },
+      "after": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 7,
+          "findings": 3,
+          "issues": 2,
+          "hints": 1,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 1,
+          "referenceSources": 2,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "ASM.X86.INSTRUCTION": 1,
+          "COMMENT.ARCH.HINT": 1,
+          "C_CPP.X86.PLATFORM_MACRO": 1
+        },
+        "findingTypeCounts": {
+          "guarded": 1,
+          "hint": 1,
+          "issue": 1
+        },
+        "severityCounts": {
+          "high": 1,
+          "info": 1,
+          "low": 1
+        },
+        "blocking": 0,
+        "actionable": 1,
+        "semanticFindingsSha256": "3d1c97cf88b8029484b00a668963d093f016d5f3de836bb684124bd6d2603b75",
+        "diagnosticsSha256": "ebc7a6588d4edddc0a2ac90ec700f51d3bd286ccd56d952ae3dff60be16384cd"
+      }
+    }
+  ],
+  "unchanged": [
+    "compilerFacts",
+    "其余三个固定输出夹具",
+    "其余四个兼容矩阵夹具",
+    "历史差异账本"
+  ],
+  "candidateSemanticsReview": {
+    "reviewedAt": "2026-12-07",
+    "policyVersion": "kb-candidate-v1",
+    "before": {
+      "architecture-candidate-noise": {
+        "1.0": {
+          "after": "f35483e9f7ad1442c8f77fc23500410227adaa580b39010b0df7e39ecda5a632",
+          "logSha256": "1475613aeaae7a6485d732102a7cee4adb8b5fdb1feac9ac73880995e021a0e0"
+        },
+        "2.0": {
+          "after": "be5e555bd8a6c595fd9b9cbbcfec1249cff0a5f66b8ab7104a9692825becb050",
+          "logSha256": "f2a38d51226f656b70ab67b4ba0492d9f295eb61db23334bd50067297e949989",
+          "strippedSha256": "1aeed280df9fff6bb26050e61e8cb416456539884f75bb43658f943eb020bd37",
+          "withoutCandidateUsageSha256": "be5e555bd8a6c595fd9b9cbbcfec1249cff0a5f66b8ab7104a9692825becb050"
+        }
+      },
+      "source-evidence-chain": {
+        "1.0": {
+          "after": "713d518424fdbda319633533e5e8f33420910445660fe45b2cbb664a286136a5",
+          "logSha256": "e1e74781c2aebbf985b4ad8631018f799ce07c44b2131c988f40a5489dc076a2"
+        },
+        "2.0": {
+          "after": "08c924dfdb5b15a79987d21336e8097357d71a45550fd6f926c925bbbfc97083",
+          "logSha256": "21aa1e7d9052004110785daa165f5f0dc9139b1fb42a77342c184af91a86c241",
+          "strippedSha256": "8e8a119b99acc9b44b90efbca790c0dc463e2fc3a0d0544fe27b36c02adc30b2",
+          "withoutCandidateUsageSha256": "79a9e39b7e2294d43b8b89f02c917451bdf4c6c19c31e9c4f8e52bb8cb19bcb2"
+        }
+      },
+      "architecture-enum": {
+        "1.0": {
+          "after": "38500e5b3c8ce015c9b1ae28c29b49e3f8c6deb1a3ca30318a12516b5ddbb257",
+          "logSha256": "c141abbf107ce4ab52b8f87dfffb5022f4205e6e7e2815b057cf379948d5dfd8"
+        },
+        "2.0": {
+          "after": "89aea2e34da9e75c1e439f80abd2f7c3c061e24b341f9f06ce81edfe215fe411",
+          "logSha256": "4433105ad9c5da67a1332506bc0dcdc96f23145a92e805e464f250a49063b11a",
+          "strippedSha256": "0c9771be5fd38e2b369ba81c5b121b82818b33803e320e48cd8bdfb94b6c9c70",
+          "withoutCandidateUsageSha256": "6edac3ab0fe7951d22d06d34aa0a1c6ed9763d4c0506db1e32a3f09366e25f94"
+        }
+      },
+      "rpm-architecture": {
+        "1.0": {
+          "after": "da5e3ba81cb1a5e87c3546487e748346faf1fcfdd831af607ff55f7587690033",
+          "logSha256": "fc0f956bc873aaf0e85b476b6dbf300273cf772b1274d1e3b6e07e3bd19eeef3"
+        },
+        "2.0": {
+          "after": "575a38c1f3f5684030603a68bebce53e8f6d78fc91ecd1c3a89ad8dc3a05754f",
+          "logSha256": "e58345a8562e594f0be64dfb12ee0ffca55c455ec4954ae8b6d4ef4e9c8c0f3f",
+          "strippedSha256": "379490317bc2f409a9462641eab40ec69aa135e3cd60b191c469e94bd7f8c5cd",
+          "withoutCandidateUsageSha256": "575a38c1f3f5684030603a68bebce53e8f6d78fc91ecd1c3a89ad8dc3a05754f"
+        }
+      }
+    },
+    "after": {
+      "architecture-candidate-noise": {
+        "1.0": {
+          "after": "a5ebaff9f866ab816df405a81fe6d8aaf336aa498dc7fc3f6984c360a7b9f1ac",
+          "logSha256": "1475613aeaae7a6485d732102a7cee4adb8b5fdb1feac9ac73880995e021a0e0"
+        },
+        "2.0": {
+          "after": "029068d7169f76b8cd2bb911cca2d09982c50d3a4998a848142010bc485ad22d",
+          "logSha256": "512698b7a34484fe8a4ef11c7795f9977afe2f5543d9ade9c78b029f982630f3",
+          "strippedSha256": "1b448d41e56c5ad1b79fe4aaace944c0608ff8da4da83dc114a767f788ec0591",
+          "withoutCandidateUsageSha256": "029068d7169f76b8cd2bb911cca2d09982c50d3a4998a848142010bc485ad22d"
+        }
+      },
+      "source-evidence-chain": {
+        "1.0": {
+          "after": "713d518424fdbda319633533e5e8f33420910445660fe45b2cbb664a286136a5",
+          "logSha256": "e1e74781c2aebbf985b4ad8631018f799ce07c44b2131c988f40a5489dc076a2"
+        },
+        "2.0": {
+          "after": "4fa13131d03b07a7afb89f16046bc72d8392f49042c74a8fcde2ce5cdd7133f8",
+          "logSha256": "efed251d6a1d332dd895c3834f699af3dc6b4a8dfcfda2e13a88f3cb51bcb653",
+          "strippedSha256": "6c03c6292d633d0d43f137406147e82f67c18f405a9947399e8b4251d3d44209",
+          "withoutCandidateUsageSha256": "66a2aac75961bbaffba8777e51fc045b0756dcae2605a4e969432a5c84a10fee"
+        }
+      },
+      "architecture-enum": {
+        "1.0": {
+          "after": "38500e5b3c8ce015c9b1ae28c29b49e3f8c6deb1a3ca30318a12516b5ddbb257",
+          "logSha256": "c141abbf107ce4ab52b8f87dfffb5022f4205e6e7e2815b057cf379948d5dfd8"
+        },
+        "2.0": {
+          "after": "27a555cc132bc293dfed296817fbf60272d4fb9e1cee2ada6edb4909aa966fdb",
+          "logSha256": "d4d508b609d98301796768e9e17221a9bdb88b3b0f0ee7ff57ee77ac6c424e03",
+          "strippedSha256": "f7eb1cd08d09172697771b0667857d258acb147fc19f6b81be27e117364f5245",
+          "withoutCandidateUsageSha256": "c1dbe1b78038e9b51d3a2c668453cb59be43c54f4a2654942cc20efbfd46d175"
+        }
+      },
+      "rpm-architecture": {
+        "1.0": {
+          "after": "ad66aa09d778a26425cdf053c3a3933be2302dfcf7a488862e833ddc3c6642a3",
+          "logSha256": "fc0f956bc873aaf0e85b476b6dbf300273cf772b1274d1e3b6e07e3bd19eeef3"
+        },
+        "2.0": {
+          "after": "fe5ff22382a9d49a04654ace70033a8cd1a24d13d787571b91d11f5075da84e9",
+          "logSha256": "bfe489c56b048bf1ce0067f84afbb2d31f221d003dc36e03336845aaa92a4ea3",
+          "strippedSha256": "2a567b332079503d69553244b974e41ac085fbdd97bf8a3efda300944d3bce52",
+          "withoutCandidateUsageSha256": "fe5ff22382a9d49a04654ace70033a8cd1a24d13d787571b91d11f5075da84e9"
+        }
+      }
+    },
+    "records": [
+      {
+        "fixture": "architecture-candidate-noise",
+        "version": "1.0",
+        "differences": [
+          {
+            "path": "/summary/issues",
+            "before": 3,
+            "after": 2
+          }
+        ]
+      },
+      {
+        "fixture": "architecture-candidate-noise",
+        "version": "2.0",
+        "differences": [
+          {
+            "path": "/summary/extensions",
+            "before": null,
+            "after": {
+              "org.rvport.kb-scanner.candidate-selection": {
+                "blocking": 0,
+                "candidates": 2,
+                "excluded": 1,
+                "hints": 0,
+                "policyVersion": "kb-candidate-v1",
+                "raw": 3,
+                "uncertain": 2
+              }
+            }
+          },
+          {
+            "path": "/summary/issues",
+            "before": 3,
+            "after": 2
+          }
+        ]
+      },
+      {
+        "fixture": "source-evidence-chain",
+        "version": "1.0",
+        "differences": [],
+        "historicalHashMatched": true,
+        "decision": "本次新旧输出完全一致，保留既有 V1 历史摘要，不将无关历史差异纳入更新。"
+      },
+      {
+        "fixture": "source-evidence-chain",
+        "version": "2.0",
+        "differences": [
+          {
+            "path": "/summary/extensions",
+            "before": null,
+            "after": {
+              "org.rvport.kb-scanner.candidate-selection": {
+                "blocking": 0,
+                "candidates": 2,
+                "excluded": 0,
+                "hints": 0,
+                "policyVersion": "kb-candidate-v1",
+                "raw": 2,
+                "uncertain": 2
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixture": "architecture-enum",
+        "version": "1.0",
+        "differences": [],
+        "historicalHashMatched": false,
+        "decision": "本次新旧输出完全一致，保留既有 V1 历史摘要，不将无关历史差异纳入更新。"
+      },
+      {
+        "fixture": "architecture-enum",
+        "version": "2.0",
+        "differences": [
+          {
+            "path": "/summary/extensions",
+            "before": null,
+            "after": {
+              "org.rvport.kb-scanner.candidate-selection": {
+                "blocking": 0,
+                "candidates": 9,
+                "excluded": 0,
+                "hints": 1,
+                "policyVersion": "kb-candidate-v1",
+                "raw": 10,
+                "uncertain": 8
+              }
+            }
+          }
+        ]
+      },
+      {
+        "fixture": "rpm-architecture",
+        "version": "1.0",
+        "differences": [
+          {
+            "path": "/summary/issues",
+            "before": 4,
+            "after": 2
+          }
+        ]
+      },
+      {
+        "fixture": "rpm-architecture",
+        "version": "2.0",
+        "differences": [
+          {
+            "path": "/summary/extensions",
+            "before": null,
+            "after": {
+              "org.rvport.kb-scanner.candidate-selection": {
+                "blocking": 0,
+                "candidates": 2,
+                "excluded": 2,
+                "hints": 0,
+                "policyVersion": "kb-candidate-v1",
+                "raw": 4,
+                "uncertain": 1
+              }
+            }
+          },
+          {
+            "path": "/summary/issues",
+            "before": 4,
+            "after": 2
+          }
+        ]
+      }
+    ],
+    "matrixBefore": {
+      "generated-and-curated-facts": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 7,
+          "findings": 3,
+          "issues": 2,
+          "hints": 1,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 1,
+          "referenceSources": 2,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "ASM.X86.INSTRUCTION": 1,
+          "COMMENT.ARCH.HINT": 1,
+          "C_CPP.X86.PLATFORM_MACRO": 1
+        },
+        "findingTypeCounts": {
+          "guarded": 1,
+          "hint": 1,
+          "issue": 1
+        },
+        "severityCounts": {
+          "high": 1,
+          "info": 1,
+          "low": 1
+        },
+        "blocking": 0,
+        "actionable": 1,
+        "semanticFindingsSha256": "3d1c97cf88b8029484b00a668963d093f016d5f3de836bb684124bd6d2603b75",
+        "diagnosticsSha256": "ebc7a6588d4edddc0a2ac90ec700f51d3bd286ccd56d952ae3dff60be16384cd"
+      },
+      "build-selection": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 13,
+          "findings": 8,
+          "issues": 8,
+          "hints": 0,
+          "blocking": 1,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 8,
+          "references": 0,
+          "readiness": {
+            "state": "partial_riscv",
+            "confidence": "high",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "BUILD.X86.SELECTION": 1,
+          "C_CPP.X86.COMPILER_FLAG": 6,
+          "TEST.X86.SELECTION": 1
+        },
+        "findingTypeCounts": {
+          "issue": 8
+        },
+        "severityCounts": {
+          "high": 1,
+          "medium": 7
+        },
+        "blocking": 1,
+        "actionable": 1,
+        "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+        "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+      },
+      "classification-assessment": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 3,
+          "findings": 0,
+          "issues": 0,
+          "hints": 0,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 0,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {},
+        "findingTypeCounts": {},
+        "severityCounts": {},
+        "blocking": 0,
+        "actionable": 0,
+        "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "diagnosticsSha256": "a6e62ca858b48a32a01d50356fb8de52007a81b588f69cae394da721cb0d9fa1"
+      },
+      "malicious-static-input": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 3,
+          "findings": 0,
+          "issues": 0,
+          "hints": 0,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 0,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {},
+        "findingTypeCounts": {},
+        "severityCounts": {},
+        "blocking": 0,
+        "actionable": 0,
+        "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "diagnosticsSha256": "6bec5a5f00dd7928b68927207510698cf1c4c198bb196be99e651fb74a7f9a2e"
+      },
+      "workspace-escape": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 13,
+          "findings": 8,
+          "issues": 8,
+          "hints": 0,
+          "blocking": 1,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 8,
+          "references": 0,
+          "readiness": {
+            "state": "partial_riscv",
+            "confidence": "high",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "BUILD.X86.SELECTION": 1,
+          "C_CPP.X86.COMPILER_FLAG": 6,
+          "TEST.X86.SELECTION": 1
+        },
+        "findingTypeCounts": {
+          "issue": 8
+        },
+        "severityCounts": {
+          "high": 1,
+          "medium": 7
+        },
+        "blocking": 1,
+        "actionable": 1,
+        "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+        "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+      }
+    },
+    "matrixAfter": {
+      "generated-and-curated-facts": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 7,
+          "findings": 3,
+          "issues": 1,
+          "hints": 1,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 1,
+          "referenceSources": 2,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "ASM.X86.INSTRUCTION": 1,
+          "COMMENT.ARCH.HINT": 1,
+          "C_CPP.X86.PLATFORM_MACRO": 1
+        },
+        "findingTypeCounts": {
+          "guarded": 1,
+          "hint": 1,
+          "issue": 1
+        },
+        "severityCounts": {
+          "high": 1,
+          "info": 1,
+          "low": 1
+        },
+        "blocking": 0,
+        "actionable": 1,
+        "semanticFindingsSha256": "3d1c97cf88b8029484b00a668963d093f016d5f3de836bb684124bd6d2603b75",
+        "diagnosticsSha256": "ebc7a6588d4edddc0a2ac90ec700f51d3bd286ccd56d952ae3dff60be16384cd"
+      },
+      "build-selection": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 13,
+          "findings": 8,
+          "issues": 8,
+          "hints": 0,
+          "blocking": 1,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 8,
+          "references": 0,
+          "readiness": {
+            "state": "partial_riscv",
+            "confidence": "high",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "BUILD.X86.SELECTION": 1,
+          "C_CPP.X86.COMPILER_FLAG": 6,
+          "TEST.X86.SELECTION": 1
+        },
+        "findingTypeCounts": {
+          "issue": 8
+        },
+        "severityCounts": {
+          "high": 1,
+          "medium": 7
+        },
+        "blocking": 1,
+        "actionable": 1,
+        "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+        "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+      },
+      "classification-assessment": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 3,
+          "findings": 0,
+          "issues": 0,
+          "hints": 0,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 0,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {},
+        "findingTypeCounts": {},
+        "severityCounts": {},
+        "blocking": 0,
+        "actionable": 0,
+        "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "diagnosticsSha256": "a6e62ca858b48a32a01d50356fb8de52007a81b588f69cae394da721cb0d9fa1"
+      },
+      "malicious-static-input": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 3,
+          "findings": 0,
+          "issues": 0,
+          "hints": 0,
+          "blocking": 0,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 0,
+          "references": 0,
+          "readiness": {
+            "state": "provisional",
+            "confidence": "unknown",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {},
+        "findingTypeCounts": {},
+        "severityCounts": {},
+        "blocking": 0,
+        "actionable": 0,
+        "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "diagnosticsSha256": "6bec5a5f00dd7928b68927207510698cf1c4c198bb196be99e651fb74a7f9a2e"
+      },
+      "workspace-escape": {
+        "exitCode": 0,
+        "artifacts": [
+          "scan-result.json",
+          "scan-report.html",
+          "scan.log"
+        ],
+        "summary": {
+          "files": 13,
+          "findings": 8,
+          "issues": 8,
+          "hints": 0,
+          "blocking": 1,
+          "portabilityGaps": 0,
+          "inactiveOrGuarded": 0,
+          "referenceSources": 8,
+          "references": 0,
+          "readiness": {
+            "state": "partial_riscv",
+            "confidence": "high",
+            "staticScopeOnly": true,
+            "compiled": false,
+            "testsExecuted": false
+          }
+        },
+        "ruleCounts": {
+          "BUILD.X86.SELECTION": 1,
+          "C_CPP.X86.COMPILER_FLAG": 6,
+          "TEST.X86.SELECTION": 1
+        },
+        "findingTypeCounts": {
+          "issue": 8
+        },
+        "severityCounts": {
+          "high": 1,
+          "medium": 7
+        },
+        "blocking": 1,
+        "actionable": 1,
+        "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+        "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+      }
+    },
+    "unchanged": [
+      "原始 findings 与结论",
+      "证据图与知识出处",
+      "readiness、compiled、testsExecuted",
+      "历史账本"
+    ]
+  },
+  "knownHeaderPolicyReview": {
+    "reviewedAt": "2026-12-07",
+    "policyVersion": "known-header-scope-v1",
+    "baselineToolTree": "49a92d4d920aefb33fb4266a76e8e8a9e890c744",
+    "candidateToolTree": "245e6c6509351ad24c9b80eaca8151f636123696",
+    "existingReports": "8 份既有 V1/V2 JSON 和 5 个兼容矩阵逐项无差异；不改写 golden。",
+    "decisions": [
+      {
+        "case": "original",
+        "before": "partial",
+        "after": "inactive",
+        "actionable": false,
+        "blocking": false,
+        "span": {
+          "end": {
+            "column": 46,
+            "line": 65
+          },
+          "start": {
+            "column": 1,
+            "line": 63
+          }
+        },
+        "counts": {
+          "blocking": 0,
+          "candidates": 1,
+          "excluded": 6,
+          "hints": 0,
+          "policyVersion": "kb-candidate-v1",
+          "raw": 7,
+          "uncertain": 1
+        },
+        "reportSha256": "e36b319788ce6ad0cae4d15959be90cb885ed7b066b7c602db4f0a67d3a9748e"
+      },
+      {
+        "case": "vendor",
+        "before": "partial",
+        "after": "partial",
+        "actionable": true,
+        "blocking": false,
+        "span": {
+          "end": {
+            "column": 46,
+            "line": 65
+          },
+          "start": {
+            "column": 1,
+            "line": 63
+          }
+        },
+        "counts": {
+          "blocking": 0,
+          "candidates": 3,
+          "excluded": 4,
+          "hints": 0,
+          "policyVersion": "kb-candidate-v1",
+          "raw": 7,
+          "uncertain": 3
+        },
+        "reportSha256": "4ec5ef152f176b2f62e79d54d6ed2aaf26bad5cf04871fcf8decebed326f920c"
+      },
+      {
+        "case": "shadow",
+        "before": "partial",
+        "after": "partial",
+        "actionable": true,
+        "blocking": false,
+        "span": {
+          "end": {
+            "column": 46,
+            "line": 65
+          },
+          "start": {
+            "column": 1,
+            "line": 63
+          }
+        },
+        "counts": {
+          "blocking": 0,
+          "candidates": 4,
+          "excluded": 4,
+          "hints": 0,
+          "policyVersion": "kb-candidate-v1",
+          "raw": 8,
+          "uncertain": 4
+        },
+        "reportSha256": "e41726b16ae3b7059e173a94bb72e7a5d89124e69a33928cd60d93a269253d63"
+      },
+      {
+        "case": "override",
+        "before": "partial",
+        "after": "partial",
+        "actionable": true,
+        "blocking": false,
+        "span": {
+          "end": {
+            "column": 46,
+            "line": 65
+          },
+          "start": {
+            "column": 1,
+            "line": 63
+          }
+        },
+        "counts": {
+          "blocking": 0,
+          "candidates": 3,
+          "excluded": 4,
+          "hints": 0,
+          "policyVersion": "kb-candidate-v1",
+          "raw": 7,
+          "uncertain": 3
+        },
+        "reportSha256": "890631d69f900d26f4b81577348f56300d263a15dd04e722bf5d9415833f7b3d"
+      }
+    ],
+    "evidence": ".migration-reports/known-headers-1207",
+    "scope": "保留原头和 63–65 行 cpuid；仅原结构因已知头与项目输入闭合从 partial 改为 inactive。实际覆盖、同名项目头和第三方头缺失保持 partial。"
+  },
+  "candidatePrecision": {
+    "scope": "条件终端证明、匹配 RISC-V 的显式编译选项意图；原始证据保留，不推断编译器支持。",
+    "fixtures": {
+      "architecture-candidate-noise": {
+        "1.0": {
+          "before": "a5ebaff9f866ab816df405a81fe6d8aaf336aa498dc7fc3f6984c360a7b9f1ac",
+          "after": "2ce3849dcb83c38630760e66a88f4626fb155ed26847285fa1e739e7af5a614c",
+          "changes": [
+            {
+              "symbol": "__x86_64__",
+              "fields": [
+                "id",
+                "reason",
+                "reason_en",
+                "trace"
+              ]
+            }
+          ]
+        },
+        "2.0": {
+          "before": "029068d7169f76b8cd2bb911cca2d09982c50d3a4998a848142010bc485ad22d",
+          "after": "4b21caa0bd61df57bb5c6e6446773119ba7153d0ede174779c3c00059bc90dd5",
+          "changes": [
+            {
+              "symbol": "defined(__x86_64__) || defined(__aarch64__)",
+              "fields": [
+                "conclusion",
+                "evidenceChain",
+                "fact",
+                "id",
+                "occurrences",
+                "primaryOccurrenceId"
+              ],
+              "reasonBefore": "x86-branch-statically-excluded-for-riscv",
+              "reasonAfter": "source-branch-statically-excluded"
+            }
+          ]
+        }
+      },
+      "source-evidence-chain": {
+        "1.0": {
+          "before": "713d518424fdbda319633533e5e8f33420910445660fe45b2cbb664a286136a5",
+          "after": "97c08378e98f8bdbc8504a45565ab5e35106572f8fe93b1c5f1b612808a12b26",
+          "changes": [
+            {
+              "symbol": null,
+              "fields": [
+                "trace"
+              ]
+            }
+          ]
+        },
+        "2.0": {
+          "before": "4fa13131d03b07a7afb89f16046bc72d8392f49042c74a8fcde2ce5cdd7133f8",
+          "after": "dbd92e4000d9f74f89afc1c241717ead721cf5c9fcd1e08435d6058984c7d68d",
+          "changes": [
+            {
+              "symbol": "defined(USE_AVX2)",
+              "fields": [
+                "fact",
+                "occurrences",
+                "primaryOccurrenceId"
+              ],
+              "reasonBefore": "candidate-evidence-not-sufficient",
+              "reasonAfter": "candidate-evidence-not-sufficient"
+            }
+          ]
+        }
+      },
+      "architecture-enum": {
+        "1.0": {
+          "before": "2942ab4714235a80687a7edc872f4286d6185188d113960058f09712a0204753",
+          "after": "2942ab4714235a80687a7edc872f4286d6185188d113960058f09712a0204753",
+          "changes": []
+        },
+        "2.0": {
+          "before": "27a555cc132bc293dfed296817fbf60272d4fb9e1cee2ada6edb4909aa966fdb",
+          "after": "27a555cc132bc293dfed296817fbf60272d4fb9e1cee2ada6edb4909aa966fdb",
+          "changes": []
+        }
+      },
+      "rpm-architecture": {
+        "1.0": {
+          "before": "ad66aa09d778a26425cdf053c3a3933be2302dfcf7a488862e833ddc3c6642a3",
+          "after": "ad66aa09d778a26425cdf053c3a3933be2302dfcf7a488862e833ddc3c6642a3",
+          "changes": []
+        },
+        "2.0": {
+          "before": "fe5ff22382a9d49a04654ace70033a8cd1a24d13d787571b91d11f5075da84e9",
+          "after": "fe5ff22382a9d49a04654ace70033a8cd1a24d13d787571b91d11f5075da84e9",
+          "changes": []
+        }
+      }
+    },
+    "matrix": {
+      "generated-and-curated-facts": {
+        "changes": [
+          {
+            "symbol": "__x86_64__",
+            "source_kind": "code",
+            "fields": [
+              "trace"
+            ]
+          }
+        ],
+        "before": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 7,
+            "findings": 3,
+            "issues": 1,
+            "hints": 1,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 1,
+            "referenceSources": 2,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "ASM.X86.INSTRUCTION": 1,
+            "COMMENT.ARCH.HINT": 1,
+            "C_CPP.X86.PLATFORM_MACRO": 1
+          },
+          "findingTypeCounts": {
+            "guarded": 1,
+            "hint": 1,
+            "issue": 1
+          },
+          "severityCounts": {
+            "high": 1,
+            "info": 1,
+            "low": 1
+          },
+          "blocking": 0,
+          "actionable": 1,
+          "semanticFindingsSha256": "3d1c97cf88b8029484b00a668963d093f016d5f3de836bb684124bd6d2603b75",
+          "diagnosticsSha256": "ebc7a6588d4edddc0a2ac90ec700f51d3bd286ccd56d952ae3dff60be16384cd"
+        },
+        "after": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 7,
+            "findings": 3,
+            "issues": 1,
+            "hints": 1,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 1,
+            "referenceSources": 2,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "ASM.X86.INSTRUCTION": 1,
+            "COMMENT.ARCH.HINT": 1,
+            "C_CPP.X86.PLATFORM_MACRO": 1
+          },
+          "findingTypeCounts": {
+            "guarded": 1,
+            "hint": 1,
+            "issue": 1
+          },
+          "severityCounts": {
+            "high": 1,
+            "info": 1,
+            "low": 1
+          },
+          "blocking": 0,
+          "actionable": 1,
+          "semanticFindingsSha256": "3248b214218fead9462cd44587ff169f9e38cc6ab627ef8e3fb2cc4038b28984",
+          "diagnosticsSha256": "ebc7a6588d4edddc0a2ac90ec700f51d3bd286ccd56d952ae3dff60be16384cd"
+        }
+      },
+      "build-selection": {
+        "changes": [
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "build",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "build",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "compile_command",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "compile_command",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          }
+        ],
+        "before": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 13,
+            "findings": 8,
+            "issues": 8,
+            "hints": 0,
+            "blocking": 1,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 8,
+            "references": 0,
+            "readiness": {
+              "state": "partial_riscv",
+              "confidence": "high",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "BUILD.X86.SELECTION": 1,
+            "C_CPP.X86.COMPILER_FLAG": 6,
+            "TEST.X86.SELECTION": 1
+          },
+          "findingTypeCounts": {
+            "issue": 8
+          },
+          "severityCounts": {
+            "high": 1,
+            "medium": 7
+          },
+          "blocking": 1,
+          "actionable": 1,
+          "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+          "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+        },
+        "after": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 13,
+            "findings": 8,
+            "issues": 4,
+            "hints": 4,
+            "blocking": 1,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 4,
+            "references": 0,
+            "readiness": {
+              "state": "partial_riscv",
+              "confidence": "high",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "BUILD.X86.SELECTION": 5,
+            "C_CPP.X86.COMPILER_FLAG": 2,
+            "TEST.X86.SELECTION": 1
+          },
+          "findingTypeCounts": {
+            "hint": 4,
+            "issue": 4
+          },
+          "severityCounts": {
+            "high": 1,
+            "info": 4,
+            "medium": 3
+          },
+          "blocking": 1,
+          "actionable": 1,
+          "semanticFindingsSha256": "22043786aa71fefdfe9399573a7f465c2f89ca7e0e1fd0ac339731b3e5f700be",
+          "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+        }
+      },
+      "classification-assessment": {
+        "changes": [],
+        "before": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 3,
+            "findings": 0,
+            "issues": 0,
+            "hints": 0,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 0,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {},
+          "findingTypeCounts": {},
+          "severityCounts": {},
+          "blocking": 0,
+          "actionable": 0,
+          "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "diagnosticsSha256": "a6e62ca858b48a32a01d50356fb8de52007a81b588f69cae394da721cb0d9fa1"
+        },
+        "after": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 3,
+            "findings": 0,
+            "issues": 0,
+            "hints": 0,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 0,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {},
+          "findingTypeCounts": {},
+          "severityCounts": {},
+          "blocking": 0,
+          "actionable": 0,
+          "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "diagnosticsSha256": "a6e62ca858b48a32a01d50356fb8de52007a81b588f69cae394da721cb0d9fa1"
+        }
+      },
+      "malicious-static-input": {
+        "changes": [],
+        "before": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 3,
+            "findings": 0,
+            "issues": 0,
+            "hints": 0,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 0,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {},
+          "findingTypeCounts": {},
+          "severityCounts": {},
+          "blocking": 0,
+          "actionable": 0,
+          "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "diagnosticsSha256": "6bec5a5f00dd7928b68927207510698cf1c4c198bb196be99e651fb74a7f9a2e"
+        },
+        "after": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 3,
+            "findings": 0,
+            "issues": 0,
+            "hints": 0,
+            "blocking": 0,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 0,
+            "references": 0,
+            "readiness": {
+              "state": "provisional",
+              "confidence": "unknown",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {},
+          "findingTypeCounts": {},
+          "severityCounts": {},
+          "blocking": 0,
+          "actionable": 0,
+          "semanticFindingsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "diagnosticsSha256": "6bec5a5f00dd7928b68927207510698cf1c4c198bb196be99e651fb74a7f9a2e"
+        }
+      },
+      "workspace-escape": {
+        "changes": [
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "build",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "build",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "compile_command",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          },
+          {
+            "symbol": "-march=rv64gc",
+            "source_kind": "compile_command",
+            "fields": [
+              "id",
+              "rule_id",
+              "severity",
+              "title",
+              "title_en",
+              "reason",
+              "reason_en",
+              "finding_type",
+              "trace"
+            ]
+          }
+        ],
+        "before": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 13,
+            "findings": 8,
+            "issues": 8,
+            "hints": 0,
+            "blocking": 1,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 8,
+            "references": 0,
+            "readiness": {
+              "state": "partial_riscv",
+              "confidence": "high",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "BUILD.X86.SELECTION": 1,
+            "C_CPP.X86.COMPILER_FLAG": 6,
+            "TEST.X86.SELECTION": 1
+          },
+          "findingTypeCounts": {
+            "issue": 8
+          },
+          "severityCounts": {
+            "high": 1,
+            "medium": 7
+          },
+          "blocking": 1,
+          "actionable": 1,
+          "semanticFindingsSha256": "4574450e6c0ced3272c912fb56c32c0fb9ed327bfdb09b22c7ab5797227543da",
+          "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+        },
+        "after": {
+          "exitCode": 0,
+          "artifacts": [
+            "scan-result.json",
+            "scan-report.html",
+            "scan.log"
+          ],
+          "summary": {
+            "files": 13,
+            "findings": 8,
+            "issues": 4,
+            "hints": 4,
+            "blocking": 1,
+            "portabilityGaps": 0,
+            "inactiveOrGuarded": 0,
+            "referenceSources": 4,
+            "references": 0,
+            "readiness": {
+              "state": "partial_riscv",
+              "confidence": "high",
+              "staticScopeOnly": true,
+              "compiled": false,
+              "testsExecuted": false
+            }
+          },
+          "ruleCounts": {
+            "BUILD.X86.SELECTION": 5,
+            "C_CPP.X86.COMPILER_FLAG": 2,
+            "TEST.X86.SELECTION": 1
+          },
+          "findingTypeCounts": {
+            "hint": 4,
+            "issue": 4
+          },
+          "severityCounts": {
+            "high": 1,
+            "info": 4,
+            "medium": 3
+          },
+          "blocking": 1,
+          "actionable": 1,
+          "semanticFindingsSha256": "22043786aa71fefdfe9399573a7f465c2f89ca7e0e1fd0ac339731b3e5f700be",
+          "diagnosticsSha256": "012633bb7173438fa10c3e71069194d3c7a6891ba16be4a1cea65d04c859875f"
+        }
+      }
+    }
+  }
+}

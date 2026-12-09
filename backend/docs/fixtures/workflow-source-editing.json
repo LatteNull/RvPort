@@ -1,0 +1,2366 @@
+{
+  "说明": "2026-12-08 独立本地合成项目的字段截取；ID/commit 均为验收数据。推荐不是执行授权。",
+  "groups": [
+    {
+      "name": "G1 租约前",
+      "cases": [
+        {
+          "case": "queued",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 1,
+            "baselineGeneration": 1,
+            "headCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "headRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "ai-migration",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "REPORT_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "RUNNING",
+                "reasonCode": "AI_MIGRATION_RUNNING",
+                "message": "本轮迁移正在执行",
+                "messageEn": "The current migration is running",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "UNCONFIRMED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "running-before-lease",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 1,
+            "baselineGeneration": 1,
+            "headCommit": "b842f517f81eacf1708d0636be4742d748228137",
+            "baselineCommit": "b842f517f81eacf1708d0636be4742d748228137",
+            "headRevisionId": "b0ed97bc-9eb4-479f-babe-dc1dadbff0b3",
+            "baselineRevisionId": "b0ed97bc-9eb4-479f-babe-dc1dadbff0b3",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "ai-migration",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "f04f7b08-367a-4e7c-bb71-9020b8319813",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "f04f7b08-367a-4e7c-bb71-9020b8319813",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "REPORT_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "RUNNING",
+                "reasonCode": "AI_MIGRATION_RUNNING",
+                "message": "本轮迁移正在执行",
+                "messageEn": "The current migration is running",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "UNCONFIRMED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "G2 当前迁移和已确认清单编辑",
+      "cases": [
+        {
+          "case": "publish-editing",
+          "sourceWorkspace": {
+            "state": "EDITING",
+            "workspaceVersion": 2,
+            "baselineGeneration": 1,
+            "headCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "headRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "ai-migration",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "RUNNING",
+                "reasonCode": "AI_MIGRATION_OWN_EDITING",
+                "message": "本轮迁移正在编辑源码",
+                "messageEn": "The current migration is editing source",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "confirmed-list-editing",
+          "sourceWorkspace": {
+            "state": "EDITING",
+            "workspaceVersion": 2,
+            "baselineGeneration": 1,
+            "headCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+            "baselineCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+            "headRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+            "baselineRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "manual",
+            "reportReview": {
+              "state": "CONFIRMED_WITH_ITEMS",
+              "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+              "taskId": null,
+              "confirmationState": "CONFIRMED_WITH_ITEMS",
+              "pendingReviewCount": 0,
+              "toFixCount": 5
+            },
+            "currentFixList": {
+              "available": true,
+              "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+              "confirmationId": "85cfb6fe-f686-4eec-a80d-0c9e33ddc9d2",
+              "draftVersion": 1,
+              "itemCount": 5,
+              "reasonCode": "CONFIRMED_WITH_ITEMS"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码编辑会话仍占用工作区，请查看修复进度或等待会话释放",
+                "messageEn": "A source editing session still holds the workspace; inspect repairs or wait for its release",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "G3 人工及终态待释放",
+      "cases": [
+        {
+          "case": "manual-editing",
+          "sourceWorkspace": {
+            "state": "EDITING",
+            "workspaceVersion": 2,
+            "baselineGeneration": 1,
+            "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+            "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+            "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+            "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "manual",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "e269ec82-dc75-4a24-9b69-ce6ee5f9f465",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "e269ec82-dc75-4a24-9b69-ce6ee5f9f465",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码编辑会话仍占用工作区，请查看修复进度或等待会话释放",
+                "messageEn": "A source editing session still holds the workspace; inspect repairs or wait for its release",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "terminal-waiting-release",
+          "sourceWorkspace": {
+            "state": "EDITING",
+            "workspaceVersion": 6,
+            "baselineGeneration": 1,
+            "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "manual",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码编辑会话仍占用工作区，请查看修复进度或等待会话释放",
+                "messageEn": "A source editing session still holds the workspace; inspect repairs or wait for its release",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "G4 未发布和无变化",
+      "cases": [
+        {
+          "case": "fail-after",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 3,
+            "baselineGeneration": 1,
+            "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "report",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "REPORT_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "BLOCKED",
+                "reasonCode": "AI_MIGRATION_FAILED",
+                "message": "本轮迁移未成功，请查看任务详情",
+                "messageEn": "The current migration did not succeed; inspect task details",
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "UNCONFIRMED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "cancel-after",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 3,
+            "baselineGeneration": 1,
+            "headCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+            "baselineCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+            "headRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05",
+            "baselineRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "report",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "6235b24d-8e72-41e4-9a02-5ccd74673ef4",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "6235b24d-8e72-41e4-9a02-5ccd74673ef4",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "REPORT_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "AI_MIGRATION_CONTEXT_CHANGED",
+                "message": "迁移输入已变化，请根据当前报告重新判断修复需求",
+                "messageEn": "Migration input has changed; review repair needs using the current report",
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "UNCONFIRMED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "nochange-after",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 3,
+            "baselineGeneration": 1,
+            "headCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+            "baselineCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+            "headRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+            "baselineRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "report",
+            "reportReview": {
+              "state": "STALE",
+              "reportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+              "taskId": null,
+              "confirmationState": null,
+              "pendingReviewCount": null,
+              "toFixCount": null
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "REPORT_CONTEXT_CHANGED",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "AI_MIGRATION_CONTEXT_CHANGED",
+                "message": "迁移输入已变化，请根据当前报告重新判断修复需求",
+                "messageEn": "Migration input has changed; review repair needs using the current report",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "REPORT_REQUIRED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "terminal-released",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 7,
+            "baselineGeneration": 1,
+            "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+            "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "report",
+            "reportReview": {
+              "state": "PENDING_REVIEW",
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "taskId": null,
+              "confirmationState": "UNCONFIRMED",
+              "pendingReviewCount": 5,
+              "toFixCount": 0
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "eb2a1fab-f659-47fb-9ecb-f96164e114d6",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "UNCONFIRMED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "DONE",
+                "reasonCode": "KB_SCAN_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "DONE",
+                "reasonCode": "REPORT_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "AI_MIGRATION_CONTEXT_CHANGED",
+                "message": "迁移输入已变化，请根据当前报告重新判断修复需求",
+                "messageEn": "Migration input has changed; review repair needs using the current report",
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "UNCONFIRMED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "G5 发布与恢复",
+      "cases": [
+        {
+          "case": "publish-after",
+          "sourceWorkspace": {
+            "state": "BASELINE_PENDING",
+            "workspaceVersion": 3,
+            "baselineGeneration": 1,
+            "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+            "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+            "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": true,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "fault-publish-overview",
+          "sourceWorkspace": {
+            "state": "RECOVERY_REQUIRED",
+            "workspaceVersion": 4,
+            "baselineGeneration": 1,
+            "headCommit": "69a1a52eeede480b991bacf0e1827a6fb8b43003",
+            "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+            "headRevisionId": "b7af8ed2-c185-4a15-95e2-90357e216383",
+            "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "e4ec38fa-4b1a-4be2-9c97-1458e14c24e9",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "BLOCKED",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "fault-replay-overview",
+          "sourceWorkspace": {
+            "state": "BASELINE_PENDING",
+            "workspaceVersion": 5,
+            "baselineGeneration": 1,
+            "headCommit": "69a1a52eeede480b991bacf0e1827a6fb8b43003",
+            "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+            "headRevisionId": "b7af8ed2-c185-4a15-95e2-90357e216383",
+            "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": true,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "e4ec38fa-4b1a-4be2-9c97-1458e14c24e9",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "candidate-edit",
+          "sourceWorkspace": {
+            "state": "EDITING",
+            "workspaceVersion": 4,
+            "baselineGeneration": 1,
+            "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+            "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+            "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+            "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_EDITING",
+                "message": "源码正在编辑，请等待提交或放弃会话",
+                "messageEn": "Source editing is in progress; commit or abort the session",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "postpub-failed",
+          "sourceWorkspace": {
+            "state": "RECOVERY_REQUIRED",
+            "workspaceVersion": 4,
+            "baselineGeneration": 1,
+            "headCommit": "fdca9c65020993289037c1d889b87b0c29221ac4",
+            "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+            "headRevisionId": "9356cf95-6286-4567-8753-dfe82612deeb",
+            "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "60f257d9-e2c1-46fc-b3a5-f9bd062e3274",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "BLOCKED",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_WORKSPACE_RECOVERY_REQUIRED",
+                "message": "源码发布尚需恢复，请稍后重试",
+                "messageEn": "Source publication requires recovery",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "postpub-recovered",
+          "sourceWorkspace": {
+            "state": "BASELINE_PENDING",
+            "workspaceVersion": 5,
+            "baselineGeneration": 1,
+            "headCommit": "fdca9c65020993289037c1d889b87b0c29221ac4",
+            "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+            "headRevisionId": "9356cf95-6286-4567-8753-dfe82612deeb",
+            "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": true,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "60f257d9-e2c1-46fc-b3a5-f9bd062e3274",
+              "confirmationId": null,
+              "draftVersion": 0,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "G6 基线确认和旧结果失效",
+      "cases": [
+        {
+          "case": "confirmed",
+          "sourceWorkspace": {
+            "state": "READY",
+            "workspaceVersion": 6,
+            "baselineGeneration": 2,
+            "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+            "baselineCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+            "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+            "baselineRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+            "hasPendingBaseline": false,
+            "canConfirmBaseline": false,
+            "canStartAnalysis": true,
+            "canGenerateReport": true
+          },
+          "workflow": {
+            "recommendedStageId": "report",
+            "reportReview": {
+              "state": "STALE",
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "taskId": null,
+              "confirmationState": null,
+              "pendingReviewCount": null,
+              "toFixCount": null
+            },
+            "currentFixList": {
+              "available": false,
+              "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "DONE",
+                "reasonCode": "ACTIVE_SOURCE_READY",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "KB_SCAN_STALE",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "REPORT_CONTEXT_CHANGED",
+                "message": null,
+                "messageEn": null,
+                "canStart": true,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "AI_MIGRATION_CONTEXT_CHANGED",
+                "message": "迁移输入已变化，请根据当前报告重新判断修复需求",
+                "messageEn": "Migration input has changed; review repair needs using the current report",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "REPORT_REQUIRED",
+                "message": null,
+                "messageEn": null,
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        },
+        {
+          "case": "confirmed-list-published",
+          "sourceWorkspace": {
+            "state": "BASELINE_PENDING",
+            "workspaceVersion": 3,
+            "baselineGeneration": 1,
+            "headCommit": "00f1ec93a3c712720a770c1f17afa5fa2bd4e97f",
+            "baselineCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+            "headRevisionId": "a64e5e19-a710-488c-9b7d-7c97d2f35080",
+            "baselineRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+            "hasPendingBaseline": true,
+            "canConfirmBaseline": true,
+            "canStartAnalysis": false,
+            "canGenerateReport": false
+          },
+          "workflow": {
+            "recommendedStageId": "assets",
+            "reportReview": null,
+            "currentFixList": {
+              "available": false,
+              "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+              "confirmationId": null,
+              "draftVersion": 1,
+              "itemCount": 0,
+              "reasonCode": "REPORT_CONTEXT_CHANGED"
+            },
+            "stages": [
+              {
+                "id": "assets",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": null,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "kb",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "report",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "ai-migration",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              },
+              {
+                "id": "manual",
+                "status": "PENDING",
+                "reasonCode": "SOURCE_BASELINE_PENDING",
+                "message": "有新提交尚未设为分析基线，请确认最新提交",
+                "messageEn": "Confirm the latest commit as the analysis baseline",
+                "canStart": false,
+                "analysisStatus": null,
+                "analysisComplete": null
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "readinessLatest": [
+    {
+      "canGenerateStandard": false,
+      "canGenerateAi": false,
+      "currentReportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+      "regenerationBaseReportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+      "currentFixList": {
+        "available": false,
+        "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+        "confirmationId": null,
+        "draftVersion": 0,
+        "itemCount": 0,
+        "reasonCode": "UNCONFIRMED"
+      },
+      "case": "publish-editing-readiness",
+      "sourceWorkspace": {
+        "state": "EDITING",
+        "workspaceVersion": 2,
+        "baselineGeneration": 1,
+        "headCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+        "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+        "headRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+        "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+        "hasPendingBaseline": false,
+        "canConfirmBaseline": false,
+        "canStartAnalysis": false,
+        "canGenerateReport": false
+      },
+      "hasCurrentReport": true
+    },
+    {
+      "regenerationBaseReportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+      "freshness": "CURRENT",
+      "currentFixList": {
+        "available": false,
+        "reportId": "a12f8596-76fb-4aee-9063-ee0e47e26e4d",
+        "confirmationId": null,
+        "draftVersion": 0,
+        "itemCount": 0,
+        "reasonCode": "UNCONFIRMED"
+      },
+      "case": "publish-editing-report-latest",
+      "hasCurrentReport": true
+    },
+    {
+      "canGenerateStandard": false,
+      "canGenerateAi": false,
+      "currentReportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+      "regenerationBaseReportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+      "currentFixList": {
+        "available": true,
+        "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+        "confirmationId": "85cfb6fe-f686-4eec-a80d-0c9e33ddc9d2",
+        "draftVersion": 1,
+        "itemCount": 5,
+        "reasonCode": "CONFIRMED_WITH_ITEMS"
+      },
+      "case": "confirmed-list-editing-readiness",
+      "sourceWorkspace": {
+        "state": "EDITING",
+        "workspaceVersion": 2,
+        "baselineGeneration": 1,
+        "headCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+        "baselineCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+        "headRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+        "baselineRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+        "hasPendingBaseline": false,
+        "canConfirmBaseline": false,
+        "canStartAnalysis": false,
+        "canGenerateReport": false
+      },
+      "hasCurrentReport": true
+    },
+    {
+      "regenerationBaseReportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+      "freshness": "CURRENT",
+      "currentFixList": {
+        "available": true,
+        "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+        "confirmationId": "85cfb6fe-f686-4eec-a80d-0c9e33ddc9d2",
+        "draftVersion": 1,
+        "itemCount": 5,
+        "reasonCode": "CONFIRMED_WITH_ITEMS"
+      },
+      "case": "confirmed-list-editing-report-latest",
+      "hasCurrentReport": true
+    },
+    {
+      "canGenerateStandard": false,
+      "canGenerateAi": false,
+      "currentReportId": null,
+      "regenerationBaseReportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+      "currentFixList": {
+        "available": false,
+        "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+        "confirmationId": null,
+        "draftVersion": 1,
+        "itemCount": 0,
+        "reasonCode": "REPORT_CONTEXT_CHANGED"
+      },
+      "case": "confirmed-list-published-readiness",
+      "sourceWorkspace": {
+        "state": "BASELINE_PENDING",
+        "workspaceVersion": 3,
+        "baselineGeneration": 1,
+        "headCommit": "00f1ec93a3c712720a770c1f17afa5fa2bd4e97f",
+        "baselineCommit": "b67df7d34fe8a0f02f8ed734dd5533009955aa4a",
+        "headRevisionId": "a64e5e19-a710-488c-9b7d-7c97d2f35080",
+        "baselineRevisionId": "727d93d3-0c26-4c07-a476-e02aed0999f5",
+        "hasPendingBaseline": true,
+        "canConfirmBaseline": true,
+        "canStartAnalysis": false,
+        "canGenerateReport": false
+      },
+      "hasCurrentReport": false
+    },
+    {
+      "regenerationBaseReportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+      "freshness": "STALE",
+      "currentFixList": {
+        "available": false,
+        "reportId": "6f864c49-dbcf-45da-b1e6-23d8b417e410",
+        "confirmationId": null,
+        "draftVersion": 1,
+        "itemCount": 0,
+        "reasonCode": "REPORT_CONTEXT_CHANGED"
+      },
+      "case": "confirmed-list-published-latest",
+      "hasCurrentReport": false
+    },
+    {
+      "canGenerateStandard": true,
+      "canGenerateAi": false,
+      "currentReportId": null,
+      "regenerationBaseReportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+      "currentFixList": {
+        "available": false,
+        "reportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+        "confirmationId": null,
+        "draftVersion": 1,
+        "itemCount": 0,
+        "reasonCode": "REPORT_CONTEXT_CHANGED"
+      },
+      "case": "nochange-after-readiness",
+      "sourceWorkspace": {
+        "state": "READY",
+        "workspaceVersion": 3,
+        "baselineGeneration": 1,
+        "headCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+        "baselineCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+        "headRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+        "baselineRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+        "hasPendingBaseline": false,
+        "canConfirmBaseline": false,
+        "canStartAnalysis": true,
+        "canGenerateReport": true
+      },
+      "hasCurrentReport": false
+    },
+    {
+      "regenerationBaseReportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+      "freshness": "STALE",
+      "currentFixList": {
+        "available": false,
+        "reportId": "cb1ee282-2eba-4e38-9f11-4b2566378a01",
+        "confirmationId": null,
+        "draftVersion": 1,
+        "itemCount": 0,
+        "reasonCode": "REPORT_CONTEXT_CHANGED"
+      },
+      "case": "nochange-after-latest",
+      "hasCurrentReport": false
+    }
+  ],
+  "sourceEvents": {
+    "publish": [
+      {
+        "id": 1,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "headRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+          "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e"
+        }
+      },
+      {
+        "id": 21,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "headRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e",
+          "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e"
+        }
+      },
+      {
+        "id": 29,
+        "event": "source.commit.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+          "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+          "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e"
+        }
+      },
+      {
+        "id": 135,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 4,
+          "baselineGeneration": 1,
+          "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+          "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+          "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e"
+        }
+      },
+      {
+        "id": 136,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 5,
+          "baselineGeneration": 1,
+          "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+          "baselineCommit": "1f76347caa416ec581d4683d101ebca25f0492ea",
+          "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+          "baselineRevisionId": "1f3a9617-762d-460b-a0b3-8a6d981b718e"
+        }
+      },
+      {
+        "id": 137,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 6,
+          "baselineGeneration": 2,
+          "headCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+          "baselineCommit": "1046055345ee05a8c7edaf5c65d0a8a801c2901c",
+          "headRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c",
+          "baselineRevisionId": "8b618fa9-9911-48eb-88e9-318628fcda2c"
+        }
+      }
+    ],
+    "nochange": [
+      {
+        "id": 31,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "baselineCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "headRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+          "baselineRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e"
+        }
+      },
+      {
+        "id": 51,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "baselineCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "headRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+          "baselineRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e"
+        }
+      },
+      {
+        "id": 58,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "baselineCommit": "633e3238a406816d7aa30e945a0ca3012d4b93ca",
+          "headRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e",
+          "baselineRevisionId": "ac1ef9e9-57de-443b-bf57-bde09bc7d99e"
+        }
+      }
+    ],
+    "fail": [
+      {
+        "id": 60,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 80,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 88,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 214,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 4,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 219,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 5,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 227,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 6,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      },
+      {
+        "id": 228,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 7,
+          "baselineGeneration": 1,
+          "headCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "baselineCommit": "0b1366e8e090666474726b224bed330445fd2269",
+          "headRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319",
+          "baselineRevisionId": "59498ae7-6889-4bb3-b59c-7ad158415319"
+        }
+      }
+    ],
+    "cancel": [
+      {
+        "id": 90,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "baselineCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "headRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05",
+          "baselineRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05"
+        }
+      },
+      {
+        "id": 110,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "baselineCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "headRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05",
+          "baselineRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05"
+        }
+      },
+      {
+        "id": 115,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "baselineCommit": "3185361b9337c1555f95d1d18947463179c1797e",
+          "headRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05",
+          "baselineRevisionId": "74b38ea3-706b-49af-847d-a0f45016ee05"
+        }
+      }
+    ],
+    "manual": [
+      {
+        "id": 116,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 133,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 134,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 179,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 4,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 180,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 5,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 181,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 6,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 182,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 7,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 183,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 8,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 184,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 9,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 185,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 10,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 186,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 11,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 187,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 12,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 188,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 13,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 189,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 14,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 190,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 15,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 191,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 16,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 192,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 17,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 193,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 18,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      },
+      {
+        "id": 194,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 19,
+          "baselineGeneration": 1,
+          "headCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "baselineCommit": "3a825402c40562ebbefa408ad75d62dbb4259a68",
+          "headRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6",
+          "baselineRevisionId": "7e4ab5d4-15d4-4e25-8131-d34eaf1b17b6"
+        }
+      }
+    ],
+    "fault": [
+      {
+        "id": 139,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "headRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc",
+          "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc"
+        }
+      },
+      {
+        "id": 156,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "headRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc",
+          "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc"
+        }
+      },
+      {
+        "id": 157,
+        "event": "source.commit.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "69a1a52eeede480b991bacf0e1827a6fb8b43003",
+          "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "headRevisionId": "b7af8ed2-c185-4a15-95e2-90357e216383",
+          "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc"
+        }
+      },
+      {
+        "id": 158,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "RECOVERY_REQUIRED",
+          "workspaceVersion": 4,
+          "baselineGeneration": 1,
+          "headCommit": "69a1a52eeede480b991bacf0e1827a6fb8b43003",
+          "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "headRevisionId": "b7af8ed2-c185-4a15-95e2-90357e216383",
+          "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc"
+        }
+      },
+      {
+        "id": 159,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 5,
+          "baselineGeneration": 1,
+          "headCommit": "69a1a52eeede480b991bacf0e1827a6fb8b43003",
+          "baselineCommit": "2cfe5f34c8e68463210a4651bc6f2b9c4fdbaca1",
+          "headRevisionId": "b7af8ed2-c185-4a15-95e2-90357e216383",
+          "baselineRevisionId": "50ee7965-8324-4adb-8664-6fff94286fbc"
+        }
+      }
+    ],
+    "postpub": [
+      {
+        "id": 229,
+        "event": "source.baseline.updated",
+        "source": {
+          "state": "READY",
+          "workspaceVersion": 1,
+          "baselineGeneration": 1,
+          "headCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "headRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285",
+          "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285"
+        }
+      },
+      {
+        "id": 250,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "EDITING",
+          "workspaceVersion": 2,
+          "baselineGeneration": 1,
+          "headCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "headRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285",
+          "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285"
+        }
+      },
+      {
+        "id": 261,
+        "event": "source.commit.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 3,
+          "baselineGeneration": 1,
+          "headCommit": "fdca9c65020993289037c1d889b87b0c29221ac4",
+          "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "headRevisionId": "9356cf95-6286-4567-8753-dfe82612deeb",
+          "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285"
+        }
+      },
+      {
+        "id": 262,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "RECOVERY_REQUIRED",
+          "workspaceVersion": 4,
+          "baselineGeneration": 1,
+          "headCommit": "fdca9c65020993289037c1d889b87b0c29221ac4",
+          "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "headRevisionId": "9356cf95-6286-4567-8753-dfe82612deeb",
+          "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285"
+        }
+      },
+      {
+        "id": 276,
+        "event": "source.workspace.updated",
+        "source": {
+          "state": "BASELINE_PENDING",
+          "workspaceVersion": 5,
+          "baselineGeneration": 1,
+          "headCommit": "fdca9c65020993289037c1d889b87b0c29221ac4",
+          "baselineCommit": "b179d761709a53a6878d6b7a5683c2588528807a",
+          "headRevisionId": "9356cf95-6286-4567-8753-dfe82612deeb",
+          "baselineRevisionId": "3cc2c6fa-fef2-42f6-8360-8141fb14a285"
+        }
+      }
+    ]
+  }
+}

@@ -59,6 +59,10 @@ class TestSelectionDetector:
             )
             if not set(referenced_knowledge).issubset(knowledge_ids):
                 return _failed("test-detector.invalid-knowledge-reference", "Test relation references unknown KnowledgeEntry")
+            # 通用编译参数的选择不确定不等于 x86 迁移风险；保留原始构建关系。
+            if (relation.metadata.get("itemKind") == "build_argument"
+                    and not referenced_knowledge and not relation.metadata.get("x86Candidate")):
+                continue
             related_proofs = proofs_by_target.get(relation.target_id, ())
             supporting = [item for item in target_proofs[relation.target_id] if relation.id in item.relation_ids]
             complete = bool(supporting) and all(item.status == "complete" and not item.truncated for item in supporting)

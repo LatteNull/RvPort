@@ -44,8 +44,12 @@ def _compatible(source: Mapping[str, Any], ir: Mapping[str, Any]) -> bool:
     opcode = str(ir.get("opcode", ""))
     arithmetic = {"+": "fadd", "-": "fsub", "*": "fmul", "/": "fdiv", "%": "frem"}
     source_opcode = source.get("payload", {}).get("opcode")
-    if kind == "arithmetic" and source.get("payload", {}).get("fma_candidate") and (
-        opcode == "fma" or str(ir.get("callee", "")).startswith(("llvm.fma.", "llvm.fmuladd."))
+    if (
+        kind == "arithmetic"
+        and source.get("payload", {}).get("fma_candidate")
+        and (
+            opcode == "fma" or str(ir.get("callee", "")).startswith(("llvm.fma.", "llvm.fmuladd."))
+        )
     ):
         return True
     if kind == "arithmetic" and source_opcode in arithmetic:
@@ -169,6 +173,33 @@ def _sidecar_bindings(
     return bindings, []
 
 
+def _innermost_candidates(
+    candidates: list[tuple[str, Mapping[str, Any]]],
+) -> list[tuple[str, Mapping[str, Any]]]:
+    """只消解严格包含关系；同范围或交叉范围继续保留歧义。"""
+    ranges = []
+    for _, fact in candidates:
+        span = fact.get("source_range") or {}
+        ranges.append((_point(span.get("begin")), _point(span.get("end"))))
+    result = []
+    for index, candidate in enumerate(candidates):
+        begin, end = ranges[index]
+        contains = any(
+            begin
+            and end
+            and inner_begin
+            and inner_end
+            and begin[0] == end[0] == inner_begin[0] == inner_end[0]
+            and begin[1:] <= inner_begin[1:] <= inner_end[1:] <= end[1:]
+            and (begin != inner_begin or end != inner_end)
+            for other, (inner_begin, inner_end) in enumerate(ranges)
+            if other != index
+        )
+        if not contains:
+            result.append(candidate)
+    return result
+
+
 def build_evidence(
     source_bundle: Mapping[str, Any],
     ir_bundle: Mapping[str, Any],
@@ -177,6 +208,7 @@ def build_evidence(
     *,
     mapping_required: bool,
     max_candidates: int = 100_000,
+    precise_ranges: bool = False,
 ) -> tuple[dict[str, Any], list[Diagnostic]]:
     source_facts = [item for item in source_bundle["facts"] if isinstance(item, Mapping)]
     ir_facts = [item for item in ir_bundle["facts"] if isinstance(item, Mapping)]
@@ -211,7 +243,7 @@ def build_evidence(
                 break
             source_points = _points(source_fact.get("location"))
             if (
-                source_id not in matched_source
+                (precise_ranges or source_id not in matched_source)
                 and source_fact.get("function_symbol")
                 and source_fact.get("function_symbol") == ir_fact.get("function")
                 and any(
@@ -220,13 +252,13 @@ def build_evidence(
                     for ir_point in debug_points
                 )
                 and _compatible(source_fact, ir_fact)
-                and (
-                    position_matches_source(source_fact, ir_fact.get("debug_location"))
-                )
+                and (position_matches_source(source_fact, ir_fact.get("debug_location")))
             ):
                 candidates.append((source_id, source_fact))
         if budget_exhausted:
             break
+        if precise_ranges and len(candidates) > 1:
+            candidates = _innermost_candidates(candidates)
         if len(candidates) == 1:
             source_id = candidates[0][0]
             bindings.append(

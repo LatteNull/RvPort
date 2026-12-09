@@ -300,6 +300,29 @@
                     </excludes>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>require-coverage-artifacts</id>
+                        <phase>verify</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <condition property="coverage.artifacts.present">
+                                    <and>
+                                        <available file="${project.build.directory}/jacoco.exec"/>
+                                        <available file="${project.build.directory}/site/jacoco/jacoco.xml"/>
+                                    </and>
+                                </condition>
+                                <fail unless="coverage.artifacts.present" message="Coverage execution data or XML report is missing"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 

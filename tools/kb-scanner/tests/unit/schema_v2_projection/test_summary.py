@@ -8,6 +8,21 @@ from .support import report
 
 
 class SummaryTests(unittest.TestCase):
+    def test_candidate_counts_preserve_all_raw_facts(self):
+        original = report().findings[0]
+        def finding(status, severity, actionable, reachability='unknown'):
+            return original.model_copy(update={'conclusion': original.conclusion.model_copy(update={
+                'status':status, 'severity':severity, 'actionable':actionable,
+                'blocking':False, 'archReachability':reachability})})
+        items = (finding('inactive','info',False,'inactive'), finding('complete','info',False),
+                 finding('partial','high',False), finding('complete','low',True))
+        result = V2SummaryReducer().reduce(WorkspaceSnapshot(__import__('pathlib').Path.cwd(), ('a.c',)),
+                                          items, AssessmentSnapshot(), input_complete=True)
+        self.assertEqual((4,2,1,1), (result.findings,result.issues,result.inactiveOrGuarded,result.hints))
+        selected = result.extensions['org.rvport.kb-scanner.candidate-selection']
+        self.assertEqual(1, selected['uncertain'])
+        self.assertEqual('kb-candidate-v1', selected['policyVersion'])
+
     def test_reduces_only_v2_findings(self):
         value = report()
         result = V2SummaryReducer().reduce(WorkspaceSnapshot(__import__("pathlib").Path.cwd(), ("a.c",)), value.findings, AssessmentSnapshot(), input_complete=True)

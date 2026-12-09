@@ -291,17 +291,21 @@ def test_long_double_occurrences_keep_bounded_direct_evidence_and_frontier() -> 
     assert {len(item["evidence"]) for item in at_limit.findings} == {3}
 
     over_limit = _run(
-        ("long-double-abi",), _source(facts=boundaries(127)),
+        ("long-double-abi",),
+        _source(facts=boundaries(127)),
         budgets={"max_rule_candidates": 126},
     )
     repeated = _run(
-        ("long-double-abi",), _source(facts=boundaries(127)),
+        ("long-double-abi",),
+        _source(facts=boundaries(127)),
         budgets={"max_rule_candidates": 126},
     )
     assert over_limit == repeated
     assert len(over_limit.findings) == 126
-    assert any(item.status == "unknown" and item.reason_code == "budget_exceeded"
-               for item in over_limit.assessments)
+    assert any(
+        item.status == "unknown" and item.reason_code == "budget_exceeded"
+        for item in over_limit.assessments
+    )
     assert over_limit.diagnostics[-1].diagnostic_code == "long_double_abi_budget_exceeded"
 
 
@@ -350,9 +354,13 @@ def test_fma_rule_handles_match_missing_ir_ambiguity_and_explicit_call() -> None
         "not_matched"
     )
     contract_evidence = _evidence()
-    contract_evidence["bindings"].append({
-        **contract_evidence["bindings"][0], "binding_id": "c" * 64, "ir_fact_id": "d" * 64,
-    })
+    contract_evidence["bindings"].append(
+        {
+            **contract_evidence["bindings"][0],
+            "binding_id": "c" * 64,
+            "ir_fact_id": "d" * 64,
+        }
+    )
     contract_ir = _contract_ir()
     contract_ir["facts"][1]["operand_fact_ids"] = ["d" * 64]
     contract_pair = _run(

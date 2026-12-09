@@ -17,6 +17,7 @@
     "physical_tu_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "context_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "compile_context": {"type": "object"},
+    "comparison_entities": {"type": "object", "additionalProperties": {"type": "object"}},
     "effective_fp_options": {"type": "object"},
     "profiles": {
       "type": "object", "additionalProperties": false,

@@ -19,7 +19,7 @@ public class ReportReviewRenderer {
         summary.put("rawFindingCount",manifest.selection().sources().stream().mapToInt(s->s.findings().size()).sum());
         summary.put("decisionItemCount",allScanner.size()); summary.put("formalRiskCount",scanner.size()-candidates);
         summary.put("unverifiedCandidateCount",candidates); summary.put("mode",manifest.mode().name());
-        summary.put("policyVersion",ReportInputSelectionPolicy.POLICY_VERSION);
+        summary.put("policyVersion",manifest.policyVersion() == null ? "report-input-v2" : manifest.policyVersion());
         Map<String,Long> risks=new TreeMap<>();
         scanner.stream().filter(i->!unverified(i)).forEach(i->risks.merge(normalizedLevel(i),1L,Long::sum));
         summary.put("riskCounts",risks);

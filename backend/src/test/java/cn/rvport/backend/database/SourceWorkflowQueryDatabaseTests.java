@@ -42,6 +42,11 @@ class SourceWorkflowQueryDatabaseTests {
                         """,run,project,task,project,actor,source,report.reportId(),report.contextHash());
                 var repository=new AiMigrationWorkflowRepository(db);
                 assertThat(repository.current(project,report)).contains("SUCCEEDED");
+                for(String status:List.of("PENDING","QUEUED","RUNNING")) {
+                    db.execute("update tasks set status=? where id=?",status,task);
+                    assertThat(repository.current(project,report)).contains(status);
+                }
+                db.execute("update tasks set status='SUCCEEDED' where id=?",task);
                 assertThat(repository.current(UUID.randomUUID(),report)).isEmpty();
                 assertThat(repository.latestIdentityKnown(project)).contains(true);
                 UUID newerTask=UUID.randomUUID(),newerRun=UUID.randomUUID();
@@ -80,10 +85,18 @@ class SourceWorkflowQueryDatabaseTests {
                         from source_workspaces where project_id=?
                         """,session,actor,task,attempt,mapper.writeValueAsString(Map.of("migrationRunId",run)),project);
                 assertThat(repository.ownEditing(project,report)).isTrue();
-                for(String update:List.of("status='EXPIRED'","expected_version=expected_version+1","lease_generation=lease_generation+1","expires_at=now()-interval '1 second'","attempt_id=gen_random_uuid()","input_identity='{}'::jsonb")) {
+                UUID otherActor=UUID.randomUUID();
+                db.execute("insert into users(id,username,password_hash,status) values(?,?,'unused','ACTIVE')",otherActor,"isolated-"+otherActor);
+                for(String update:List.of("status='EXPIRED'","expected_version=expected_version+1","lease_generation=lease_generation+1","expires_at=now()-interval '1 second'","attempt_id=gen_random_uuid()","input_identity='{}'::jsonb","actor_id='"+otherActor+"'","kind='MANUAL_REPAIR'")) {
                     var savepoint=connection.setSavepoint();
                     db.execute("update source_repair_sessions set "+update+" where id=?",session);
                     assertThat(repository.ownEditing(project,report)).as(update).isFalse();connection.rollback(savepoint);
+                }
+                for(String status:List.of("FAILED","CANCELLED","SUCCEEDED","QUEUED")) {
+                    var savepoint=connection.setSavepoint();
+                    db.execute("update tasks set status=? where id=?",status,task);
+                    assertThat(repository.ownEditing(project,report)).as(status).isFalse();
+                    connection.rollback(savepoint);
                 }
                 db.execute("update task_runtime_handles set status='CANCEL_REQUESTED' where id=?",attempt);
                 assertThat(repository.ownEditing(project,report)).isFalse();

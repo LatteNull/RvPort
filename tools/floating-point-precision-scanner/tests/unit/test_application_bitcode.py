@@ -170,9 +170,7 @@ def test_scanner_reports_missing_source_and_required_mapping(tmp_path: Path) -> 
     ).scan(request)
     assert result["scan"]["status"] == "partial"
     assert result["extensions"][ANALYSIS]["layers"]["evidence"]["failed"] == 1
-    assert any(
-        item["code"] == "source_fact_bundle_missing" for item in result["diagnostics"]
-    )
+    assert any(item["code"] == "source_fact_bundle_missing" for item in result["diagnostics"])
 
     class UnknownWorker(Worker):
         def extract(
@@ -191,9 +189,7 @@ def test_scanner_reports_missing_source_and_required_mapping(tmp_path: Path) -> 
     ).scan(request)
     assert result["scan"]["status"] == "partial"
     assert result["extensions"][ANALYSIS]["layers"]["evidence"]["unknown"] == 1
-    assert any(
-        item["code"] == "source_mapping_incomplete" for item in result["diagnostics"]
-    )
+    assert any(item["code"] == "source_mapping_incomplete" for item in result["diagnostics"])
 
 
 def test_scanner_rejects_worker_identity_and_module_mismatch(tmp_path: Path) -> None:
@@ -211,8 +207,7 @@ def test_scanner_rejects_worker_identity_and_module_mismatch(tmp_path: Path) -> 
         ir_worker=IdentityWorker(),  # type: ignore[arg-type]
     ).scan(request)
     assert any(
-        item["code"] == "ir_fact_artifact_identity_mismatch"
-        for item in result["diagnostics"]
+        item["code"] == "ir_fact_artifact_identity_mismatch" for item in result["diagnostics"]
     )
 
     class ModuleWorker(Worker):
@@ -245,9 +240,7 @@ def test_scanner_rejects_worker_identity_and_module_mismatch(tmp_path: Path) -> 
         Frontend(),
         ir_worker=ModuleWorker(),  # type: ignore[arg-type]
     ).scan(request)
-    assert any(
-        item["code"] == "ir_module_identity_mismatch" for item in result["diagnostics"]
-    )
+    assert any(item["code"] == "ir_module_identity_mismatch" for item in result["diagnostics"])
 
     class VersionWorker(Worker):
         def extract(
@@ -263,8 +256,7 @@ def test_scanner_rejects_worker_identity_and_module_mismatch(tmp_path: Path) -> 
         ir_worker=VersionWorker(),  # type: ignore[arg-type]
     ).scan(request)
     assert any(
-        item["code"] == "ir_fact_producer_version_mismatch"
-        for item in result["diagnostics"]
+        item["code"] == "ir_fact_producer_version_mismatch" for item in result["diagnostics"]
     )
 
 

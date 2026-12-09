@@ -1,4 +1,4 @@
-.PHONY: install format lint typecheck unit integration validation benchmark coverage cpp-configure cpp-unit cpp-coverage verify verify-release
+.PHONY: install format lint typecheck unit integration validation benchmark comparison-validation comparison-benchmark coverage cpp-configure cpp-unit cpp-coverage verify verify-release verify-comparison
 
 install:
 	python -m pip install -r requirements-dev.lock -e .
@@ -13,10 +13,10 @@ typecheck:
 	python -m mypy
 
 unit:
-	python -m pytest tests/unit tests/contract
+	python -m pytest tests/unit tests/contract --junitxml=artifacts/unit-tests.xml
 
 integration:
-	python -m pytest -m integration tests/integration
+	python -m pytest -m integration tests/integration --junitxml=artifacts/integration-tests.xml
 
 validation:
 	mkdir -p artifacts/validation
@@ -34,14 +34,45 @@ benchmark:
 		--baseline tests/fixtures/benchmark/accepted-baseline-v1.json \
 		--output artifacts/benchmark/benchmark-result.json
 
+comparison-validation:
+	mkdir -p artifacts/comparison-validation
+	python -m floating_point_precision_scanner.comparison_corpus_runner \
+		--inputs tests/fixtures/comparison/static-inputs.json \
+		--oracle tests/fixtures/comparison/static-oracle.json \
+		--output artifacts/comparison-validation/static-result.json
+	python -m pytest -m integration tests/integration/test_cross_numeric_samples.py \
+		--basetemp=artifacts/comparison-validation/numeric \
+		--junitxml=artifacts/comparison-validation/numeric-tests.xml
+
+comparison-benchmark:
+	mkdir -p artifacts/comparison-benchmark
+	python -m floating_point_precision_scanner.comparison_benchmark \
+		--output artifacts/comparison-benchmark/result.json
+
 coverage:
 	python -m coverage erase
-	python -m coverage run -m pytest tests/unit tests/contract
+	python -m coverage run -m pytest tests/unit tests/contract --junitxml=artifacts/unit-tests.xml
 	python -c "from pathlib import Path; Path('artifacts/coverage').mkdir(parents=True, exist_ok=True)"
 	python -m coverage json -o artifacts/coverage/coverage.json
 	python -m coverage xml -o artifacts/coverage/coverage.xml
 	python -m coverage html -d artifacts/coverage/htmlcov
 	python -m floating_point_precision_scanner.coverage_gate artifacts/coverage/coverage.json \
+		--affected floating_point_precision_scanner.__init__ \
+		--affected floating_point_precision_scanner.compilation \
+		--affected floating_point_precision_scanner.comparison_application \
+		--affected floating_point_precision_scanner.comparison_benchmark \
+		--affected floating_point_precision_scanner.comparison_corpus_runner \
+		--affected floating_point_precision_scanner.comparison_entities \
+		--affected floating_point_precision_scanner.comparison_inputs \
+		--affected floating_point_precision_scanner.comparison_intrinsics \
+		--affected floating_point_precision_scanner.comparison_pairing \
+		--affected floating_point_precision_scanner.comparison_protocol \
+		--affected floating_point_precision_scanner.comparison_registry \
+		--affected floating_point_precision_scanner.comparison_result \
+		--affected floating_point_precision_scanner.comparison_selection \
+		--affected floating_point_precision_scanner.comparison_semantics \
+		--affected floating_point_precision_scanner.comparison_suppression \
+		--affected floating_point_precision_scanner.numerical_accuracy \
 		--affected floating_point_precision_scanner.canonical_types \
 		--affected floating_point_precision_scanner.ast_relations \
 		--affected floating_point_precision_scanner.candidates \
@@ -84,3 +115,5 @@ cpp-coverage: cpp-unit
 verify: lint typecheck coverage validation cpp-coverage
 
 verify-release: verify benchmark
+
+verify-comparison: verify-release integration comparison-validation comparison-benchmark

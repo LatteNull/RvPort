@@ -23,6 +23,54 @@ def snapshot(*entries):
 
 
 class GraphTests(unittest.TestCase):
+    def test_riscv_march_intent_is_not_x86_dependency_or_compiler_support(self):
+        from kb_scanner.projection.v2.suggestions import select_suggestion
+        for value, target, state, hint in (
+            ('-march=rv64gcv','riscv64','selected',True),
+            ('-march=rv32imafdc_zicsr','riscv32','selected',True),
+            ('-mabi=lp64d','riscv64','selected',True),
+            ('-mabi=ilp32e','riscv32','selected',True),
+            ('-mabi=lp64d','riscv32','selected',False),
+            ('-mabi=lp64d','unknown','selected',False),
+            ('-mabi=lp64d','riscv64','unknown',False),
+            ('-mabi=lp64x','riscv64','selected',False),
+            ('-march=rv64gcv','riscv32','selected',False),
+            ('-march=rv64gcv','unknown','selected',False),
+            ('-march=rv64gcv','riscv64','unknown',False),
+            ('-march=rv64gcv','riscv64','inactive',False),
+            ('-march=rv64','riscv64','selected',False),
+            ('-march=rv64gc$(FLAGS)','riscv64','selected',False),
+            ('-march=native','riscv64','selected',False),
+            ('-march=rv64gc -mavx2','riscv64','selected',False)):
+            f=snapshot(('flag','build_argument',value,{},state))
+            ctx=replace(context(),target_arch=target)
+            kb=flag_knowledge(value.split('=')[0])
+            source=Entity(stable_id('selector'),'architecture_selector',target)
+            argument=Entity(stable_id('arg'),'build_argument',value)
+            relation=Relation(stable_id('selection'),'adds_argument',source.id,argument.id,
+                (f.evidence[0].id,), 'high', state, {'itemKind':'build_argument','value':value})
+            a=AnalysisSnapshot(entities=(source,argument),relations=(relation,))
+            obs=BuildSelectionDetector().detect(ctx,f,a,kb).value.observations[0]
+            decision=DEFAULT_CLASSIFICATION_POLICY.decide(obs,proof_complete=True,relation_unknown=False)
+            self.assertEqual(hint,decision.impact=='hint',(value,target,state))
+            if hint:
+                self.assertEqual('target_architecture_compiler_option',obs.kind)
+                self.assertTrue(obs.knowledge_ids)
+                suggestion=select_suggestion('hint','complete',obs.kind)
+                self.assertIn('构建验证',suggestion.zh)
+                self.assertIn('build validation',suggestion.en)
+                self.assertNotEqual(suggestion,select_suggestion('unknown','unknown',obs.kind))
+
+    def test_possible_rejection_is_retained_without_poisoning_continuation(self):
+        facts=snapshot(('reject','build_arch_constraint','FATAL_ERROR',{'rejection':True,'required':True},'unknown'),
+            ('src','build_source','avx.cpp',{'parents':('reject',),'possibleRejections':('reject',),
+                                        'continuationStatus':'inactive'},'inactive'))
+        analysis=analyze_cmake(context(),facts,flag_knowledge(),AnalysisSnapshot(),100,100).value
+        source=next(r for r in analysis.relations if r.metadata.get('value')=='avx.cpp')
+        self.assertEqual('inactive',source.status)
+        self.assertEqual(('reject',),source.metadata['cmake']['possibleRejections'])
+        self.assertTrue(any(r.status=='unknown' and r.metadata.get('cmake',{}).get('rejection') for r in analysis.relations))
+
     def test_source_closure_and_multiple_membership_uncertainty(self):
         source=Entity(stable_id('source'),'source_file','v.cpp')
         e=Evidence(stable_id('intrinsic-e'),'call_expression',source.id,'_mm_add_ps','unit','ast','high')
@@ -79,11 +127,16 @@ class GraphTests(unittest.TestCase):
 
     def test_missing_cycle_and_budgets(self):
         cases=[snapshot(('a','build_condition','a',{'parents':('missing',)},'selected')),
+               snapshot(('a','build_condition','a',{'parents':('missing',),'possibleRejections':('missing',)},'selected')),
                snapshot(('a','build_condition','a',{'parents':('b',)},'selected'),('b','build_condition','b',{'parents':('a',)},'selected'))]
         for facts in cases:
             result=analyze_cmake(context(),facts,flag_knowledge(),AnalysisSnapshot(),100,100)
             self.assertTrue(result.diagnostics)
             self.assertTrue(all(p.status=='unknown' for p in result.value.proof_paths))
+        forged=snapshot(('a','build_condition','a',{},'unknown'),
+                        ('b','build_condition','b',{'parents':('a',),'possibleRejections':('a',)},'selected'))
+        result=analyze_cmake(context(),forged,flag_knowledge(),AnalysisSnapshot(),100,100)
+        self.assertTrue(all(p.status=='unknown' for p in result.value.proof_paths))
         facts=snapshot(('a','build_source','missing.cpp',{'source':'missing.cpp'},'selected'))
         result=analyze_cmake(context(),facts,flag_knowledge(),AnalysisSnapshot(),100,100)
         self.assertTrue(any('source-unavailable' in d.message for d in result.diagnostics))

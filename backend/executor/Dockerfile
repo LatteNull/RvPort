@@ -1,5 +1,6 @@
 # RvPort AI 迁移执行器镜像
 # 独立于 backend/Dockerfile 构建：pi agent + 迁移技能 + qemu-user-static + RISC-V 交叉工具链。
+# 已纳入仓库根默认 Compose 构建；只构建本镜像可用 docker compose build ai-executor。
 # 构建示例（受限网络）：
 #   docker build -t rvport-ai-executor:local -f backend/executor/Dockerfile \
 #     --build-arg APT_URI=http://mirrors.internal/ubuntu \

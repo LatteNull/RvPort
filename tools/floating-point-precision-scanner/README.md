@@ -2,6 +2,10 @@
 
 English | [简体中文](README.zh-CN.md)
 
+版本 0.7.0.0 新增 schema 2.0 双端数值比较，旧 1.0–1.4 请求保留 legacy_migration。
+新协议、职责边界和完整 Docker 验收命令见 [中文说明](README.zh-CN.md#0700双端数值比较)，
+产品接入要求见 [双端后端交接](docs/双端比较后端交接.md)。以下内容描述旧协议兼容路径。
+
 This module provides RvPort's C/C++ floating-point fact-scanning infrastructure. It supports C11, C17, C++17, and C++20, reads `compile_commands.json` or explicit translation units, and uses pinned Clang 21.1.8 to produce versioned canonical floating-point facts.
 
 Optional `bitcode_artifact_set` input consumes immutable LLVM 21.1.8 BC already published by the x86 build pipeline, read-only. The scanner neither generates BC nor polls artifacts while they are being generated. Orchestration must start scanning after the artifact reaches a terminal state. An isolated `fp-ir-worker` converts BC into canonical IR facts, which combine with AST facts in a separate evidence layer.

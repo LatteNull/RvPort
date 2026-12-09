@@ -27,9 +27,13 @@ public record KbScanResponse(
         return from(view, selection, false);
     }
     static KbScanResponse from(KbScanView view, KbScanContextService.Selection selection, boolean enhancementAvailable) {
+        return from(view, selection, enhancementAvailable, null);
+    }
+    static KbScanResponse from(KbScanView view, KbScanContextService.Selection selection, boolean enhancementAvailable,
+            KbFindingCounts counts) {
         String reason = selection.staleReason(view);
         boolean current = reason == null;
-        Map<String,Object> evidence = new java.util.LinkedHashMap<>(view.summary());
+        Map<String,Object> evidence = counts == null ? new java.util.LinkedHashMap<>(view.summary()) : counts.summary(view.summary());
         evidence.put("enhancementAvailable", current && enhancementAvailable);
         var plan = view.effectiveInputPlan() != null ? view.effectiveInputPlan()
                 : view.executionContext() == null ? null : view.executionContext().inputPlan();
@@ -45,6 +49,7 @@ public record KbScanResponse(
                 current ? "Current scan result" : "Historical scan result; scan again with current analysis inputs");
     }
     @com.fasterxml.jackson.annotation.JsonProperty public Object inputOrigin() { return summary.get("inputOrigin"); }
+    @com.fasterxml.jackson.annotation.JsonProperty public Object findingCounts() { return summary.get("findingCounts"); }
     @com.fasterxml.jackson.annotation.JsonProperty public boolean enhancementAvailable() {
         return Boolean.TRUE.equals(summary.get("enhancementAvailable"));
     }

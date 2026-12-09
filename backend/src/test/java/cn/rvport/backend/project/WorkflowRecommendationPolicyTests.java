@@ -13,6 +13,35 @@ import org.junit.jupiter.api.Test;
 class WorkflowRecommendationPolicyTests {
     final WorkflowRecommendationPolicy policy = new WorkflowRecommendationPolicy();
 
+    @Test void currentMigrationWinsBeforeAndDuringLeaseButCannotBypassFoundation() {
+        for(var state:ReportWorkflowSummary.State.values()) {
+            var list=new Current(true,UUID.randomUUID(),UUID.randomUUID(),1L,0,"CONFIRMED_EMPTY");
+            var review=new ReportWorkflowSummary(state,null,null,null,3L,8L);
+            for(var reason:List.of("AI_MIGRATION_RUNNING","AI_MIGRATION_OWN_EDITING")) {
+                var stages=new ArrayList<>(List.of(stage("project","DONE",null),stage("assets","DONE",false),
+                        stage("report","DONE",false),stage("floating-point-analysis","RUNNING",false),
+                        new WorkflowStageResponse("ai-migration",WorkflowStageStatus.RUNNING,reason)));
+                for(int seed=0;seed<5;seed++) {
+                    Collections.shuffle(stages,new Random(seed));
+                    assertThat(policy.recommend(stages,list,review)).isEqualTo("ai-migration");
+                }
+                stages.removeIf(s->s.id().equals("assets"));
+                assertThat(policy.recommend(stages,list,review)).isEqualTo("assets");
+                stages.removeIf(s->s.id().equals("project"));
+                assertThat(policy.recommend(stages,list,review)).isEqualTo("project");
+            }
+        }
+    }
+
+    @Test void terminalMigrationDoesNotTakeFocusFromReport() {
+        for(var status:List.of("DONE","BLOCKED","PENDING")) {
+            var list=new Current(false,null,null,null,0,"UNCONFIRMED");
+            var review=new ReportWorkflowSummary(ReportWorkflowSummary.State.UNCONFIRMED,null,null,"UNCONFIRMED",0L,1L);
+            assertThat(policy.recommend(List.of(stage("project","DONE",null),stage("assets","DONE",null),
+                    stage("ai-migration",status,false)),list,review)).isEqualTo("report");
+        }
+    }
+
     @Test void contractFixturesRemainStableAcrossDisplayPermutations() throws Exception {
         try (var input = getClass().getResourceAsStream("/fixtures/workflow-mainline.json")) {
             var fixtures = new ObjectMapper().readTree(input);

@@ -6,6 +6,12 @@ import org.springframework.stereotype.Service;
 /** 创建和执行共用的源码门禁。历史读取不调用此门禁。 */
 @Service
 public class SourceBaselineEligibility {
+    /** 读取资格与执行门禁分开：仅领取编辑租约不会替换已确认基线。 */
+    public static boolean preservesResults(java.util.Map<?,?> facts) {
+        return "READY".equals(facts.get("state")) || "EDITING".equals(facts.get("state"))
+                && facts.get("headCommit") instanceof String head && !head.isBlank()
+                && head.equals(facts.get("baselineCommit"));
+    }
     private final SourceWorkspaceRepository repository;
     public SourceBaselineEligibility(SourceWorkspaceRepository repository) { this.repository=repository; }
 

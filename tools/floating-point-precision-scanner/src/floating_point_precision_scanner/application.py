@@ -21,6 +21,7 @@ from .artifacts import ArtifactInputError, ArtifactNotReady, ArtifactPlan, load_
 from .budget import BudgetCoordinator, BudgetExceeded, resource_limits_supported
 from .build_contexts import BuildContext, build_context
 from .cache import AnalysisCache, cache_key
+from .canonical import semantic_digest
 from .compilation import CompilationInputError, load_compilation_plan
 from .diagnostics import Diagnostic, diagnostic
 from .evidence import build_evidence
@@ -48,6 +49,10 @@ class Scanner:
         self.ir_worker = ir_worker
 
     def validate_request(self, document: Mapping[str, Any]) -> list[Diagnostic]:
+        if document.get("schema_version") == "2.0":
+            from .comparison_application import validate_comparison_request
+
+            return validate_comparison_request(self, document)
         request, errors = parse_request(document, self.schemas)
         if errors or request is None:
             return errors
@@ -76,11 +81,25 @@ class Scanner:
         return []
 
     def scan(self, document: Mapping[str, Any]) -> dict[str, Any]:
+        if document.get("schema_version") == "2.0":
+            from .comparison_application import scan_comparison
+
+            return scan_comparison(self, document)
+        return self._scan_single(document)
+
+    def _scan_single(
+        self,
+        document: Mapping[str, Any],
+        *,
+        shared_budget: BudgetCoordinator | None = None,
+        capture: dict[str, Any] | None = None,
+        cache_identity: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         request, errors = parse_request(document, self.schemas)
         request_id = str(document.get("request_id", "invalid-request"))
         if errors or request is None:
             return self._result(request_id, "invalid_request", 0, 0, 0, 0, [], errors, {}, {})
-        budget = BudgetCoordinator(request.budgets)
+        budget = shared_budget if shared_budget is not None else BudgetCoordinator(request.budgets)
         cache = AnalysisCache(request.cache)
         process_limits_requested = any(
             name in request.budgets for name in ("cpu_seconds", "max_memory_bytes")
@@ -328,6 +347,11 @@ class Scanner:
                         "facts_schema_version": FACTS_SCHEMA_VERSION,
                         "fact_mapper_version": FACT_MAPPER_VERSION,
                         "source_location_revision": 4,
+                        **(
+                            {"comparison": dict(cache_identity or {})}
+                            if capture is not None
+                            else {}
+                        ),
                         "max_function_summary_depth": int(
                             request.budgets.get("max_function_summary_depth", 3)
                         ),
@@ -374,6 +398,21 @@ class Scanner:
                             request.budgets.get("max_function_summary_depth", 3)
                         ),
                     )
+                    if capture is not None:
+                        from .comparison_entities import function_entities
+
+                        bundle["comparison_entities"] = function_entities(
+                            ast,
+                            request.project_root,
+                            context.context_id,
+                        )
+                        bundle["semantic_digest"] = semantic_digest(
+                            {
+                                key: value
+                                for key, value in bundle.items()
+                                if key != "semantic_digest"
+                            }
+                        )
                     try:
                         cache.write(
                             "source-facts",
@@ -565,6 +604,7 @@ class Scanner:
                                     "evidence_schema_version": EVIDENCE_SCHEMA_VERSION,
                                     "source_digest": source_bundle["semantic_digest"],
                                     "ir_digest": bundle["semantic_digest"],
+                                    "precise_ranges": capture is not None,
                                     "artifact_key": member.artifact_key,
                                     "mapping_required": (
                                         request.bitcode_artifact_set is not None
@@ -598,6 +638,7 @@ class Scanner:
                                     bundle,
                                     member,
                                     self.schemas,
+                                    precise_ranges=capture is not None,
                                     mapping_required=(
                                         request.bitcode_artifact_set is not None
                                         and request.bitcode_artifact_set.source_mapping
@@ -653,6 +694,16 @@ class Scanner:
         completed = artifact_completed + source_completed + len(ir_facts) + len(evidence)
         failed = artifact_failed + source_failed + ir_failed + evidence_failed
         unknown = source_unknown + ir_unknown + evidence_unknown
+        if capture is not None:
+            capture.update(
+                facts=facts,
+                ir_facts=ir_facts,
+                evidence=evidence,
+                source_profile=source_profile,
+                build_context=source_build_context,
+                plan=plan,
+                diagnostics=diagnostics,
+            )
         rule_run = evaluate_rules(
             request.rules_enabled,
             source_profile,
@@ -701,9 +752,15 @@ class Scanner:
                     severity="warning",
                 )
             )
-        rule_run = RuleRun(rule_run.assessments, _aggregate_findings(
-            visible_findings, int(request.budgets.get("max_related_locations", 100)),
-        ), rule_run.diagnostics, rule_run.candidate_findings)
+        rule_run = RuleRun(
+            rule_run.assessments,
+            _aggregate_findings(
+                visible_findings,
+                int(request.budgets.get("max_related_locations", 100)),
+            ),
+            rule_run.diagnostics,
+            rule_run.candidate_findings,
+        )
         rule_counts = rule_run.counts
         planned += rule_counts["planned"]
         completed += rule_counts["completed"]

@@ -83,18 +83,30 @@ def _bitcode(request: dict[str, Any], clang: Path, flags: list[str]) -> None:
         compile_flags = flags if len(plan.contexts) == 1 else list(context.semantic_arguments)
         subprocess.run(
             [str(clang), *compile_flags, "-emit-llvm", "-c", context.file, "-o", str(path)],
-            cwd=root, check=True, capture_output=True, timeout=60,
+            cwd=root,
+            check=True,
+            capture_output=True,
+            timeout=60,
         )
-        members.append({
-            "physical_tu_id": context.physical_tu_id, "context_id": context.context_id,
-            "artifact_key": semantic_digest({"context": context.context_id,
-                                             "bytes": path.read_bytes().hex()}),
-            "language": context.language, "target": context.target, "abi": context.abi,
-            "profile": "build-faithful", "profile_version": "1.0",
-            "capabilities": ["debug-location", "llvm-fp-facts"], "path": path.name,
-            "size_bytes": path.stat().st_size,
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "data_layout": None,
-        })
+        members.append(
+            {
+                "physical_tu_id": context.physical_tu_id,
+                "context_id": context.context_id,
+                "artifact_key": semantic_digest(
+                    {"context": context.context_id, "bytes": path.read_bytes().hex()}
+                ),
+                "language": context.language,
+                "target": context.target,
+                "abi": context.abi,
+                "profile": "build-faithful",
+                "profile_version": "1.0",
+                "capabilities": ["debug-location", "llvm-fp-facts"],
+                "path": path.name,
+                "size_bytes": path.stat().st_size,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "data_layout": None,
+            }
+        )
     compiler = {"name": "clang", "version": "21.1.8"}
     manifest = {
         "kind": "SharedBitcodeArtifactSet",
@@ -133,9 +145,13 @@ def run_case(recipe: Mapping[str, Any], root: Path, clang: Path, worker: Path) -
         raise ValueError("invalid_corpus_files")
     for relative, content in files.items():
         path = root / str(relative)
-        if (Path(str(relative)).is_absolute() or "\\" in str(relative)
-                or ":" in str(relative) or not path.resolve().is_relative_to(root.resolve())
-                or not isinstance(content, str)):
+        if (
+            Path(str(relative)).is_absolute()
+            or "\\" in str(relative)
+            or ":" in str(relative)
+            or not path.resolve().is_relative_to(root.resolve())
+            or not isinstance(content, str)
+        ):
             raise ValueError("invalid_corpus_file_path")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
@@ -148,8 +164,13 @@ def run_case(recipe: Mapping[str, Any], root: Path, clang: Path, worker: Path) -
         if not isinstance(unit, Mapping) or unit.get("file") not in files:
             raise ValueError("invalid_corpus_translation_unit_file")
         unit_flags = [f"-std={unit.get('standard', standard)}", *unit.get("flags", flags[1:])]
-        translation_units.append({"file": unit["file"], "directory": str(root),
-                                  "arguments": ["clang", *unit_flags, "-c", unit["file"]]})
+        translation_units.append(
+            {
+                "file": unit["file"],
+                "directory": str(root),
+                "arguments": ["clang", *unit_flags, "-c", unit["file"]],
+            }
+        )
     profiles = _profiles(recipe.get("profile_patches", {}))
     request: dict[str, Any] = {
         "kind": "FloatingPointPrecisionScanRequest",
@@ -159,9 +180,7 @@ def run_case(recipe: Mapping[str, Any], root: Path, clang: Path, worker: Path) -
         "project_root": str(root),
         "source_profile": X86,
         "target_profile": RISCV,
-        "input": {
-            "translation_units": translation_units
-        },
+        "input": {"translation_units": translation_units},
         "rules": {"enabled": [recipe["rule"]]},
         "budgets": recipe.get("budgets", {}),
         "suppressions": recipe.get("suppressions", []),

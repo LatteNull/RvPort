@@ -62,6 +62,22 @@ class AssessorTests(unittest.TestCase):
         self.assertEqual(_project(result).state, "provisional")
         self.assertIn("input_completeness", _project(result).metadata["blockingDimensions"])
 
+    def test_source_branch_selection_does_not_complete_build_inputs(self) -> None:
+        source=Entity(stable_id('branch-source'),'source_file','x.cpp')
+        occurrence=Entity(stable_id('branch-use'),'source_occurrence','cpuid')
+        for state in ('selected','inactive','unknown'):
+            relation=Relation(stable_id('source-branch',state),'selects',source.id,occurrence.id,(),
+                              'high',state,{'branchSelection':{'targetArchitecture':'riscv64'}})
+            analysis=AnalysisSnapshot(relations=(relation,),entities=(source,occurrence))
+            result=MigrationAssessor().assess(context(),ClassificationSnapshot(),analysis)
+            project=_project(result)
+            self.assertFalse(project.metadata['completeness']['build'])
+            self.assertFalse(project.metadata['compiled'])
+            self.assertFalse(project.metadata['testsExecuted'])
+        actual=_alternative(analysis)
+        result=MigrationAssessor().assess(context(),ClassificationSnapshot(),actual)
+        self.assertTrue(_project(result).metadata['completeness']['build'])
+
     def test_x86_only_and_partial_riscv_come_from_complete_proof(self) -> None:
         base, observation = proof_analysis(status="selected")
         classifications = MigrationClassifier().classify(context(), DetectionSnapshot((observation,)), base).value

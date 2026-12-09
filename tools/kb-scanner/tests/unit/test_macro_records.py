@@ -10,6 +10,14 @@ from kb_scanner.frontends.cpp.tree_sitter_adapter import TreeSitterCppAdapter
 
 
 class MacroRecordsTests(unittest.TestCase):
+    def test_include_spelling_preserves_quote_angle_and_unknown_forms(self):
+        for raw in (b'"config.h"', b'<config.h>', b'CONFIG_HEADER'):
+            source=b'#include '+raw+b'\n'
+            path=Node('string_literal',9,9+len(raw))
+            node=Node('preproc_include',0,len(source),fields={'path':path})
+            self.assertEqual(raw.decode(),event_metadata(node,source,SourceByteIndex.build('x.c',source))['includeSpelling'])
+        self.assertEqual('',event_metadata(Node('preproc_include'),b'',SourceByteIndex.build('x.c',b''))['includeSpelling'])
+
     def test_macro_comment_hash_and_ellipsis_are_not_preprocessor_operators(self):
         from kb_scanner.frontends.cpp.tree_sitter_adapter import _macro_attachments
         source=b'#define SET_LEN 6 /* initial # of structs ... */'

@@ -20,6 +20,9 @@ TYPE_KINDS = {"VarDecl", "ParmVarDecl", "FieldDecl", "TypedefDecl"}
 CAST_KINDS = {"ImplicitCastExpr", "CStyleCastExpr", "CXXStaticCastExpr", "CXXFunctionalCastExpr"}
 NUMERIC_CAST_KINDS = {"FloatingCast", "IntegralToFloating"}
 STRUCTURAL_FLOAT_KINDS = {
+    "BuiltinType",
+    "TypedefType",
+    "ElaboratedType",
     "TranslationUnitDecl",
     "CompoundStmt",
     "DeclRefExpr",
@@ -173,10 +176,17 @@ def _walk_with_function(
         loop_range = source_range(node, root)
         loop_location = source_location(node, root)
         loop = {
-            "loop_id": stable_id("reduction_loop", {
-                "function": current, "kind": kind,
-                "range": loop_range, "location": loop_location,
-            }) if current and (loop_range or loop_location) else None,
+            "loop_id": stable_id(
+                "reduction_loop",
+                {
+                    "function": current,
+                    "kind": kind,
+                    "range": loop_range,
+                    "location": loop_location,
+                },
+            )
+            if current and (loop_range or loop_location)
+            else None,
             "loop_range": loop_range,
         }
     yield (
@@ -391,10 +401,16 @@ def _call_payload(node: Mapping[str, Any]) -> dict[str, Any]:
         "callee": callee,
         "callee_symbol": declaration.get("mangledName") or callee,
         "resolved": bool(declaration),
-        "declaration_id": stable_id("callee", {
-            "symbol": declaration.get("mangledName") or callee,
-            "type": _qual_type(declaration), "namespace": declaration.get("namespace"),
-        }) if declaration else None,
+        "declaration_id": stable_id(
+            "callee",
+            {
+                "symbol": declaration.get("mangledName") or callee,
+                "type": _qual_type(declaration),
+                "namespace": declaration.get("namespace"),
+            },
+        )
+        if declaration
+        else None,
         "namespace": declaration.get("namespace"),
         "definition_header": header,
         "builtin_id": intrinsic,
@@ -638,20 +654,35 @@ def map_ast(
 ) -> dict[str, Any]:
     SourceLocations(project_root, context.directory, context.absolute_file).normalize(ast)
     from .ast_relations import relations
-    walked = list(_walk_with_function(
-        ast, None, None, None, context.translation_unit_id, project_root,
-    ))
-    node_relations = relations(ast, project_root, context.context_id,
-                               {id(item[0]) for item in walked if item[6]})
+
+    walked = list(
+        _walk_with_function(
+            ast,
+            None,
+            None,
+            None,
+            context.translation_unit_id,
+            project_root,
+        )
+    )
+    node_relations = relations(
+        ast, project_root, context.context_id, {id(item[0]) for item in walked if item[6]}
+    )
     # Clang 的声明指针仅用于本次查找，不能进入稳定身份。
     declarations = {
-        str(node["id"]): stable_id("reduction_accumulator", {
-            "kind": node.get("kind"), "name": node.get("name"),
-            "type": _qual_type(node), "location": source_location(node, project_root),
-        })
+        str(node["id"]): stable_id(
+            "reduction_accumulator",
+            {
+                "kind": node.get("kind"),
+                "name": node.get("name"),
+                "type": _qual_type(node),
+                "location": source_location(node, project_root),
+            },
+        )
         for node in _walk(ast)
         if node.get("kind") in {"VarDecl", "ParmVarDecl"}
-        and node.get("id") and source_location(node, project_root)
+        and node.get("id")
+        and source_location(node, project_root)
     }
     facts: list[dict[str, Any]] = []
     unknowns: list[dict[str, Any]] = []
@@ -677,8 +708,10 @@ def map_ast(
                         "affects_rules": [],
                         "candidate_id": stable_id(
                             "source_origin_unknown",
-                            {"translation_unit_id": context.translation_unit_id,
-                             "kind": node.get("kind")},
+                            {
+                                "translation_unit_id": context.translation_unit_id,
+                                "kind": node.get("kind"),
+                            },
                         ),
                     }
                 )
@@ -736,8 +769,7 @@ def map_ast(
                 and node.get("opcode") in TRANSPARENT_BINARY_OPS
             )
             and not (
-                node.get("kind") == "UnaryOperator"
-                and node.get("opcode") in TRANSPARENT_UNARY_OPS
+                node.get("kind") == "UnaryOperator" and node.get("opcode") in TRANSPARENT_UNARY_OPS
             )
         ):
             unknowns.append(
@@ -879,11 +911,18 @@ def map_ast(
         "profiles": {"source": source_profile, "target": target_profile},
         "facts": facts,
         "unknowns": unknowns,
-        "diagnostics": [diagnostic(
-            "source_location_unresolved", "source", "部分源码事实无法安全恢复位置。",
-            "Some source fact locations could not be safely resolved.",
-            severity="warning", translation_unit_id=context.translation_unit_id,
-        ).to_dict()] if any(item.get("location") is None for item in facts) else [],
+        "diagnostics": [
+            diagnostic(
+                "source_location_unresolved",
+                "source",
+                "部分源码事实无法安全恢复位置。",
+                "Some source fact locations could not be safely resolved.",
+                severity="warning",
+                translation_unit_id=context.translation_unit_id,
+            ).to_dict()
+        ]
+        if any(item.get("location") is None for item in facts)
+        else [],
     }
     body["semantic_digest"] = semantic_digest(body)
     return body
