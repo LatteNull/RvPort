@@ -242,7 +242,7 @@ services:
     environment:
       # worker 需要解析大体积 KB 扫描结果 JSON（大项目可达百 MB 级），
       # 默认堆（容器内存的 1/4）会在导入阶段 OOM；显式放大堆上限。
-      JAVA_TOOL_OPTIONS: ${RVPORT_WORKER_JAVA_TOOL_OPTIONS:--Xms512m -Xmx3g}
+      JAVA_TOOL_OPTIONS: ${RVPORT_WORKER_JAVA_TOOL_OPTIONS:--Xms1g -Xmx6g}
       http_proxy: ""
       https_proxy: ""
       HTTP_PROXY: ""
