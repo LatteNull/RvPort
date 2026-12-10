@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** 分支覆盖补齐：Gateway 的 repo 检查降级路径（git 仓库存在/缺失两态）。 */
+/** 分支覆盖补齐：Gateway 的 repo 检查两态（修订 1 补遗）。 */
 class AiMigrationWorkspaceGatewayBranchTests {
 
     @TempDir
