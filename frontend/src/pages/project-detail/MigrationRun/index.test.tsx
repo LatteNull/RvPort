@@ -1035,7 +1035,7 @@ it('uses the drawer header for editor navigation and returns to the originating 
   expect(screen.queryByRole('button', { name: '返回迁移结果' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: '返回运行概览' }))
   expect(screen.queryByRole('region', { name: '文件审阅' })).not.toBeInTheDocument()
-  expect(await screen.findByRole('dialog', { name: '迁移修复' })).toBeVisible()
+  expect(await screen.findByRole('dialog', { name: 'AI 迁移流程' })).toBeVisible()
 })
 
 it('opens a full source workspace for an empty AI patch and saves an independent multi-file commit', async () => {

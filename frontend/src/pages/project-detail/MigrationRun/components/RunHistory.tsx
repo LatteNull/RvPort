@@ -1,4 +1,3 @@
-import { generateUuid } from '@/utils/uuid'
 import { useState } from 'react'
 import { HistoryOutlined } from '@ant-design/icons'
 import { Alert, Button, Flex, Input, Radio, Select } from 'antd'
@@ -7,6 +6,7 @@ import { isAxiosError } from 'axios'
 import BaseModal from '@/components/BaseModal'
 import type { AiMigrationRollbackRequest, AiMigrationRun } from '@/types/project/ai-migration'
 import { formatDateTime } from '@/utils/display'
+import { generateUuid } from '@/utils/uuid'
 
 import { isActiveMigration } from '../runs'
 import { useMigrationHistory, type useMigrationVersion } from '../useMigrationHistory'

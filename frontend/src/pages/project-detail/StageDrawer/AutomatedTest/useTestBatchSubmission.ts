@@ -1,10 +1,10 @@
-import { generateUuid } from '@/utils/uuid'
 import { useState } from 'react'
 
 import { createProjectAutomatedTest } from '@/api/project/automated-test'
 import { useSubmissionSession } from '@/hooks/useSubmissionSession'
 import type { CreateProjectAutomatedTestRequest } from '@/types/project'
 import { feedback } from '@/utils/feedback'
+import { generateUuid } from '@/utils/uuid'
 
 import type { TestBuildContext } from './types'
 

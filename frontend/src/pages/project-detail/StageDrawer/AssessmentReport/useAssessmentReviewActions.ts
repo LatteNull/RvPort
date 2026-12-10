@@ -1,4 +1,3 @@
-import { generateUuid } from '@/utils/uuid'
 import { useRef, useState } from 'react'
 import { isAxiosError } from 'axios'
 
@@ -15,6 +14,7 @@ import type {
   ReviewPatchRequest,
   ReviewPatchResponse
 } from '@/types/project/assessment-review'
+import { generateUuid } from '@/utils/uuid'
 
 export type ReviewAction = ReviewPatchItem['action']
 type Attempt =

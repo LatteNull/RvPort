@@ -1,4 +1,3 @@
-import { generateUuid } from '@/utils/uuid'
 import { type ReactNode, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Modal, Radio } from 'antd'
@@ -18,6 +17,7 @@ import type {
   SourceWorkspace
 } from '@/types/project/source-workspace'
 import { feedback } from '@/utils/feedback'
+import { generateUuid } from '@/utils/uuid'
 
 import { assessmentReviewQueryKeys } from '../../../assessmentReviewQueryKeys'
 import { projectQueryKeys } from '../../../queryKeys'

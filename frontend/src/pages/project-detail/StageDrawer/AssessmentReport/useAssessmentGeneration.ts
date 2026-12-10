@@ -1,4 +1,3 @@
-import { generateUuid } from '@/utils/uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -17,6 +16,7 @@ import { modelQueryKeys } from '@/pages/admin/models/queryKeys'
 import { getAuthGeneration } from '@/store/authSession'
 import type { AssessmentGenerateRequest, AssessmentMode } from '@/types/project/assessment-review'
 import { feedback } from '@/utils/feedback'
+import { generateUuid } from '@/utils/uuid'
 
 import { assessmentReviewQueryKeys as keys } from '../../assessmentReviewQueryKeys'
 import { useProjectTaskEventsConnected } from '../../projectTaskEventConnection'
