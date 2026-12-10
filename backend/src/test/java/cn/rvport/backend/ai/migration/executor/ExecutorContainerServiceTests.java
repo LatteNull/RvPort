@@ -446,9 +446,9 @@ class ExecutorContainerServiceTests {
         StringBuilder out = new StringBuilder();
         boolean finished = handle.waitFor(Duration.ofSeconds(30), out, new StringBuilder());
         org.assertj.core.api.Assertions.assertThat(finished).isTrue();
-        // 采集线程自身缓冲上限 1MB（STDOUT_SINK_LIMIT_CHARS，修订 1：pi 事件流常超 256KB），
-        // 最终 clip 后不超过 1MB+余量
-        org.assertj.core.api.Assertions.assertThat(out.length()).isLessThanOrEqualTo(1024 * 1024 + 1024);
+        // 采集线程自身缓冲上限 128M 字符（STDOUT_SINK_LIMIT_CHARS：pi 事件流随任务规模线性增长），
+        // 该用例的 awk 产出 400k 行（~2.8M 字符）远小于上限，只断言未超新上限+余量
+        org.assertj.core.api.Assertions.assertThat(out.length()).isLessThanOrEqualTo(128 * 1024 * 1024 + 1024);
     }
 
     @Test

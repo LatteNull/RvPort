@@ -177,7 +177,7 @@ class AiMigrationVerifyResultValidatorTests {
 
     @Test
     void failContractLineKeepsOriginalReasonButNormalizesErrorCode() throws Exception {
-        var verdict = validate(false, "pi events...\nFAIL: SCAN_RESULT_MISSING", T1_PASS_RESULT);
+        var verdict = validate(false, "pi events...\nFAIL: SCAN_RESULT_MISSING", null); // 结论文件缺失：测 stdout FAIL 分支本身
 
         assertThat(verdict.success()).isFalse();
         assertThat(verdict.finalLine()).isEqualTo("FAIL: SCAN_RESULT_MISSING");
@@ -190,7 +190,7 @@ class AiMigrationVerifyResultValidatorTests {
 
     @Test
     void failReflowUnresolvedNormalizesErrorCodeAndStaysNonRetryable() throws Exception {
-        var verdict = validate(false, "FAIL: REFLOW-UNRESOLVED: rc_mix,crc32", T1_PASS_RESULT);
+        var verdict = validate(false, "FAIL: REFLOW-UNRESOLVED: rc_mix,crc32", null); // 结论文件缺失：测 stdout FAIL 分支本身
 
         assertThat(verdict.success()).isFalse();
         assertThat(verdict.failureReason()).isEqualTo("FAIL: REFLOW-UNRESOLVED: rc_mix,crc32");
@@ -202,8 +202,8 @@ class AiMigrationVerifyResultValidatorTests {
     @Test
     void missingOrBlankContractLineIsRetryableInterruption() throws Exception {
         // 429 类中断：容器被终止无合同行 → INTERRUPTED 刻意不进 NON_RETRYABLE_CODES（保持可重试）
-        var blank = validate(false, "  \n \n", T1_PASS_RESULT);
-        var nullOutput = validator.validate(0, false, null, writeResult(T1_PASS_RESULT));
+        var blank = validate(false, "  \n \n", null); // 结论文件缺失：测 stdout 空白中断分支
+        var nullOutput = validator.validate(0, false, null, Path.of("/nonexistent/verify_result.json"));
 
         assertThat(blank.success()).isFalse();
         assertThat(blank.finalLine()).isNull();
@@ -245,7 +245,7 @@ class AiMigrationVerifyResultValidatorTests {
     void trailingWhitespaceOnContractLineStillSatisfiesContract() throws Exception {
         // Task 3 审查 F3：合同行 strip 后判定，尾随空格不算破坏合同/不算 FAIL 原文漂移
         var done = validate(false, "pi events...\nDONE   ", T1_PASS_RESULT);
-        var fail = validate(false, "FAIL: SCAN_RESULT_MISSING  \n", T1_PASS_RESULT);
+        var fail = validator.validate(0, false, "FAIL: SCAN_RESULT_MISSING  \n", Path.of("/nonexistent/verify_result.json")); // 结论文件缺失：测 stdout strip 分支
 
         assertThat(done.success()).isTrue();
         assertThat(done.finalLine()).isEqualTo("DONE");
@@ -257,7 +257,7 @@ class AiMigrationVerifyResultValidatorTests {
     @Test
     void unrecognizedFinalLineIsContractViolationNotRawErrorCode() throws Exception {
         // 非 DONE/FAIL: 的杂行：破坏输出合同 → OUTPUT_INVALID；原文留 failureReason 诊断，不外泄为 errorCode
-        var verdict = validate(false, "pi events...\nI think I am done", T1_PASS_RESULT);
+        var verdict = validate(false, "pi events...\nI think I am done", null); // 结论文件缺失：测杂行分支
 
         assertThat(verdict.success()).isFalse();
         assertThat(verdict.finalLine()).isEqualTo("I think I am done");

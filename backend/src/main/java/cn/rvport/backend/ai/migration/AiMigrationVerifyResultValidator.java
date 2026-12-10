@@ -15,18 +15,20 @@ import java.nio.file.LinkOption;
  * 输入容器退出结果（timedOut/mergedOutput）与 output/verify/verify_result.json，
  * 输出 {@link Verdict} 供 {@link AiMigrationVerifyRuntime} 驱动终态回写。
  *
- * <p>判定表（逐字实现 brief）：
+ * <p>判定表（逐字实现 brief，修订：结论文件优先——stdout 缓冲截断不再吞掉真实结论）：
  * <pre>
+ * verify_result.json 可解析且 status ∈ {PASS, PARTIAL}  → SUCCEEDED（**权威通道**，stdout 尾行形态不参与判定；
+ *                                                        roundsExceeded = 任一 target.reflow.rounds > 5）
+ *   （否则按 stdout 合同行判定：）
  * contractLine = mergedOutput 逆序最后一个非空行（strip 后判定，尾随空格不算 FAIL——Task 3 审查 F3）
  * timedOut                                       → FAILED / AI_MIGRATION_VERIFY_TIMED_OUT（不可重试）
  * contractLine == null                           → FAILED / AI_MIGRATION_VERIFY_INTERRUPTED（可重试，不进 NON_RETRYABLE）
  * contractLine == "DONE"：json 缺失/坏 JSON/status=FAIL
  *                                                → FAILED / AI_MIGRATION_VERIFY_OUTPUT_INVALID（不可重试）
- *               json.status ∈ {PASS, PARTIAL}    → SUCCEEDED（roundsExceeded = 任一 target.reflow.rounds > 5）
  * contractLine startsWith "FAIL:"                → FAILED / AI_MIGRATION_VERIFY_OUTPUT_INVALID（不可重试，
  *                                                  failureReason 保留合同行原文；前置类/REFLOW 类重跑结果相同）
  * 其余杂行                                       → FAILED / AI_MIGRATION_VERIFY_OUTPUT_INVALID（破坏输出合同）
- * 杂行为 pi 事件流形态（可解析 JSON 且含 assistantMessageEvent）
+ * 杂行为 pi 事件流形态（可解析 JSON 且含 assistantMessageEvent / toolCallId / toolName）
  *                                                → FAILED / AI_MIGRATION_VERIFY_INTERRUPTED（可重试，
  *                                                  summary.finalLine 记前 200 字符——端点断流场景）
  * </pre>
@@ -67,16 +69,28 @@ public final class AiMigrationVerifyResultValidator {
     }
 
     public Verdict validate(int exitCode, boolean timedOut, String mergedOutput, Path verifyResultJson) {
-        String finalLine = contractLine(mergedOutput);
+        // 超时是硬事实（容器超时=执行不完整），不被结论文件覆盖：timedOut 分支保持最前
         if (timedOut) {
-            return new Verdict(false, finalLine, null, false, 0, 0, 0, 0, false,
+            String timeoutLine = contractLine(mergedOutput);
+            return new Verdict(false, truncate(timeoutLine, SUMMARY_FINAL_LINE_MAX), null, false, 0, 0, 0, 0, false,
                     TaskErrorCode.AI_MIGRATION_VERIFY_TIMED_OUT);
         }
+        // 结构化结论文件优先于 stdout 尾行（spec §5.7 主通道）：stdout 是 pi --mode json 事件流+人类可读
+        // 叙述的混合体，事件流超 stdout 缓冲被截断时 DONE 合同行不可见——此时结论文件是唯一可信权威。
+        // 存在且可解析且 status ∈ {PASS, PARTIAL} → 无论 stdout 尾行形态（杂行/截断/缺 DONE）一律成功。
+        JsonNode conclusion = readVerifyResult(verifyResultJson);
+        String conclusionStatus = conclusion == null ? null
+                : conclusion.path("status").asText(null);
+        if ("PASS".equals(conclusionStatus) || "PARTIAL".equals(conclusionStatus)) {
+            return judgeDoneFromConclusion(conclusion, conclusionStatus);
+        }
+        String finalLine = contractLine(mergedOutput);
         if (finalLine == null) {
             // 容器被中途终止（429 类中断重跑场景）：无合同行不可判成功；可重试
             return new Verdict(false, null, null, false, 0, 0, 0, 0, false, INTERRUPTED);
         }
         if ("DONE".equals(finalLine)) {
+            // stdout 说 DONE 但结论文件缺失/坏 JSON/status=FAIL/非 PASS|PARTIAL → 结论文件矛盾，不可重试
             return judgeDone(finalLine, verifyResultJson);
         }
         // 端点断流（冒烟实测 rch-eco-tool-glm）：pi 进程中途死，stdout 最后可见行是半截 pi
@@ -91,6 +105,30 @@ public final class AiMigrationVerifyResultValidator {
         // errorCode 统一收敛为注册常量（Task 3 审查 F2）。
         // 非 DONE/FAIL: 的杂行同样合同破坏：原文留诊断、错误码走注册形态。
         return new Verdict(false, finalLine, null, false, 0, 0, 0, 0, false, finalLine);
+    }
+
+    /** 从已解析的结论 JSON（PASS/PARTIAL 已验）聚合 Verdict；rounds>5 触发 roundsExceeded 告警。 */
+    private Verdict judgeDoneFromConclusion(JsonNode verifyResult, String status) {
+        boolean partial = verifyResult.path("partial").asBoolean(false);
+        int targetCount = 0;
+        int passed = 0;
+        int failed = 0;
+        int skipped = 0;
+        boolean roundsExceeded = false;
+        for (JsonNode target : verifyResult.path("targets")) {
+            targetCount++;
+            JsonNode caseStats = target.get("caseStats");
+            if (caseStats != null && caseStats.isObject()) {
+                passed += caseStats.path("passed").asInt(0);
+                failed += caseStats.path("failed").asInt(0);
+                skipped += caseStats.path("skipped").asInt(0);
+            }
+            if (target.path("reflow").path("rounds").asInt(0) > REFLOW_ROUNDS_LIMIT) {
+                roundsExceeded = true;
+            }
+        }
+        return new Verdict(true, "DONE", status, partial, targetCount, passed, failed, skipped,
+                roundsExceeded, null);
     }
 
     /** DONE 合同分支：verify_result.json 存在可解析且 status ∈ {PASS, PARTIAL} 才判成功。 */
