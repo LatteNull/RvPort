@@ -1,129 +1,11 @@
 @use '../../../../styles/mixins' as type;
 
-.projectActions,
-.actions {
+.projectActions {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
 
-.projectActions .createButton {
-  width: 80px;
-}
-
-.actions {
-  flex-wrap: wrap;
-}
-
-.modalFooter {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px 24px;
-  text-align: start;
-
-  .actions {
-    margin-inline-start: auto;
-  }
-}
-
-.reminder {
-  color: var(--ant-color-text-secondary);
-  font-size: var(--ant-font-size-sm);
-}
-
-.finishHeading {
-  display: grid;
-  justify-items: center;
-  gap: 18px;
-  padding: 32px 24px 0;
-  background: radial-gradient(ellipse at 50% 0%, var(--ant-color-primary-bg), transparent 73%);
-  color: var(--ant-color-text);
-  font-size: var(--ant-font-size-heading-3);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.finishMark {
-  display: grid;
-  width: 54px;
-  height: 54px;
-  place-items: center;
-  border: 3px solid var(--ant-color-bg-container);
-  border-radius: 50%;
-  color: var(--ant-color-primary);
-  background: var(--ant-color-primary-bg);
-  box-shadow:
-    0 0 0 2px var(--ant-color-primary-border),
-    0 0 0 7px var(--ant-color-primary-bg);
-  font-size: 24px;
-}
-
-.finishBody {
-  padding: 8px 32px 22px;
-  text-align: center;
-
-  > p {
-    @include type.body-text;
-    margin: 0;
-    color: var(--ant-color-text-secondary);
-    text-wrap: pretty;
-  }
-}
-
-.finishActions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 22px;
-
-  button {
-    min-width: 112px;
-    height: 36px;
-    border-radius: var(--ant-border-radius-lg);
-  }
-}
-
-.roadmap {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
-  gap: 12px;
-  margin: 20px 0 0;
-  padding: 14px 16px;
-  border-radius: var(--ant-border-radius-lg);
-  background: var(--ant-color-fill-quaternary);
-  list-style: none;
-
-  li {
-    position: relative;
-
-    &:not(:last-child)::after {
-      position: absolute;
-      inset: 12px -6px auto 32px;
-      height: 1px;
-      background: var(--ant-color-primary-border);
-      content: '';
-    }
-  }
-
-  .order {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    margin-bottom: 6px;
-    border-radius: 50%;
-    background: var(--ant-color-primary-bg-hover);
-    color: var(--ant-color-primary-text);
-  }
-
-  p {
-    @include type.helper-text;
-    margin: 2px 0 0;
-    color: var(--ant-color-text-secondary);
+  .createButton {
+    width: 80px;
   }
 }
 
@@ -215,11 +97,6 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.welcomeLead {
-  @include type.body-text;
-  margin: 0;
 }
 
 .stageHeading {
