@@ -24,6 +24,9 @@ public class ExecutorContainerService {
 
     private static final Logger log = LoggerFactory.getLogger(ExecutorContainerService.class);
     private static final int OUTPUT_LIMIT_CHARS = 64 * 1024;
+    /** stdout 缓冲上限：pi --mode json 事件流常超 256KB（冒烟实测 DONE 合同行被截断后
+     *  被误判 OUTPUT_INVALID——验证结论在截掉的部分），1MB 覆盖实测最大 311KB 并留余量。 */
+    private static final int STDOUT_SINK_LIMIT_CHARS = 1024 * 1024;
 
     private final ExecutorContainerProperties properties;
     private final DockerCli cli;
@@ -419,8 +422,8 @@ public class ExecutorContainerService {
                     while ((count = reader.read(chunk)) != -1) {
                         String text = new String(chunk, 0, count);
                         synchronized (sink) {
-                            if (sink.length() < 4 * OUTPUT_LIMIT_CHARS) {
-                                sink.append(text,0,Math.min(text.length(),4*OUTPUT_LIMIT_CHARS-sink.length()));
+                            if (sink.length() < STDOUT_SINK_LIMIT_CHARS) {
+                                sink.append(text,0,Math.min(text.length(),STDOUT_SINK_LIMIT_CHARS-sink.length()));
                             }
                         }
                         if (lineSink != null) {

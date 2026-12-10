@@ -152,11 +152,16 @@ public final class AiMigrationVerifyResultValidator {
             return false;
         }
         try {
-            return mapper.readTree(line).has("assistantMessageEvent");
+            JsonNode tree = mapper.readTree(line);
+            // pi 事件流全形态：assistantMessageEvent（assistant 消息类）或
+            // toolCallId/toolName（工具执行类，如 tool_execution_end）——输出截断吞掉
+            // DONE 合同行时，尾部残行是这两类之一（冒烟实测两种都出现过）
+            return tree.has("assistantMessageEvent") || tree.has("toolCallId") || tree.has("toolName");
         } catch (JacksonException truncated) {
             // 半截 JSON 本就解析不完整（冒烟实测形态）：退化为原文标记扫描，仍要求
             // pi 专属事件键在场，普通 JSON 杂行（{"foo":1}）不误判
-            return line.contains("\"assistantMessageEvent\"");
+            return line.contains("\"assistantMessageEvent\"")
+                    || line.contains("\"toolCallId\"") || line.contains("\"toolName\"");
         }
     }
 
