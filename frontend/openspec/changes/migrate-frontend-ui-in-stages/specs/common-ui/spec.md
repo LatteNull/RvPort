@@ -1,5 +1,15 @@
 ## ADDED Requirements
 
+### Requirement: 新增 UI 组件独立于 Ant Design
+
+本期新增 UI 组件 SHALL 能在仅加载 RvPort 主题的页面中使用。组件的实现、公开接口与样式 SHALL NOT 依赖 antd 的组件、类型、Provider、样式表、CSS 变量或 DOM 类名。
+
+#### Scenario: 同一组件用于已有页面和独立页面
+
+- **WHEN** 已有 antd 页面和仅使用 RvPort 主题的页面呈现同一新增组件
+- **THEN** 两处 SHALL 使用相同的组件属性与事件接口，已有页面所需的 antd 类型转换或主题映射 SHALL 留在宿主层
+- **AND** 独立页面 SHALL 在无 antd Provider 和样式的情况下呈现可读内容、可见焦点并支持组件原有交互
+
 ### Requirement: 文件差异共用只读渲染器
 
 前端 SHALL 通过共享的 Pierre Diffs 组件展示来自补丁、服务端变更块和两份完整文件的差异。渲染器 SHALL 保持原始路径、双侧行号、未返回区间、增删方向和换行语义。
