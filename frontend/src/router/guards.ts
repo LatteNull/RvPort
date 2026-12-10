@@ -18,11 +18,8 @@ async function getSessionUser() {
     return await useAuthStore.getState().ensureSession()
   } catch (error) {
     if (generation !== getAuthGeneration()) return useAuthStore.getState().user
-    if (
-      !(error instanceof AuthRequiredError) &&
-      !(isAxiosError(error) && error.response?.status === 401)
-    )
-      throw error
+    if (error instanceof AuthRequiredError) return null
+    if (!(isAxiosError(error) && error.response?.status === 401)) throw error
     useAuthStore.getState().logout()
     return null
   }

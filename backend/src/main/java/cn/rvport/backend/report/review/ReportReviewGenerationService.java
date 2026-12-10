@@ -160,7 +160,8 @@ public class ReportReviewGenerationService {
         var basis=new LinkedHashMap<String,Object>();basis.put("sourceRevisionId",selected.sourceRevisionId());basis.put("selectionToken",selected.contextHash());
         inputBudget.put("basis",basis);inputBudget.put("items",aiCount);inputBudget.put("materializedBytes",null);
         inputBudget.put("limits",aiBudget);inputBudget.put("protocol",ReportAiBudget.PROTOCOL);result.put("inputBudget",inputBudget);
-        result.put("sourceBaseline",baseline);result.put("sourceWorkspace",sourceWorkspaces.facts(project,actor));
+        var workspace=sourceWorkspaces.facts(project,actor);
+        result.put("sourceBaseline",baseline);result.put("sourceWorkspace",workspace);
         result.put("aiBlockers",blockers); result.put("generationInProgress",reviews.activeGeneration(project));
         result.put("sources",selected.sources().stream().map(source->{
             Map<String,Object> value=new LinkedHashMap<>(); value.put("type",source.type()); value.put("available",source.available());
@@ -172,7 +173,7 @@ public class ReportReviewGenerationService {
             if("MEMORY_ORDER_FINDING".equals(source.type())) value.put("dischargedCount",source.execution().getOrDefault("dischargedCount",0));
             value.put("candidateCount",count); value.put("inheritedExcludedCount",skipped); value.put("aiInputCount",count-skipped); return value;
         }).toList());
-        result.putAll(reportFacts(project, selected));
+        result.putAll(reportFacts(project, selected, workspace));
         return result;
     }
 
@@ -189,15 +190,18 @@ public class ReportReviewGenerationService {
         access.requireProjectAccess(project,actor,admin);
         var selected=policy.current(project);
         if(requestedSource!=null && !requestedSource.equals(selected.sourceRevisionId())) throw conflict("REPORT_CONTEXT_CHANGED");
-        var result=reportFacts(project,selected);
+        var workspace=sourceWorkspaces.facts(project,actor);
+        var result=reportFacts(project,selected,workspace);
         result.put("sourceRevisionId",selected.sourceRevisionId());
-        result.put("sourceWorkspace",sourceWorkspaces.facts(project,actor));
+        result.put("sourceWorkspace",workspace);
         return result;
     }
-    private Map<String,Object> reportFacts(UUID project, ReportInputSelectionPolicy.Selection selected) {
+    private Map<String,Object> reportFacts(UUID project, ReportInputSelectionPolicy.Selection selected, Map<String,Object> workspace) {
         Map<String,Object> result=new LinkedHashMap<>();
         var base = regenerationBase(project,selected);
-        UUID current = base!=null && base.contextHash().equals(selected.contextHash()) ? base.reportId() : null;
+        boolean currentBaseline=cn.rvport.backend.source.baseline.SourceBaselineEligibility.preservesResults(workspace)
+                && Objects.equals(Objects.toString(selected.sourceRevisionId(),null),Objects.toString(workspace.get("baselineRevisionId"),null));
+        UUID current = currentBaseline && base!=null && base.contextHash().equals(selected.contextHash()) ? base.reportId() : null;
         result.put("regenerationBaseReportId",base==null?null:base.reportId());
         result.put("regenerationBaseDraftVersion",base==null?null:base.version());
         var latest=reviews.latestGeneration(project);

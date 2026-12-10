@@ -40,6 +40,8 @@ class SourceChainIndex:
         self.outgoing = defaultdict(list)
         self.scoped_incoming = defaultdict(list)
         self.scoped_outgoing = defaultdict(list)
+        self.branch_incoming = defaultdict(list)
+        self.branch_outgoing = defaultdict(list)
         self.macro_files = defaultdict(set)
         self.evidence_nodes = {identifier: "e:" + identifier for identifier, evidence in snapshot.evidence.items() if evidence.location}
         facts = getattr(snapshot, "facts", {})
@@ -78,6 +80,11 @@ class SourceChainIndex:
                 if left == right:
                     continue
                 arc = Arc(left, right, _KINDS[relation.kind], (relation.id,))
+                branch = relation.metadata.get('branchSelection')
+                if branch:
+                    self.branch_incoming[branch['evidenceId'], right].append(arc)
+                    self.branch_outgoing[branch['evidenceId'], left].append(arc)
+                    continue
                 self.incoming[right].append(arc)
                 self.outgoing[left].append(arc)
                 invocation = effect['invocationId'] if effect else None
@@ -98,10 +105,12 @@ class SourceChainIndex:
         macro_files = self.macro_files.get((invocation, configuration), set()) - {None}
 
         def adjacent(node, incoming):
+            branches = self.branch_incoming if incoming else self.branch_outgoing
+            own = chain.from_iterable(branches.get((eid, node), ()) for eid in {anchor, invocation} if eid)
             if not invocation:
-                return (self.incoming if incoming else self.outgoing).get(node, ())
+                return chain((self.incoming if incoming else self.outgoing).get(node, ()), own)
             scoped = self.scoped_incoming if incoming else self.scoped_outgoing
-            return chain(scoped.get((None, node), ()), scoped.get((invocation, node), ()))
+            return chain(scoped.get((None, node), ()), scoped.get((invocation, node), ()), own)
 
         def applicable(arc):
             if invocation:

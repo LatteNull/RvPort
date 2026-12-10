@@ -1,0 +1,11 @@
+{
+  "kind": "FloatingPointDualIndependentOracle",
+  "schema_version": "1.0",
+  "review": "按 C 表达式、双端类型与固定参数/库合同独立确定；禁止根据 observed 改写预期。负例无候选时单独报告，不作为 supported recall 的命中。",
+  "rules": ["long-double-abi", "fma-contraction", "x87-excess-precision", "unsafe-fp-optimization", "floating-environment", "mixed-precision-conversion", "fragile-fp-comparison", "reduction-reassociation", "math-library-variance"],
+  "positive_indices": [0, 1, 2, 3, 4, 5],
+  "negative_indices": [0, 1, 2, 3, 4, 5],
+  "unknown_scenarios": ["missing-target", "missing-source", "unmapped-revision"],
+  "expected": {"positive": "matched", "negative": "not_matched", "unknown": "unknown"},
+  "gates": {"strict_precision": 0.9, "strict_recall": 0.9, "exact": 0.95, "lifecycle_exact": 1.0}
+}

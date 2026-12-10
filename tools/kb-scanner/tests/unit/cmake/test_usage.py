@@ -64,3 +64,32 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(1,len(bindings))
         self.assertFalse(bindings[0]['proven'])
         self.assertTrue(any(r.metadata['selectionStatus']=='unknown' for r in effective(result)))
+
+    def test_include_directories_are_ordered_per_target_and_transitive(self):
+        raw=project(c('add_library','lib','src/lib.cpp'),c('add_executable','app','src/app.cpp',line=2),
+            c('target_include_directories','lib','PRIVATE','private','PUBLIC','include','INTERFACE','client',line=3),
+            c('target_link_libraries','app','PRIVATE','lib',line=4))
+        bindings={r.metadata['sourceChain']['target']:r.metadata['sourceChain'] for part in bind_usage(raw).values()
+                  for r in part.records if r.metadata.get('sourceChain',{}).get('role')=='recipe'}
+        self.assertEqual(['private','include'],[d['path'] for d in bindings['lib']['includeDirectories']])
+        self.assertEqual(['include','client'],[d['path'] for d in bindings['app']['includeDirectories']])
+        self.assertTrue(all(d['key'] for d in bindings['app']['includeDirectories']))
+        raw=project(c('add_library','lib','src/lib.cpp'),c('target_include_directories','lib','PRIVATE','${UNKNOWN}','include',line=2))
+        binding=next(r.metadata['sourceChain'] for p in bind_usage(raw).values() for r in p.records
+                     if r.metadata.get('sourceChain',{}).get('role')=='recipe')
+        self.assertIsNone(binding['includeDirectories'][0]['path'])
+
+    def test_own_include_precedes_earlier_dependency_and_unknown_order_stops_proof(self):
+        raw=project(c('add_library','lib','lib.cpp'),c('add_library','app','app.cpp',line=2),
+            c('target_include_directories','lib','PUBLIC','dependency',line=3),
+            c('target_include_directories','app','PRIVATE','own',line=4),
+            c('target_link_libraries','app','PRIVATE','lib',line=5))
+        recipe=next(r.metadata['sourceChain'] for p in bind_usage(raw).values() for r in p.records
+                    if r.metadata.get('sourceChain',{}).get('source')=='app.cpp')
+        self.assertEqual(['own','dependency'],[d['path'] for d in recipe['includeDirectories']])
+        for modifier in ('BEFORE','AFTER','SYSTEM'):
+            raw=project(c('add_library','a','a.cpp'),
+                c('target_include_directories','a',modifier,'PRIVATE','inc',line=2))
+            recipe=next(r.metadata['sourceChain'] for r in bind_usage(raw)['CMakeLists.txt'].records
+                        if r.metadata.get('sourceChain',{}).get('role')=='recipe')
+            self.assertTrue(all(d['path'] is None for d in recipe['includeDirectories']))

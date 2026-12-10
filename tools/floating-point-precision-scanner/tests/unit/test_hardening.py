@@ -108,6 +108,7 @@ def test_budget_coordinator_wall_and_logical_limits() -> None:
 
 def test_budget_cpu_memory_sampling_and_remaining(monkeypatch: pytest.MonkeyPatch) -> None:
     assert budget_module.resource_limits_supported() is (os.name != "nt")
+
     class Usage:
         ru_maxrss = 4
         ru_utime = 1.0
@@ -606,9 +607,7 @@ def test_benchmark_runner_generates_workload_and_uses_semantic_projection(
     assert len(request["input"]["translation_units"]) == 2
     assert (tmp_path / "unit-0000.c").read_text(encoding="utf-8").count("\n") == 2
     result = failure_result_v2("benchmark", "complete", [])
-    projection = benchmark_runner._semantic_projection(
-        result
-    )
+    projection = benchmark_runner._semantic_projection(result)
     assert projection == {
         "schemaVersion": "2.0",
         "status": "complete",
@@ -832,9 +831,7 @@ def test_application_hardening_cache_file_budget_and_diagnostic_limit(
     corrupted = ApplicationScanner(frontend).scan(cached)
     runtime = corrupted["extensions"]["org.rvport.floating-point-scanner.runtime"]
     assert runtime["cache"]["corrupt"] >= 1
-    assert any(
-        item["code"] == "cache_entry_corrupt" for item in corrupted["diagnostics"]
-    )
+    assert any(item["code"] == "cache_entry_corrupt" for item in corrupted["diagnostics"])
 
     monkeypatch.setattr(
         application_module.AnalysisCache,
@@ -931,9 +928,7 @@ def test_application_bitcode_cache_hits_and_publish_failures(
     assert recovered["scan"]["status"] == "complete"
     runtime = recovered["extensions"]["org.rvport.floating-point-scanner.runtime"]
     assert runtime["cache"]["corrupt"] >= 2
-    assert any(
-        item["code"] == "cache_entry_corrupt" for item in recovered["diagnostics"]
-    )
+    assert any(item["code"] == "cache_entry_corrupt" for item in recovered["diagnostics"])
 
     failed_request, _, _ = add_bitcode_artifact_set(make_request(tmp_path / "failed"))
     failed_request["schema_version"] = "1.4"

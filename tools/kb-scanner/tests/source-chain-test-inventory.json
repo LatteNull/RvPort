@@ -43,7 +43,10 @@
     ],
     "kb_scanner/analyzers/macro_session.py": [
       "tests.unit.test_macro_session",
-      "tests.unit.test_build_macro_binding"
+      "tests.unit.test_build_macro_binding",
+      "tests.unit.test_branch_selection",
+      "tests.unit.test_architecture_constraints",
+      "tests.unit.test_known_headers"
     ],
     "kb_scanner/analyzers/macro_effects.py": [
       "tests.unit.test_macro_effects"
@@ -226,7 +229,8 @@
       "tests.unit.cmake.test_values"
     ],
     "kb_scanner/frontends/build/cmake/project.py": [
-      "tests.unit.cmake.test_project"
+      "tests.unit.cmake.test_project",
+      "tests.unit.cmake.test_continuation"
     ],
     "kb_scanner/frontends/build/cmake/usage.py": [
       "tests.unit.cmake.test_macro_conflicts",
@@ -263,7 +267,8 @@
     "kb_scanner/classifiers/policy.py": [
       "tests.unit.test_function_multiversion_pipeline",
       "tests.unit.autoconf.test_graph",
-      "tests.unit.classification_assessment"
+      "tests.unit.classification_assessment",
+      "tests.unit.cmake.test_graph"
     ],
     "kb_scanner/frontends/build/autoconf/syntax.py": [
       "tests.unit.autoconf.test_syntax_values"
@@ -292,11 +297,13 @@
     ],
     "kb_scanner/detectors/build_selection.py": [
       "tests.unit.autoconf.test_graph",
-      "tests.unit.build_selection"
+      "tests.unit.build_selection",
+      "tests.unit.cmake.test_graph"
     ],
     "kb_scanner/projection/v2/suggestions.py": [
       "tests.unit.test_function_multiversion_pipeline",
-      "tests.unit.schema_v2_projection.test_suggestions"
+      "tests.unit.schema_v2_projection.test_suggestions",
+      "tests.unit.cmake.test_graph"
     ],
     "kb_scanner/projection/v2/projector.py": [
       "tests.unit.schema_v2_projection.test_projector",
@@ -343,14 +350,16 @@
       "tests.unit.autoconf.test_projection",
       "tests.unit.schema_v2_projection",
       "tests.unit.test_source_evidence_chain",
-      "tests.unit.candidate_semantics.test_projection"
+      "tests.unit.candidate_semantics.test_projection",
+      "tests.unit.test_branch_selection_projection"
     ],
     "kb_scanner/projection/v2/context.py": [
       "tests.unit.schema_v2_projection.test_source_context"
     ],
     "kb_scanner/projection/v2/mapper.py": [
       "tests.unit.autoconf.test_projection",
-      "tests.unit.schema_v2_projection.test_finding_mapper"
+      "tests.unit.schema_v2_projection.test_finding_mapper",
+      "tests.unit.test_branch_selection_projection"
     ],
     "kb_scanner/projection/v2/models.py": [
       "tests.unit.schema_v2_projection.test_models"
@@ -418,6 +427,39 @@
     ],
     "kb_scanner/frontends/build/goreleaser.py": [
       "tests.unit.test_python_frontend"
+    ],
+    "kb_scanner/analyzers/branch_selection.py": [
+      "tests.unit.test_branch_selection",
+      "tests.unit.test_architecture_constraints",
+      "tests.unit.test_known_headers"
+    ],
+    "kb_scanner/classifiers/branch_selection.py": [
+      "tests.unit.test_branch_selection"
+    ],
+    "kb_scanner/frontends/build/cmake/flow.py": [
+      "tests.unit.cmake.test_continuation"
+    ],
+    "kb_scanner/projection/v2/branch_selection.py": [
+      "tests.unit.test_branch_selection_projection",
+      "tests.unit.test_known_headers"
+    ],
+    "tools/test_branch_selection_scale.py": [
+      "tests.unit.test_branch_selection_scale"
+    ],
+    "kb_scanner/analyzers/architecture_constraints.py": [
+      "tests.unit.test_architecture_constraints"
+    ],
+    "kb_scanner/projection/candidates.py": [
+      "tests.unit.test_candidate_selection"
+    ],
+    "kb_scanner/normalization/known_headers.py": [
+      "tests.unit.test_known_headers"
+    ],
+    "kb_scanner/projection/input_scope.py": [
+      "tests.unit.test_input_scope"
+    ],
+    "kb_scanner/analyzers/test_selection.py": [
+      "tests.unit.classification_assessment.test_test_analysis"
     ]
   },
   "boundaryPolicy": "Native C/C++, Make, retained Bash adapters, RPM shell and Autoconf syntax parsing use fakes in isolated unit runs. Real grammar and CLI scans run separately as components; no project command is executed.",

@@ -7,15 +7,15 @@
 ## Requirements
 
 ### Requirement: 推荐必须依据当前有效主线且独立于阶段展示顺序
-后端 SHALL 基于项目基础配置、源码管理、知识库扫描、结果评估和迁移修复的当前有效事实计算 overview 的 `workflow.recommendedStageId`，MUST NOT 通过展示数组首个 RUNNING、BLOCKED 或可执行元素确定推荐。推荐 SHALL 表达导航焦点，阶段执行遵守各自权限和 readiness；源码管理资格包含受管理基线稳定性。节点和推荐 SHALL 使用同一源码及输入身份，历史任务成功不得替代当前节点完成。
+后端 SHALL 基于项目基础配置、源码管理、知识库扫描、结果评估和迁移修复的当前有效事实计算 overview 的 `workflow.recommendedStageId`，MUST NOT 通过展示数组首个 RUNNING、BLOCKED 或可执行元素确定推荐。推荐 SHALL 表达导航焦点，阶段执行遵守各自权限和 readiness；源码管理资格包含受管理基线稳定性。节点和推荐 SHALL 使用同一源码及输入身份，历史任务成功不得替代当前节点完成。仅编辑租约导致的执行阻塞 MUST NOT 被当成已确认基线结果失效。项目及源码有效且无待确认提交/恢复阻塞时，匹配当前输入的活动 AI 迁移 SHALL 优先于报告复核与确认状态、清单分流和支线任务，推荐 ai-migration。
 
 #### Scenario: 结果评估与专项分析同时就绪
-- **WHEN** 基线 READY、普通报告生成条件已满足且浮点精度、强弱内存序或依赖分析也可执行
+- **WHEN** 基线 READY、没有当前有效的活动 AI 迁移、普通报告生成条件已满足且浮点精度、强弱内存序或依赖分析也可执行
 - **THEN** 推荐 SHALL 为 report，任意调整 `workflow.stages` 顺序后结果 SHALL 相同
 - **AND** 各分析的真实状态和 canStart SHALL 保持不变
 
 #### Scenario: 支线正在运行
-- **WHEN** 基线 READY、当前报告已就绪且支线分析或前置 x86 构建处于排队或运行状态
+- **WHEN** 基线 READY、没有当前有效的活动 AI 迁移、当前报告已就绪且支线分析或前置 x86 构建处于排队或运行状态
 - **THEN** 推荐 SHALL 为 report，匹配当前输入的支线运行状态 SHALL 在其节点与任务中保留；历史输入上的运行 SHALL 保留于任务事实，不抢占当前节点
 
 #### Scenario: 项目尚无有效源码
@@ -23,14 +23,29 @@
 - **THEN** 推荐 SHALL 为 assets，不因环境缺失或支线任务抢占
 
 #### Scenario: 已有源码但尚无报告输入
-- **WHEN** 项目基础配置和活动源码有效、基线 READY 且不存在满足报告生成条件的有效输入
+- **WHEN** 项目基础配置和活动源码有效、基线 READY、没有当前有效的活动 AI 迁移且不存在满足报告生成条件的有效输入
 - **THEN** 推荐 SHALL 为 kb，并保留其实际可执行、运行或阻塞事实
 - **AND** MUST NOT 绕过扫描自身语言、工具或配置校验，不新增 x86 硬前置
 
 #### Scenario: 修复提交等待基线确认
-- **WHEN** 项目基础配置有效且工作区为 BASELINE_PENDING、EDITING 或 RECOVERY_REQUIRED，即使仍有可读报告和运行中支线
-- **THEN** 推荐 SHALL 为 assets，返回对应源码动作和双语原因，四类扫描与报告的 canStart SHALL 与统一门禁一致，节点 SHALL 根据当前有效性投影，不保留旧 DONE 冒充当前完成
+- **WHEN** 项目基础配置有效且登记的项目 head 与 baseline 不同，或工作区为 RECOVERY_REQUIRED，即使仍有可读报告和运行中支线
+- **THEN** 推荐 SHALL 为 assets，返回对应源码动作和双语原因；只有实际不同的已发布提交才表达待确认基线，EDITING/RECOVERY_REQUIRED 中 canConfirmBaseline SHALL 为 false，恢复导航 MUST NOT 伪装成确认新基线，四类扫描与报告的 canStart SHALL 与统一门禁一致，节点 SHALL 根据当前有效性投影，不保留旧 DONE 冒充当前完成
 - **AND** MUST NOT 伪造任务失败、构建成功、清单确认或新增 SKIPPED，后续构建验证和测试顺序不变
+
+#### Scenario: 迁移尚未领取编辑租约
+- **WHEN** 基线 READY 且匹配当前源码、基线及报告投影身份的迁移任务为 PENDING、QUEUED 或 RUNNING
+- **THEN** SHALL 推荐 ai-migration，保留原节点有效事实，不要求尚未创建的编辑会话
+- **AND** MUST NOT 因报告未确认或支线运行改推 report/assets，同一迁移仍受现有重复执行限制
+
+#### Scenario: 当前迁移编辑但尚未发布
+- **WHEN** 工作区 EDITING、登记 head 等于 baseline，且当前迁移持有经验证的有效自身会话
+- **THEN** SHALL 推荐 ai-migration，保留当前基线有效结果并禁用冲突新动作
+- **AND** hasPendingBaseline 和 canConfirmBaseline SHALL 为 false，不提示确认不存在的新版本
+
+#### Scenario: 无活动迁移的纯编辑占用
+- **WHEN** 工作区 EDITING、head 等于 baseline，但会话为人工编辑或原任务已终态/身份失效
+- **THEN** SHALL 推荐 manual 作为修复查看入口并说明编辑或等待释放，不伪造 AI RUNNING
+- **AND** SHALL 保留有效基线结果、禁止冲突动作，不推荐确认新基线
 
 ### Requirement: 主线优先级不得成为新的执行硬前置
 系统 SHALL 保留知识库、内存序、浮点等分析的独立执行条件；依赖分析 SHALL 继续要求有效 x86 构建结果。报告就绪 SHALL 复用现有输入选择策略，不新增 KB、x86 或全部支线完成条件。
@@ -48,7 +63,7 @@
 - **THEN** 后端 SHALL 继续执行其原有权限及 readiness 校验，不新增 recommendedStageId 必须等于请求阶段的限制
 
 ### Requirement: 报告生成事实与人工复核和清单确认必须分别表达
-overview SHALL 提供当前报告复核摘要并复用当前清单资格判断。报告生成 DONE MUST NOT 等价于人工复核、清单确认或修复完成。
+overview SHALL 提供当前报告复核摘要并复用当前清单资格判断。报告生成 DONE MUST NOT 等价于人工复核、清单确认或修复完成。以下报告/清单推荐场景 SHALL 在不存在优先的当前有效活动 AI 迁移且无源码安全阻塞时适用；优先迁移不改变真实复核摘要。
 
 #### Scenario: 待复核和首次未确认
 - **WHEN** 当前有效报告生成成功且有待复核条目，或待复核为零但尚未手动确认
@@ -145,10 +160,21 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 - **AND** assets SHALL 提示确认基线，确认资格由 canConfirmBaseline 表达；不存在自动确认、新扫描或伪造失败
 - **AND** 当前不可用的分析字段 analysisStatus/analysisComplete SHALL 为 null，旧结果详情完整性原值保留
 
-#### Scenario: 编辑与恢复
-- **WHEN** 工作区为 EDITING 或 RECOVERY_REQUIRED
-- **THEN** 分析、报告和新修复 SHALL 为 PENDING 且不可开始，返回 SOURCE_WORKSPACE_EDITING 或 SOURCE_WORKSPACE_RECOVERY_REQUIRED；assets SHALL 分别为 PENDING 或 BLOCKED
-- **AND** 唯一经固定输入及有效写会话验证的本轮 AI 迁移可在自身 EDITING 时为 RUNNING，该例外 MUST NOT 开放新的任务创建
+#### Scenario: 无新提交的编辑占用
+- **WHEN** 工作区 EDITING、已登记 head 等于 baseline 且基线身份可信
+- **THEN** assets SHALL 保留 DONE；四类分析和报告 SHALL 保留各域当前有效状态、analysisStatus/analysisComplete、reportReview 和 currentFixList 的真实资格，不能仅因编辑占用重置
+- **AND** 新扫描、报告及冲突修复 canStart SHALL 为 false，返回 SOURCE_WORKSPACE_EDITING 及中英说明；assets 不提示确认新基线
+- **AND** 只有经固定输入及有效自身会话验证的 AI 迁移可为 RUNNING；缺失或失效结果 MUST NOT 由历史成功补齐
+
+#### Scenario: 已有候选提交上继续编辑
+- **WHEN** 工作区 EDITING 且登记 head 已不同于 baseline
+- **THEN** SHALL 保留 hasPendingBaseline=true 和既有候选门禁，不恢复旧结果为当前完成
+- **AND** SHALL 推荐 assets，但 canConfirmBaseline=false，说明先结束编辑再确认；放弃本次编辑不得删除此前候选
+
+#### Scenario: 工作区需要恢复
+- **WHEN** 工作区 RECOVERY_REQUIRED
+- **THEN** assets SHALL 为 BLOCKED；受影响分析、报告及新修复 SHALL 为 PENDING 且不可开始，返回 SOURCE_WORKSPACE_RECOVERY_REQUIRED，禁止确认
+- **AND** hasPendingBaseline SHALL 依据持久 head/base 比较，不能因恢复状态凭空产生候选或吞掉已登记提交
 
 #### Scenario: 尚未初始化与导入运行
 - **WHEN** 受管理工作区未初始化
@@ -171,16 +197,21 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 - **THEN** 报告 SHALL 按既有策略就绪，不能新增 KB、x86 或全部分析完成前置；原证据缺口和完整性 SHALL 保留
 
 #### Scenario: 当前报告与清单失效
-- **WHEN** 源码门禁或 Context 变化使旧报告不再适用当前流程
+- **WHEN** 新提交待确认、新基线、恢复阻塞或真实 Context 变化使旧报告不再适用当前流程（不包括 head 等于 baseline 的纯编辑占用）
 - **THEN** report SHALL 不因旧成功而 DONE，reportReview SHALL 不返回旧 CURRENT 摘要，currentFixList.available SHALL 为 false 并表达既有失效原因；固定历史报告和清单审计 SHALL 可读
 
 #### Scenario: 当前报告仍有效
-- **WHEN** 基线 READY 且当前报告输入有效
+- **WHEN** 基线 READY，或无待确认提交的 EDITING，且当前报告输入有效
 - **THEN** 报告生成完成、待复核、未确认、需重新确认、有效非空与空确认清单 SHALL 继续分别表达，不因本次状态修复自动确认或要求 AI 迁移使用确认清单
 
 #### Scenario: 放弃编辑或无源码变化
 - **WHEN** 编辑被放弃或有效操作未产生源码变更
 - **THEN** SHALL 根据实际工作区和各域既有有效性规则重新计算，不制造候选提交或强制重扫，不无条件恢复历史 DONE
+
+#### Scenario: 无源码变化但第五来源改变报告输入
+- **WHEN** NO_CHANGES 未产生新提交，但合法迁移结果成为第五类报告来源并改变当前 Context
+- **THEN** SHALL 按既有策略重新判定报告和确认资格，不强行保留旧 DONE/当前清单，不要求确认新源码基线
+- **AND** MUST NOT 因此次报告失效伪造扫描失败或强制重新扫描
 
 ### Requirement: 状态修复必须提供接口对接与独立质量证据
 后端 SHALL 保留 overview 和项目事件的现有路由，提供双语字段合同、当前与历史区分及前端合并迁移节点说明；所有自有代码改动 SHALL 具有单元测试，整体及完整受影响模块行/分支覆盖率各至少 90%，包含未加载源码。
@@ -197,3 +228,31 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 #### Scenario: 大报告不造成聚合退化
 - **WHEN** 项目有至少 800 个复核项和大快照，查询 overview
 - **THEN** SHALL 使用轻量元数据及有界查询，不加载报告全文、完整条目、源码或 diff，不引入逐项重复快照提取；记录查询数量和耗时证据
+
+### Requirement: 执行阻塞与结果有效性必须跨读取接口分离
+后端 SHALL 统一 overview、四类分析与报告既有 readiness/latest 的输入身份与有效性语义。纯编辑占用 SHALL 限制新执行，不清空仍匹配已确认基线和 Context 的结果、完整性及复核摘要。推荐不是执行授权，currentFixList.available 不是修复启动许可；真正失效的数据 SHALL 继续返回既有失效语义。
+
+#### Scenario: 同基线编辑时读取
+- **WHEN** 有权限用户读取无新提交的 EDITING 项目 overview、readiness 和 latest
+- **THEN** 三者 SHALL 一致表达当前结果仍有效而新执行受阻，报告已确认/待复核等原事实保留
+- **AND** 不能仅以 canStart=false 将 CURRENT 变 STALE 或返回 REPORT_CONTEXT_CHANGED
+
+#### Scenario: 绕过页面直接发起任务
+- **WHEN** EDITING 期间直接请求新扫描、报告或冲突修复，包含显式旧 revision 的请求
+- **THEN** SHALL 按现有服务端门禁拒绝，不产生额外任务或绕过 Worker/发布身份校验
+- **AND** 查询不得写状态、触发 Agent、清理租约或发布恢复
+
+#### Scenario: 任务已终态但租约未释放
+- **WHEN** 发布前失败或取消的任务已终态、head 等于 baseline、编辑会话暂未清理
+- **THEN** SHALL 保留基线结果与临时执行阻塞，说明会话待释放，不展示 AI 正在执行或待确认新基线
+- **AND** 清理后 SHALL 按现有有效性重新推荐，不无条件改推源码管理
+
+#### Scenario: 非触发者与权限隔离
+- **WHEN** 其他有项目权限的用户查询同一编辑项目，或无权限账号请求读取
+- **THEN** 有权限用户 SHALL 看到同一真实导航和运行事实，新建资格继续按其个人配置判断；无权限账号 SHALL 被拒绝
+- **AND** MUST NOT 用仅触发者可见的 session 字段决定是否存在有效迁移，亦不得泄露隐藏会话/凭据
+
+#### Scenario: 一致性与查询成本
+- **WHEN** 并发发布/释放/确认或查询至少 800 复核项的大报告项目
+- **THEN** 单个响应 SHALL 是完整旧快照或完整新快照，仅查询有界身份和摘要，不加载报告全文、完整条目或 diff
+- **AND** 验收 SHALL 保存查询数量和耗时，沿用已有大快照性能约束

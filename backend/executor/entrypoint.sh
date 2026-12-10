@@ -1,7 +1,7 @@
 #!/bin/sh
 # RvPort AI 迁移执行器入口：
 #   /app 为 worker 挂载的迁移 workspace（input/ source/ baseline/ output/）。
-#   技能随镜像内置在 /root/.pi/agent/skills（构建时从 backend/executor/skills/ 复制，不挂载、目录可写）。
+#   技能在构建时从 SKILLS_REPO_URL 获取，内置于 /root/.pi/agent/skills（不挂载、目录可写）。
 #   迁移指令由环境变量 AI_MIGRATION_PROMPT_FILE 指向的文件传入（长 prompt 不走 argv）。
 #   退出码透传 pi；--mode json 使 stdout 为 ndjson 事件流（token/工具事件，
 #   worker 侧 PiEventStreamParser 解析），migration_result.json 仍由 pi 写 output/ 文件。

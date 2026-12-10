@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ...core import AssessmentSnapshot, WorkspaceSnapshot
 from .models import Finding, Summary
+from ..candidates import counts, EXTENSION
 
 
 class V2SummaryReducer:
@@ -10,9 +11,7 @@ class V2SummaryReducer:
         self._family = architecture_family
 
     def reduce(self, workspace: WorkspaceSnapshot, findings: tuple[Finding, ...], assessments: AssessmentSnapshot, *, input_complete: bool) -> Summary:
-        hints = sum(item.conclusion.severity == "info" for item in findings)
-        inactive = sum(item.conclusion.status == "inactive" for item in findings)
-        blocking = sum(item.conclusion.blocking for item in findings)
+        selected = counts(item.conclusion.model_dump() for item in findings)
         readiness = _readiness(assessments, findings, input_complete, self._family)
         status = "complete" if input_complete else "partial"
         reasons = () if input_complete else ("missing_input",)
@@ -21,9 +20,10 @@ class V2SummaryReducer:
             for item in findings
         ) if input_complete else None
         return Summary(
-            files=len(workspace.files), findings=len(findings), issues=len(findings) - hints, hints=hints,
-            blocking=blocking, portabilityGaps=gaps, inactiveOrGuarded=inactive,
+            files=len(workspace.files), findings=len(findings), issues=selected['candidates'], hints=selected['hints'],
+            blocking=selected['blocking'], portabilityGaps=gaps, inactiveOrGuarded=selected['excluded'],
             referenceSources=0, references=0, readiness=readiness, status=status, reasonCodes=reasons,
+            extensions={EXTENSION: selected},
         )
 
 

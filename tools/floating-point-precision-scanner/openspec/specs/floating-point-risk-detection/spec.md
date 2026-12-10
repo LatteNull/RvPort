@@ -22,6 +22,8 @@
 - **THEN** 扫描器仅将 C/C++ 翻译单元纳入 planned 分母，并为被排除条目输出 `unsupported_language` 信息诊断，不尝试推断其浮点语义
 
 ### Requirement: 覆盖迁移相关浮点风险类别
+本要求的十规则集合及单端 API 行为适用于 legacy_migration。cross_architecture SHALL 使用双端数值比较规则集合，保留本要求的独立候选与证据隔离原则，并按计算对评估数值差异；纯架构 API 可移植性由 KBscanner 职责契约承接。
+
 扫描器 SHALL 使用稳定 finding code 和独立 rule version 检测并分类十类 x86→RISC-V 浮点迁移风险：`long-double-abi`、`x87-excess-precision`、`fma-contraction`、`unsafe-fp-optimization`、`floating-environment`、`mixed-precision-conversion`、`fragile-fp-comparison`、`reduction-reassociation`、`math-library-variance` 和 `architecture-specific-fp-api`。registry MUST 明确每条规则的 source/IR fact kinds、profile/build-context 字段、IR capability、assessment scope、evidence mode、默认启用状态、预算键和确定性排序；请求未注册 code 或不受支持 rule version MUST 返回 `rules_not_available`，不得被静默接受或产生占位结论。
 
 #### Scenario: 使用默认完整规则集合
@@ -232,6 +234,8 @@
 - **THEN** assessment 为 `unknown`，不得使用扫描器宿主 libm 代替
 
 ### Requirement: architecture-specific API 必须绑定声明身份和目标保护
+本要求的十规则集合及单端 API 行为适用于 legacy_migration。cross_architecture SHALL 使用双端数值比较规则集合，保留本要求的独立候选与证据隔离原则，并按计算对评估数值差异；纯架构 API 可移植性由 KBscanner 职责契约承接。
+
 `architecture-specific-fp-api` SHALL 根据解析后的 declaration/builtin/intrinsic identity、头文件、required target features、模板/宏 provenance 和有效条件编译分支识别 x86 SIMD intrinsic、专用向量数学入口及其他架构限定浮点 API。字符串名称相似不得单独命中；已验证只在 x86 分支编译且目标有独立实现的可移植 wrapper MUST NOT 作为无保护调用报告。finding SHALL 给出 RISC-V 替代调查和语义对比清单，但不得自动声明某替代完全等价。
 
 #### Scenario: 无保护使用 x86 intrinsic
@@ -285,6 +289,8 @@ matched、notMatched 与 unknown assessment；一个候选 unknown 不得覆盖�
 - **THEN** 使用稳定直接事实身份记录该范围的 unknown 及双语原因，不合并其他候选以消除歧义
 
 ### Requirement: 十条规则必须以独立语义问题为评估边界
+本要求的十规则集合及单端 API 行为适用于 legacy_migration。cross_architecture SHALL 使用双端数值比较规则集合，保留本要求的独立候选与证据隔离原则，并按计算对评估数值差异；纯架构 API 可移植性由 KBscanner 职责契约承接。
+
 扫描器 SHALL 为全部十条规则构造独立且稳定的语义候选。FMA 以完整乘加/乘减候选为单位，x87 以有证据连接的求值链至存储/舍入边界为单位，浮点环境以函数内可证明的状态影响区间为单位，比较和精度转换以表达式为单位，数学库与架构 API 以实际调用点为单位，ABI 以独立声明边界为单位，归约以独立循环与递推累加器为单位，危险优化以有效配置风险成员为单位。不同调用、表达式、循环、状态区间或函数 MUST NOT 因同规则、同名、同行、同文件或同 TU 合并；同一语义候选的多个直接事实 SHALL 去重并保全。
 
 #### Scenario: 跨函数独立 API 和数学调用
@@ -328,3 +334,18 @@ matched、notMatched 与 unknown assessment；一个候选 unknown 不得覆盖�
 #### Scenario: 同一配置影响多个 TU
 - **WHEN** 完整语义身份证明多个成员属于同一配置风险
 - **THEN** 允许形成一条结果，但必须保存所有成员身份、assessment、必要证据、影响位置和实际成员数量
+
+### Requirement: 新模式必须锁定数值比较规则与依赖
+cross_architecture SHALL 默认启用 long-double-abi、x87-excess-precision、fma-contraction、unsafe-fp-optimization、floating-environment、mixed-precision-conversion、fragile-fp-comparison、reduction-reassociation、math-library-variance 和 numerical-accuracy-regression。registry SHALL 按模式声明双方依赖、比较 scope、证据能力、预算与版本；新模式 MUST 拒绝 architecture-specific-fp-api。九条既有数值规则 SHALL 按计算对相关差异判断，accuracy 规则另需参考和误差合同。
+
+#### Scenario: 新模式默认集合
+- **WHEN** schema 2.0 未显式配置 rules
+- **THEN** 使用固定比较集合并回显 registry/mode，纯 intrinsic 兼容性不生成精度 Finding
+
+#### Scenario: 精度规则缺少合同
+- **WHEN** 计算对可比较但未提供 accuracy contract
+- **THEN** accuracy assessment 独立 unknown，其他有依据的数值差异规则继续完成
+
+#### Scenario: 输入域和候选隔离
+- **WHEN** 计算对 A 存在明确差异，B 证据缺失或与 A 无关
+- **THEN** A 的结论和 refs 保持独立，B 不借用 A 的目标 IR、环境或输入域

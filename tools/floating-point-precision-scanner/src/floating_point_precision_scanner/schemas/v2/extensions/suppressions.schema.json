@@ -25,7 +25,11 @@
         "reasonEn": {"type": "string", "minLength": 1, "maxLength": 4096},
         "source": {"enum": ["request", "source"]},
         "status": {"enum": ["applied", "expired", "unmatched", "budget_unrecorded", "budgetUnrecorded"]},
-        "expiresOn": {"type": ["string", "null"], "format": "date"}
+        "expiresOn": {"type": ["string", "null"], "format": "date"},
+        "comparisonScope": {
+          "type": "object", "additionalProperties": false, "required": ["role", "configuration", "pair"],
+          "properties": {"role": {"enum": ["source", "target"]}, "configuration": {"type": ["string", "null"]}, "pair": {"type": ["string", "null"]}}
+        }
       }
     }
   }

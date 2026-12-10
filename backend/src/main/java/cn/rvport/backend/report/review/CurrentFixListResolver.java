@@ -11,6 +11,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class CurrentFixListResolver {
     public record Current(boolean available,UUID reportId,UUID confirmationId,Long draftVersion,long itemCount,String reasonCode) { }
+    /** 读取投影保留纯编辑期间的清单事实；真正的候选/恢复状态仍不可作为当前清单。 */
+    public static Current forWorkspace(Current current,Map<?,?> workspace) {
+        if(current==null || workspace!=null && cn.rvport.backend.source.baseline.SourceBaselineEligibility.preservesResults(workspace))return current;
+        return new Current(false,current.reportId(),null,current.draftVersion(),0,"REPORT_CONTEXT_CHANGED");
+    }
     private final ReviewWorkspaceRepository reviews;
     private final ReportInputSelectionPolicy policy;
     public CurrentFixListResolver(ReviewWorkspaceRepository reviews,ReportInputSelectionPolicy policy) { this.reviews=reviews; this.policy=policy; }

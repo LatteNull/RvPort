@@ -1,0 +1,91 @@
+{
+  "kind": "FloatingPointDualExecutableInputs",
+  "schema_version": "1.0",
+  "description": "预期在首次 observed 前固定。每组六个不同计算或接口，反例保留相同危险策略和共同缺陷。",
+  "families": [
+    {
+      "rule": "long-double-abi",
+      "positive": [
+        "long double f(long double x) { return x; }",
+        "void f(long double x) { (void)x; }",
+        "long double f(void) { return 0.0L; }",
+        "typedef long double Extended; Extended f(Extended x) { return x; }",
+        "long double f(long double a, long double b) { return a+b; }",
+        "long double f(long double a, double b) { return a*b; }"
+      ],
+      "negative": [
+        "double f(double x) { return x; }",
+        "void f(float x) { (void)x; }",
+        "double f(void) { return 0.0; }",
+        "typedef double Scalar; Scalar f(Scalar x) { return x; }",
+        "double f(double a, double b) { return a+b; }",
+        "float f(float a, float b) { return a*b; }"
+      ],
+      "reason": "long double 接口的有效精度 64 位与 113 位不同；float/double 对照接口不产生此规则候选。"
+    },
+    {
+      "rule": "fma-contraction", "bitcode": true,
+      "positive_flags": {"target": ["-ffp-contract=on"]},
+      "expressions": ["a*b+c", "a*b-c", "a+b*c", "a-b*c", "(a+b)*c+a", "a*(b+c)-b"],
+      "template": "double f(double a, double b, double c) { return EXPRESSION; }",
+      "reason": "同一计算的实际融合许可与舍入点不同；反例双方均禁止融合。"
+    },
+    {
+      "rule": "x87-excess-precision", "bitcode": true,
+      "expressions": ["(a+b)*c", "(a-b)*c", "a/b+c", "a*b-c", "(a+c)/b", "a*(b+c)"],
+      "template": "TYPE f(TYPE a, TYPE b, TYPE c) { return EXPRESSION; }",
+      "positive_replace": {"TYPE": "long double"},
+      "negative_replace": {"TYPE": "double"},
+      "reason": "实际 extended80 与 binary128 求值不同；硬件支持 x87 本身不能使双方相同的 double lowering 命中。"
+    },
+    {
+      "rule": "unsafe-fp-optimization", "bitcode": true,
+      "positive_flags": {"target": ["-ffast-math"]},
+      "negative_flags": {"source": ["-ffast-math"], "target": ["-ffast-math"]},
+      "expressions": ["a+b", "a-b", "a*b", "a/b", "(a+b)*a", "a/(a+b)"],
+      "template": "double f(double a, double b) { return EXPRESSION; }",
+      "reason": "局部实际 fast-math 语义差异；共同危险策略不冒充迁移新增差异。"
+    },
+    {
+      "rule": "floating-environment", "bitcode": true,
+      "positive_flags": {"source": ["-DROUND=0"], "target": ["-DROUND=1"]},
+      "negative_flags": {"source": ["-DROUND=0"], "target": ["-DROUND=0"]},
+      "expressions": ["ROUND", "ROUND+2", "ROUND+4", "ROUND+8", "ROUND+16", "ROUND+32"],
+      "template": "extern int fesetround(int); int f(void) { return fesetround(EXPRESSION); }",
+      "reason": "固定环境调用的实际参数不同；只比较调用与状态范围，不猜测目标平台整数的模式名称。"
+    },
+    {
+      "rule": "mixed-precision-conversion",
+      "positive_flags": {"source": ["-DCAST=float"], "target": ["-DCAST=long double"]},
+      "negative_flags": {"source": ["-DCAST=float"], "target": ["-DCAST=float"]},
+      "expressions": ["x", "-x", "x+1.0", "x-1.0", "x*2.0", "x/2.0"],
+      "template": "void f(double x) { volatile CAST value=(CAST)(EXPRESSION); (void)value; }",
+      "reason": "对应转换的目标存储精度不同；相同 narrowing 作为共同缺陷反例。"
+    },
+    {
+      "rule": "fragile-fp-comparison", "bitcode": true,
+      "positive_flags": {"target": ["-fno-honor-nans"]},
+      "negative_flags": {"source": ["-fno-honor-nans"], "target": ["-fno-honor-nans"]},
+      "expressions": ["a==b", "a!=b", "a<b", "a<=b", "a>b", "a>=b"],
+      "template": "int f(double a, double b) { if (EXPRESSION) return 1; return 0; }",
+      "reason": "同一谓词的 NaN 语义不同；两端相同谓词与相同策略不产生差异。"
+    },
+    {
+      "rule": "reduction-reassociation", "bitcode": true,
+      "expressions": ["values[i]", "-values[i]", "values[i]*2", "values[i]/2", "values[i]+1", "values[i]*values[i]"],
+      "template": "TYPE f(const TYPE *values, int n) { TYPE sum=0; for (int i=0;i<n;++i) { sum += EXPRESSION; } return sum; }",
+      "positive_replace": {"TYPE": "long double"},
+      "negative_replace": {"TYPE": "double"},
+      "reason": "同一独立循环实际累加类型不同；相同 double 递推保持负例。"
+    },
+    {
+      "rule": "math-library-variance",
+      "expressions": ["sin", "cos", "exp", "log", "sqrt", "tan"],
+      "template": "extern double EXPRESSION(double); double f(double x) { return EXPRESSION(x); }",
+      "positive_libm": {"source": {"family": "fixed-test", "accuracy_contract": "ulp<=1"}, "target": {"family": "fixed-test", "accuracy_contract": "ulp<=4"}},
+      "negative_libm": {"source": {"family": "vendor-A", "accuracy_contract": "ulp<=1"}, "target": {"family": "vendor-B", "accuracy_contract": "ulp<=1"}},
+      "reason": "明确提供的测试库数值契约不同；库名称不同而数值契约相同是负例，不代表系统 libm 的真实误差承诺。"
+    }
+  ],
+  "unknown_scenarios": ["missing-target", "missing-source", "unmapped-revision"]
+}

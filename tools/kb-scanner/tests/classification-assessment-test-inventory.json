@@ -12,7 +12,12 @@
     "contract": "legacy schema, immutable compiler facts, container and no-side-effect boundaries"
   },
   "modules": {
-    "frontends/build/adapters.py": {"unit":"tests/unit/build_selection/test_adapters.py","higherLayers":["tests/test_classification_assessment_component.py"]},
+    "frontends/build/adapters.py": {
+      "unit": "tests/unit/build_selection/test_adapters.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
     "normalization/build.py": {
       "unit": "tests/unit/build_selection/test_analysis.py",
       "higherLayers": [
@@ -23,10 +28,30 @@
         "tests/unit/test_usage_frontend.py"
       ]
     },
-    "core/classifications.py": {"unit":"tests/unit/classification_assessment/test_core_models.py","higherLayers":["tests/test_classification_assessment_contracts.py"]},
-    "core/test_vocabulary.py": {"unit":"tests/unit/classification_assessment/test_core_models.py","higherLayers":["tests/test_classification_assessment_contracts.py"]},
-    "core/observations.py": {"unit":"tests/unit/classification_assessment/test_core_models.py","higherLayers":["tests/test_classification_assessment_component.py"]},
-    "core/results.py": {"unit":"tests/unit/knowledge_detection/test_core_snapshot_extensions.py","higherLayers":["tests/test_classification_assessment_component.py"]},
+    "core/classifications.py": {
+      "unit": "tests/unit/classification_assessment/test_core_models.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_contracts.py"
+      ]
+    },
+    "core/test_vocabulary.py": {
+      "unit": "tests/unit/classification_assessment/test_core_models.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_contracts.py"
+      ]
+    },
+    "core/observations.py": {
+      "unit": "tests/unit/classification_assessment/test_core_models.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
+    "core/results.py": {
+      "unit": "tests/unit/knowledge_detection/test_core_snapshot_extensions.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
     "analyzers/test_selection.py": {
       "unit": "tests/unit/classification_assessment/test_test_analysis.py",
       "higherLayers": [
@@ -36,7 +61,12 @@
         "tests/unit/test_test_content.py"
       ]
     },
-    "detectors/test_selection.py": {"unit":"tests/unit/classification_assessment/test_test_detector.py","higherLayers":["tests/test_classification_assessment_component.py"]},
+    "detectors/test_selection.py": {
+      "unit": "tests/unit/classification_assessment/test_test_detector.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
     "classifiers/policy.py": {
       "unit": "tests/unit/classification_assessment/test_classifier.py",
       "supportingUnits": [
@@ -49,7 +79,8 @@
         "tests/unit/projection_reachability/test_classification_assessment.py",
         "tests/unit/test_architecture_family.py",
         "tests/unit/test_function_multiversion_pipeline.py",
-        "tests/unit/test_test_content.py"
+        "tests/unit/test_test_content.py",
+        "tests/unit/cmake/test_graph.py"
       ],
       "higherLayers": [
         "tests/test_classification_assessment_component.py",
@@ -62,14 +93,28 @@
         "tests/unit/architecture_enum/test_architecture_enum.py",
         "tests/unit/candidate_semantics/test_admission.py",
         "tests/unit/cmake/test_risk.py",
+        "tests/unit/projection_reachability/test_classification_assessment.py",
+        "tests/unit/test_branch_selection.py"
+      ],
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
+    "assessors/vocabulary.py": {
+      "unit": "tests/unit/classification_assessment/test_assessor.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    },
+    "assessors/migration.py": {
+      "unit": "tests/unit/classification_assessment/test_assessor.py",
+      "supportingUnits": [
         "tests/unit/projection_reachability/test_classification_assessment.py"
       ],
       "higherLayers": [
         "tests/test_classification_assessment_component.py"
       ]
     },
-    "assessors/vocabulary.py": {"unit":"tests/unit/classification_assessment/test_assessor.py","higherLayers":["tests/test_classification_assessment_component.py"]},
-    "assessors/migration.py": {"unit":"tests/unit/classification_assessment/test_assessor.py","supportingUnits":["tests/unit/projection_reachability/test_classification_assessment.py"],"higherLayers":["tests/test_classification_assessment_component.py"]},
     "pipeline/composite.py": {
       "unit": "tests/unit/build_selection/test_composite.py",
       "higherLayers": [
@@ -83,6 +128,11 @@
         "tests/unit/test_usage_analysis.py"
       ]
     },
-    "pipeline/qualification.py": {"unit":"tests/unit/knowledge_detection/test_qualification_profile.py","higherLayers":["tests/test_classification_assessment_component.py"]}
+    "pipeline/qualification.py": {
+      "unit": "tests/unit/knowledge_detection/test_qualification_profile.py",
+      "higherLayers": [
+        "tests/test_classification_assessment_component.py"
+      ]
+    }
   }
 }

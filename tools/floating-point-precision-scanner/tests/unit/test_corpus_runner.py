@@ -266,10 +266,15 @@ def test_multifile_recipe_preserves_each_compile_context(tmp_path, monkeypatch):
     captured = []
     result = runner.Scanner(runner.ClangFrontend(Path("clang"))).scan({})
     monkeypatch.setattr(runner.Scanner, "scan", lambda self, req: captured.append(req) or result)
-    recipe = {"case_id": "multi", "rule": "unsafe-fp-optimization",
-              "files": {"a.c": "double a;", "b.cpp": "double b;", "include/x.h": "// header"},
-              "translation_units": [{"file": "a.c", "flags": ["-ffast-math"]},
-                                    {"file": "b.cpp", "standard": "c++20", "flags": []}]}
+    recipe = {
+        "case_id": "multi",
+        "rule": "unsafe-fp-optimization",
+        "files": {"a.c": "double a;", "b.cpp": "double b;", "include/x.h": "// header"},
+        "translation_units": [
+            {"file": "a.c", "flags": ["-ffast-math"]},
+            {"file": "b.cpp", "standard": "c++20", "flags": []},
+        ],
+    }
     runner.run_case(recipe, tmp_path, Path("clang"), Path("worker"))
     assert (tmp_path / "include/x.h").read_text() == "// header"
     units = captured[0]["input"]["translation_units"]
@@ -290,14 +295,26 @@ def test_multifile_recipe_preserves_each_compile_context(tmp_path, monkeypatch):
     assert any("-std=c++20" in args for args in compiled)
 
 
-@pytest.mark.parametrize("extra", [
-    {"files": {}}, {"files": []}, {"files": {"../outside.c": "text"}},
-    {"files": {"/tmp/outside.c": "text"}}, {"files": {"C:\\outside.c": "text"}},
-    {"files": {"main.c": None}}, {"translation_units": []},
-    {"translation_units": [None]}, {"translation_units": [{"file": "missing.c"}]},
-])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"files": {}},
+        {"files": []},
+        {"files": {"../outside.c": "text"}},
+        {"files": {"/tmp/outside.c": "text"}},
+        {"files": {"C:\\outside.c": "text"}},
+        {"files": {"main.c": None}},
+        {"translation_units": []},
+        {"translation_units": [None]},
+        {"translation_units": [{"file": "missing.c"}]},
+    ],
+)
 def test_invalid_multifile_recipe_is_rejected(tmp_path, extra):
     with pytest.raises(ValueError, match="invalid_corpus"):
-        runner.run_case({"source": "void f() {}", "case_id": "bad", "rule": "long-double-abi",
-                         **extra}, tmp_path, Path("clang"), Path("worker"))
+        runner.run_case(
+            {"source": "void f() {}", "case_id": "bad", "rule": "long-double-abi", **extra},
+            tmp_path,
+            Path("clang"),
+            Path("worker"),
+        )
     assert not (tmp_path / "cases/broken.json").exists()

@@ -4,6 +4,8 @@ English | [简体中文](开发指南.md)
 
 ## Architecture and boundaries
 
+AI migration uses a separate executor image included in the default Compose build. The `ai-executor` service runs a self-check and exits with code 0 before the worker starts; actual executor containers are created and removed per task. Rebuild before starting after local source changes: `up` and `restart` do not guarantee a rebuild of existing images. CI continues to use pulled release images with `--no-build`. See [AI migration executor image](installation.md#ai-migration-executor-image) for commands, image references, and skill revision settings.
+
 API and worker nodes share backend code and use `RVPORT_APP_MODE` to select their responsibilities. PostgreSQL stores application state and task records; RabbitMQ delivers task messages; Redis provides sessions, caching, and broadcasts; object storage holds artifacts. Tools integrate with the backend through controlled subprocesses and versioned JSON protocols.
 
 Main source is under `backend/src/main/java/cn/rvport/backend/`, with corresponding tests in `src/test/`. Generated jOOQ source is in `src/generated/java/`. Liquibase manages database changes. Updating generated types without the corresponding schema change is not sufficient.

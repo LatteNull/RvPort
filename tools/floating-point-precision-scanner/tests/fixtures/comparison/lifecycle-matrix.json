@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "legacy_corpus": "tests/fixtures/validation/executable-corpus-v1.json",
+  "legacy_disposition": {
+    "fma-contraction": "双端舍入点比较",
+    "long-double-abi": "双端数值格式比较，纯布局交给兼容性分析",
+    "unsafe-fp-optimization": "双端实际 lowering 与选项比较",
+    "x87-excess-precision": "双端实际求值与存储边界比较",
+    "floating-environment": "双端环境状态及作用区间比较",
+    "mixed-precision-conversion": "双端转换与舍入边界比较",
+    "fragile-fp-comparison": "双端比较谓词及特殊值语义比较",
+    "reduction-reassociation": "双端独立循环和累加候选比较",
+    "math-library-variance": "双端已知数值合同比较，品牌差异不作为依据",
+    "architecture-specific-fp-api": "仅保留旧模式；新模式由 KBscanner 负责"
+  },
+  "new_rule": "numerical-accuracy-regression",
+  "not_applicable": {
+    "long-double-abi": "只有 float/double 的计算不产生 long double 边界候选；保留语料负例分母",
+    "architecture-specific-fp-api": "新模式无此规则；单独出现 x86 intrinsic 不代表精度退化"
+  },
+  "lifecycle": {
+    "缺失端": "tests/unit/test_comparison_application.py::test_explicit_target_missing_retains_unknown_denominator",
+    "单端故障与总预算": "tests/unit/test_comparison_lifecycle.py::test_endpoint_fault_and_global_deadline_are_local",
+    "五类候选预算": "tests/unit/test_comparison_lifecycle.py::test_zero_budget_retains_coverage_and_frontier",
+    "抑制作用域": "tests/unit/test_comparison_suppression.py::test_scope_and_source_reference_location",
+    "抑制到期与审计": "tests/unit/test_comparison_suppression.py::test_expiry_budget_and_unmatched_audit",
+    "抑制后分母": "tests/unit/test_comparison_suppression.py::test_integration_preserves_comparison_coverage",
+    "抑制预算": "tests/unit/test_comparison_suppression.py::test_shared_suppression_budget_preserves_findings_and_audit_gap",
+    "引用和覆盖计数": "tests/unit/test_comparison_lifecycle.py::test_comparison_reference_invariants",
+    "附件身份和域": "tests/unit/test_comparison_lifecycle.py::test_numeric_evidence_binding_errors",
+    "缓存损坏和原子写失败": "tests/unit/test_comparison_lifecycle.py::test_dual_cache_corruption_and_atomic_publish_failure_recompute",
+    "头文件单端失效": "tests/integration/test_comparison_lifecycle.py::test_header_changes_only_invalidate_the_affected_endpoint",
+    "制品故障保持 AST": "tests/integration/test_comparison_lifecycle.py::test_role_and_capability_failures_keep_ast_denominator",
+    "宏 intrinsic 职责": "tests/integration/test_comparison_lifecycle.py::test_macro_guarded_intrinsic_does_not_emit_architecture_finding",
+    "统一 wrapper": "tests/integration/test_comparison_lifecycle.py::test_common_wrapper_proves_parameter_output_boundary",
+    "模板头文件多使用点": "tests/integration/test_comparison_lifecycle.py::test_cpp_template_alias_header_and_same_file_build_uses",
+    "KB 证明冲突": "tests/unit/test_comparison_selection.py::test_proof_validation_and_local_conflicts",
+    "分派集合未闭合": "tests/unit/test_comparison_selection.py::test_unclosed_or_exhausted_paths_cannot_be_promoted_by_kb_claim",
+    "高歧义与匹配预算": "tests/unit/test_comparison_pairing.py::test_ambiguity_does_not_expand_cartesian_product",
+    "独立子候选": "tests/unit/test_comparison_pairing.py::test_multiple_candidates_require_explicit_child_identity",
+    "显式映射冲突": "tests/unit/test_comparison_pairing.py::test_overlapping_hints_preserve_ambiguity_independent_of_order"
+  },
+  "acceptance": "执行全部 unit/contract/integration，以上每个测试及其全部参数必须通过且不允许 skip；生命周期通过率须为 100%。静态九规则另执行 135 条真实双端语料；精度规则执行固定 x86/RISC-V/MPFR 样本，结果单独统计。"
+}

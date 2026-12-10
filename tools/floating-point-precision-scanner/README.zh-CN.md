@@ -2,6 +2,43 @@
 
 [English](README.md) | 简体中文
 
+## 0.7.0.0：双端数值比较
+
+请求 schema `2.0` 必须指定 `analysis_mode: cross_architecture`，分别提供 x86 source 和
+RISC-V target 的源码修订、编译配置、固定工具链与 profile，并显式列出 `configuration_pairs`。
+目标未构建时提交 `availability: missing` 和原因，结果保留 unknown 分母。两端都使用各自
+实际预处理结果和活动 AST；依赖 lowering 的规则只接受各自有效的 build-faithful BC。
+
+新模式的十条规则比较对应计算的数值行为。`architecture-specific-fp-api` 属于 KBscanner，
+不在新模式中运行；`numerical-accuracy-regression` 需要明确的精度合同与可信离线证据。
+数值语义差异不会被描述为 RISC-V 精度下降；样本退化结论仅适用于已验证样本。没有附件、
+未知 intrinsic 语义、配对不明或证据不足均保留 unknown，不解释为空风险。
+
+同源码定义可建立 verified 对应；严格检查输入输出的直接转发 wrapper 可建立计算边界；
+显式 mapping 仅证明比较意图，标记 assumed。独立函数、表达式、循环和配置的证据与结论分开。
+结果仍为 v2，在 `org.rvport.floating-point-scanner.comparison` 扩展中保存双端身份、选择依据、
+候选、配对、域及覆盖分母；目标位置为主位置，源端位置为基准。旧 1.0–1.4 请求继续使用
+`legacy_migration`，不改变旧默认集合，也不迁移旧 suppression ID。
+
+字段和可执行夹具见 [双端后端交接](docs/双端比较后端交接.md)，规则和故障验收入口见
+[生命周期矩阵](tests/fixtures/comparison/lifecycle-matrix.json)。本工具交付不代表后端产品已切换
+到 2.0；双端制品编排、不可变快照、持久化及上线准入需后端独立 change 完成。
+
+在仓库根的 PowerShell 中执行完整工具验收（使用隔离容器；所有安装、构建与测试均在 Docker）：
+
+```powershell
+docker build -f tools/floating-point-precision-scanner/Dockerfile.dev -t rvport-fp-dev:local tools/floating-point-precision-scanner
+docker build -f tools/floating-point-precision-scanner/Dockerfile.comparison -t rvport-fp-comparison:local tools/floating-point-precision-scanner
+docker run --name rvport-fp-comparison-accept --cpus 4 --memory 4g --network none -e CMAKE_BUILD_PARALLEL_LEVEL=2 rvport-fp-comparison:local make verify-comparison
+docker cp rvport-fp-comparison-accept:/workspace/artifacts .migration-reports/fp-comparison-artifacts
+```
+
+`verify-comparison` 顺序执行 lint、类型检查、Python 单元/契约覆盖率、旧语料、C++ 单元覆盖率、
+旧性能、真实集成、新双端静态和数值语料、20/100/500 对冷暖与搬迁性能。
+Python 整体及每个受影响模块、C++ 整体及每个自有源文件的行与分支均须至少 90%。
+统计包含未加载源码；仅排除第三方库、生成文件和测试本身，不排除自有业务逻辑。
+数值测试只在隔离环境执行仓库内固定程序，生产扫描器不执行请求附件。
+
 本模块为 RvPort 提供仅面向 C/C++ 的浮点事实扫描基础设施。当前版本支持 C11、C17、
 C++17 和 C++20，读取 `compile_commands.json` 或显式翻译单元，并通过锁定的 Clang
 21.1.8 生成版本化 canonical floating-point facts。

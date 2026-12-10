@@ -101,6 +101,7 @@
           "opcode": {"type": "string"},
           "result_type": {"type": "string"},
           "operand_types": {"type": "array", "items": {"type": "string"}},
+          "operand_constants": {"type": "array", "items": {"type": ["string", "null"]}},
           "operand_fact_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
           "use_fact_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
           "predicate": {"type": ["string", "null"]},

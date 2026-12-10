@@ -1,0 +1,10 @@
+{
+  "policyVersion": "kb-candidate-v1",
+  "expected": {"raw": 26, "candidates": 21, "excluded": 4, "hints": 1, "uncertain": 21, "blocking": 0},
+  "groups": [
+    {"repeat": 4, "view": "EXCLUDED", "severity": "low", "evidence": {"conclusionStatus": "inactive", "actionable": false, "blocking": false, "archReachability": "inactive"}},
+    {"repeat": 17, "view": "CANDIDATES", "severity": "medium", "evidence": {"conclusionStatus": "partial", "actionable": true, "blocking": false, "archReachability": "unknown"}},
+    {"repeat": 4, "view": "CANDIDATES", "severity": "medium", "evidence": {"conclusionStatus": "unknown", "actionable": false, "blocking": false, "archReachability": "unknown"}},
+    {"repeat": 1, "view": "HINTS", "severity": "info", "evidence": {"conclusionStatus": "complete", "actionable": false, "blocking": false, "archReachability": "unknown"}}
+  ]
+}

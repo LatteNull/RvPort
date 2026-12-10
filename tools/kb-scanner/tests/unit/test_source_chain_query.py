@@ -19,6 +19,27 @@ def snapshot(eids, edges, *, kinds=None, configs=None, structural=()):
 
 
 class SourceChainQueryTests(unittest.TestCase):
+    def test_shared_guards_do_not_consume_budget_with_sibling_reference_proofs(self):
+        uses=tuple('use'+str(i) for i in range(800))
+        edges=[]
+        for use in uses:
+            edges.extend([('outer','inner','selects',()),('inner',use,'selects',())])
+        graph=snapshot(('outer','inner',*uses),edges)
+        for i,use in enumerate(uses):
+            for key in (str(2*i),str(2*i+1)):
+                graph.relations[key].metadata['branchSelection']={'evidenceId':use}
+        index=SourceChainIndex(graph)
+        for use in (uses[0],uses[-1]):
+            query=index.query(use)
+            self.assertEqual((),query.reasons)
+            self.assertEqual(2,query.paths)
+            self.assertEqual({'outer','inner',use},set(query.evidence_ids))
+        graph.evidence['arg']=evidence('macro_argument_token',callEvidenceId=uses[0])
+        graph.entities['arg']=NS(properties={'sourceEvidenceId':'arg'})
+        graph.relations['macro']=NS(id='macro',source_id=uses[0],target_id='arg',kind='expands_to',
+            evidence_ids=(),metadata={'macroEffect':{'invocationId':uses[0]}})
+        self.assertEqual({'outer','inner',uses[0],'arg'},set(SourceChainIndex(graph).query('arg').evidence_ids))
+
     def test_shared_macro_header_does_not_pull_in_including_sibling_translation_units(self):
         graph = snapshot(('call','definition','arg','include-one','include-two'),
                          [('call','definition','expands_to',('call','definition')),

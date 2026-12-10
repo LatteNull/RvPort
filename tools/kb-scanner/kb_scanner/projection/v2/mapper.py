@@ -13,6 +13,7 @@ from .families import FamilyProjection
 from .multiversion import MultiversionProjection
 from .candidate_usage import CandidateUsageProjection
 from .macro_effects import MacroEffectsProjection
+from .branch_selection import BranchSelectionProjection
 from .test_content import TestContentProjection
 
 
@@ -33,6 +34,7 @@ class V2FindingMapper:
         self._intrinsic_symbols = intrinsic_symbols(index.knowledge.values(), architecture_family)
         self._macro_terminals = proven_macro_terminals(index.relations.values())
         self._macro_effects = MacroEffectsProjection(index.relations.values())
+        self._branches = BranchSelectionProjection(index.relations.values())
         self._families = FamilyProjection(index.entities.values())
         self._multiversion = MultiversionProjection(index.entities.values(), index.observations.values(), source_context)
         self._usage = usage or CandidateUsageProjection(index, source_context)
@@ -56,7 +58,7 @@ class V2FindingMapper:
         primary = evidence[0]
         observation = min(observations, key=lambda item: (item.detector_id, item.kind, item.id)) if observations else None
         occurrences = tuple(sorted((self._occurrence(item, cfg) for item in evidence
-            for cfg in (self._macro_effects.configurations(item.id)[:32] or (None,))), key=_occurrence_key))
+            for cfg in ((self._macro_effects.configurations(item.id) or self._branches.configurations(item.id))[:32] or (None,))), key=_occurrence_key))
         risk = present_risk(classification, observation)
         status = risk.status
         impact = classification.impact
@@ -82,7 +84,7 @@ class V2FindingMapper:
                             **self._families.finding({item.subject_id for item in evidence}),
                             **self._multiversion.finding(evidence_ids),
                             **self._usage.finding(observations), **self._macro_effects.extension(primary.id),
-                            **self._test_content.finding(evidence_ids)} or None,
+                            **self._branches.extension(primary.id), **self._test_content.finding(evidence_ids)} or None,
             ),
             conclusion=Conclusion(
                 title="函数多版本 default 缺口" if finding_type == "function_multiversion_fallback_gap" else "函数多版本待核查" if finding_type == "function_multiversion_unknown" else finding_type.replace("_", " ").title(), severity=risk.severity,
@@ -102,7 +104,8 @@ class V2FindingMapper:
         )
 
     def _occurrence(self, item, configuration=None) -> Occurrence:
-        use = self._macro_effects.uses.get(item.id, {}).get(configuration, {})
+        use = self._macro_effects.uses.get(item.id, {}).get(configuration,
+                  self._branches.uses.get(item.id, {}).get(configuration, {}))
         selection = use.get('selectionStatus', _selection(item))
         configuration = configuration or _configuration(item)
         status = "inactive" if selection in {"inactive", "not_selected"} else "complete"

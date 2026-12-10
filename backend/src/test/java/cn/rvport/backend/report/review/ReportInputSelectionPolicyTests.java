@@ -14,6 +14,26 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ReportInputSelectionPolicyTests {
+    @Test void kbExcludesOnlyProvenFactsAndKeepsRawSnapshotAndZeroCandidateSource() {
+        UUID run=UUID.randomUUID();
+        when(sources.kb(project,revision,sourceEnv,4L,buildId)).thenReturn(Optional.of(
+                Map.of("id",run,"status","SUCCEEDED","resultSchemaVersion","2.0")));
+        var excluded=Map.<String,Object>of("id",UUID.randomUUID(),"severity","high","evidence",
+                Map.of("conclusionStatus","inactive","actionable",false,"blocking",false));
+        var hint=Map.<String,Object>of("id",UUID.randomUUID(),"severity","info","evidence",
+                Map.of("conclusionStatus","complete","actionable",false,"blocking",false));
+        var unknown=Map.<String,Object>of("id",UUID.randomUUID(),"severity","low","evidence",
+                Map.of("conclusionStatus","unknown","actionable",false,"blocking",false));
+        when(sources.findings("KB_FINDING",run)).thenReturn(List.of(excluded,hint,unknown));
+        var result=policy.current(project);
+        assertThat(result.sources().getFirst().findings()).containsExactly(excluded,hint,unknown);
+        assertThat(result.candidates()).singleElement().satisfies(item->assertThat(item).containsEntry("sourceRefId",unknown.get("id")));
+        assertThat(policy.identity(project).contextHash()).isEqualTo(result.contextHash());
+        when(sources.findings("KB_FINDING",run)).thenReturn(List.of(excluded,hint));
+        assertThat(policy.current(project).canGenerate()).isTrue();
+        assertThat(policy.current(project).candidates()).isEmpty();
+        assertThat(ReportInputSelectionPolicy.POLICY_VERSION).contains("kb-candidate-v1");
+    }
     @Test void identityUsesSameSourceHashWithoutReadingAnyFindingOrMigrationPayload() {
         UUID kb=UUID.randomUUID(),migration=UUID.randomUUID();
         var kbRun=Map.<String,Object>of("id",kb,"status","SUCCEEDED","resultSchemaVersion","kb.v1");

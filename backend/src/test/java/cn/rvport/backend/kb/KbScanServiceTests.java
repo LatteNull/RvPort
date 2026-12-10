@@ -47,6 +47,21 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 @ExtendWith(MockitoExtension.class)
 class KbScanServiceTests {
+    @Test void invalidViewFailsBeforeQueryAndAuditViewsStillRequireProjectAccess() {
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),scan=UUID.randomUUID(),revision=UUID.randomUUID();
+        when(kbScanRepository.findById(scan)).thenReturn(Optional.of(run(scan,project,revision,TaskStatus.SUCCEEDED)));
+        var invalid=new FindingListRequest(1,10,null,null,null,null,null,null,null,null,null,"arbitrary");
+        assertThatThrownBy(()->service().findings(scan,invalid,actor,false)).isInstanceOfSatisfying(ApiException.class,
+                ex->assertThat(ex.code()).isEqualTo("FINDING_QUERY_INVALID"));
+        org.mockito.Mockito.verify(kbScanRepository,org.mockito.Mockito.never()).countFindings(any(),any());
+        doThrow(new ApiException(HttpStatus.NOT_FOUND,"PROJECT_NOT_FOUND","项目不存在"))
+                .when(projectAccessService).requireProjectAccess(project,actor,false);
+        for(var view:KbCandidatePolicy.View.values()) {
+            var request=new FindingListRequest(1,10,null,null,null,null,null,null,null,null,null,view.name());
+            assertThatThrownBy(()->service().findings(scan,request,actor,false)).isInstanceOf(ApiException.class);
+        }
+        org.mockito.Mockito.verify(kbScanRepository,org.mockito.Mockito.never()).listFindingViews(any(),any());
+    }
 
     @Mock
     private KbScanRepository kbScanRepository;

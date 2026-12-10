@@ -226,9 +226,29 @@ function Workflow({
               selected,
               recommended: false,
               baselinePending: true,
-              hint: '新提交待确认',
-              actionLabel: sourceWorkspace.canConfirmBaseline ? '去确认' : '查看版本',
+              hint: '源码已更新',
+              hintDescription: sourceWorkspace.canConfirmBaseline
+                ? '打开源码管理，将最新提交确认为分析基线。'
+                : '当前暂时无法确认分析基线，可打开源码管理查看版本。',
+              actionLabel: sourceWorkspace.canConfirmBaseline ? '去确认基线' : '查看版本',
+              primaryAction: sourceWorkspace.canConfirmBaseline,
               onOpen: onOpenSourceWorkspace
+            }
+          }
+        }
+        if (sourceWorkspace?.hasPendingBaseline && (node.id === 'kb' || node.id === 'report')) {
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              selected,
+              baselinePending: true,
+              recommended: false,
+              hint: '等待基线确认',
+              hintDescription: node.id === 'kb'
+                ? '在源码管理确认基线后，可发起新的扫描。'
+                : '请先到源码管理确认基线。',
+              actionLabel: undefined
             }
           }
         }

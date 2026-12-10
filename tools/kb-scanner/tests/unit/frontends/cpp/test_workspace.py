@@ -22,6 +22,8 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(language_candidates_for_path(path), expected)
         self.assertEqual(language_candidates_for_path("a.h", ("cpp",)), ("cpp",))
         self.assertEqual(language_candidates_for_path("a.c", ("cpp",)), ())
+        self.assertEqual(language_candidates_for_path("include/cstdint"), ("c", "cpp"))
+        self.assertEqual(language_candidates_for_path("include/cstdint", ("python",)), ())
 
     def test_empty_excludes_prefixes_duplicates_and_sorting(self) -> None:
         with tempfile.TemporaryDirectory() as raw:

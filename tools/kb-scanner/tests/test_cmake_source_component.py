@@ -48,7 +48,7 @@ class CMakeSourceComponentTests(unittest.TestCase):
                             'v.cpp':'int v;\n'})
         for f in report['findings']:
             if f['fact']['symbol']=='-march=rv64gc':
-                self.assertEqual(('medium','unknown',False),(f['conclusion']['severity'],f['conclusion']['status'],f['conclusion']['blocking']))
+                self.assertEqual(('info','complete',False),(f['conclusion']['severity'],f['conclusion']['status'],f['conclusion']['blocking']))
 
     def scan(self,files,version='2.0'):
         with tempfile.TemporaryDirectory() as temporary:

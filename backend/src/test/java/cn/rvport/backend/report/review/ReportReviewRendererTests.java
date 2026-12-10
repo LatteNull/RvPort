@@ -12,6 +12,19 @@ import org.junit.jupiter.api.Test;
 
 /** 渲染层的迁移状态消费（loop change）：已处置条目退出风险计数、migrationResult 段、模块推导。 */
 class ReportReviewRendererTests {
+    @Test void manifestFreezesPolicyVersionIncludingLegacyMissingVersion() throws Exception {
+        var current=manifest(List.of(),List.of());
+        assertThat(renderer.summary(current)).containsEntry("policyVersion",ReportInputSelectionPolicy.POLICY_VERSION);
+        var mapper=new ObjectMapper();
+        var tree=mapper.valueToTree(current);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)tree).put("policyVersion","fixed-prior-policy");
+        var fixed=mapper.treeToValue(tree,ReportReviewManifest.class);
+        assertThat(renderer.summary(fixed)).containsEntry("policyVersion","fixed-prior-policy");
+        ((com.fasterxml.jackson.databind.node.ObjectNode)tree).remove("policyVersion");
+        var legacy=mapper.treeToValue(tree,ReportReviewManifest.class);
+        assertThat(legacy.policyVersion()).isNull();
+        assertThat(renderer.summary(legacy)).containsEntry("policyVersion","report-input-v2");
+    }
 
     final UUID project=UUID.randomUUID(), source=UUID.randomUUID(), run=UUID.randomUUID();
     final ReportReviewRenderer renderer=new ReportReviewRenderer(new ObjectMapper());

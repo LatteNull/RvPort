@@ -21,8 +21,9 @@ def is_virtual_source(value: str) -> bool:
 
 
 class SourceLocations:
-    def __init__(self, root: Path, directory: Path, main_file: Path,
-                 max_bytes: int = 16_777_216) -> None:
+    def __init__(
+        self, root: Path, directory: Path, main_file: Path, max_bytes: int = 16_777_216
+    ) -> None:
         self.root = root.resolve()
         self.directory = directory
         self.main_file = main_file

@@ -23,7 +23,7 @@ def bind_usage(results, *, max_items=10000, max_depth=32):
                     declarations[target] = (path, record)
             elif record.kind == 'build_source' and info.get('source'):
                 sources.append((path, record))
-            elif record.kind == 'build_argument':
+            elif record.kind in {'build_argument', 'build_directory'}:
                 if 'directory' in info:
                     directory_args.append((path, record))
                 elif target:
@@ -68,13 +68,17 @@ def bind_usage(results, *, max_items=10000, max_depth=32):
             same_scope_definition = d == directory and r.metadata['cmake'].get('commandName') == 'add_compile_definitions'
             if (d == '.' or directory == d or directory.startswith(d+'/')) and (same_scope_definition or r.metadata['cmake']['order'] < declaration.metadata['cmake']['order']):
                 values.append((p,r,()))
-        values.sort(key=lambda item: (item[1].metadata['cmake']['order'],item[0],item[1].line,item[1].start_column))
+        # 头文件目录先取目标自身，再按链接次序继承，不能按全工程声明时间重排。
+        include_values = [item for item in values if item[1].kind == 'build_directory']
+        values = sorted((item for item in values if item[1].kind != 'build_directory'),
+                        key=lambda item: (item[1].metadata['cmake']['order'],item[0],item[1].line,item[1].start_column)) + include_values
         conflicts = macro_conflicts(values)
         if conflicts:
             complete = False
             diagnostics[path].extend(sorted(set(conflicts.values())))
         binding_key = info['key']+':usage'
         binding_args = []
+        include_directories = []
         for index,(p,record,parents) in enumerate(values):
             count += 1
             if count > max_items:
@@ -91,6 +95,10 @@ def bind_usage(results, *, max_items=10000, max_depth=32):
             metadata = {**record.metadata, 'selectionStatus':state,
                 'cmake':{**original,'key':key,'parents':tuple(dict.fromkeys((info['key'], original['key'],*parents))),
                          'effective':True,'target':target,'source':info['source']}}
+            if record.kind == 'build_directory':
+                include_directories.append({'path': record.value if state == 'selected' else None, 'key': key})
+                output[p].append(replace(record, metadata=metadata))
+                continue
             match = re.fullmatch(r'(-D|-U)([A-Za-z_]\w*)(?:=(.*))?',record.value)
             if match and not (match[1] == '-U' and match[3] is not None):
                 data = {'role':'argument','key':key,'order':index,'recipeLine':source.line,
@@ -102,6 +110,8 @@ def bind_usage(results, *, max_items=10000, max_depth=32):
             output[p].append(replace(record,metadata=metadata))
         binding = {'role':'recipe','key':binding_key,'target':target,'source':posixpath.relpath(info['source'], str(PurePosixPath(path).parent)),
                    'arguments':tuple(binding_args),'proven':complete and source.metadata['selectionStatus']=='selected'}
+        if include_directories:
+            binding['includeDirectories'] = tuple(include_directories)
         if conflicts:
             binding['macroConflicts'] = conflicts
         metadata = {**source.metadata,'sourceChain':binding,

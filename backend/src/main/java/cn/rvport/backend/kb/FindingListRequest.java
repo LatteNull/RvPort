@@ -14,8 +14,17 @@ public record FindingListRequest(
         String symbol,
         String status,
         String sortBy,
-        String sortDirection
+        String sortDirection,
+        String view
 ) {
+    public FindingListRequest(Integer page, Integer pageSize, String ruleId, String category, String severity,
+            String title, String filePath, String symbol, String status, String sortBy, String sortDirection) {
+        this(page, pageSize, ruleId, category, severity, title, filePath, symbol, status, sortBy, sortDirection, null);
+    }
+
+    public KbCandidatePolicy.View normalizedView() {
+        return view == null ? KbCandidatePolicy.View.CANDIDATES : KbCandidatePolicy.View.valueOf(view);
+    }
     public int normalizedPage() {
         return page == null ? 1 : page;
     }

@@ -7,6 +7,7 @@ kb-scanner 八阶段流水线的第一阶段（workspace）：枚举输入目录
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
+from ...normalization.known_headers import STANDARD_HEADERS
 
 from ...core import (
     CompletionStatus,
@@ -127,7 +128,7 @@ def language_candidates_for_path(path: str, languages: tuple[str, ...] = ("c", "
         return ("c",) if "c" in enabled else ()
     if suffix in CPP_SUFFIXES:
         return ("cpp",) if "cpp" in enabled else ()
-    if suffix in HEADER_SUFFIXES:
+    if suffix in HEADER_SUFFIXES or Path(path).name in STANDARD_HEADERS:
         return tuple(item for item in ("c", "cpp") if item in enabled)
     if suffix in ASM_SUFFIXES:
         return ("asm",) if "asm" in enabled else ()

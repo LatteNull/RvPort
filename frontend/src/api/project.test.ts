@@ -275,10 +275,12 @@ describe('project API contract', () => {
   })
 
   it('uses the paginated project list endpoint', () => {
-    getProjects({ page: 2, pageSize: 10, status: 'ACTIVE', keyword: 'demo' })
+    const { signal } = new AbortController()
+    getProjects({ page: 2, pageSize: 10, status: 'ACTIVE', keyword: 'demo' }, signal)
 
     expect(request.get).toHaveBeenCalledWith('/projects', {
-      params: { page: 2, pageSize: 10, status: 'ACTIVE', keyword: 'demo' }
+      params: { page: 2, pageSize: 10, status: 'ACTIVE', keyword: 'demo' },
+      signal
     })
   })
 

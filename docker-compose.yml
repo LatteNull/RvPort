@@ -1,6 +1,29 @@
 name: ${COMPOSE_PROJECT_NAME:-rvport}
 
 services:
+  # 默认构建包含执行器；自检结束即退出，实际迁移容器仍由 Worker 按任务创建。
+  # CI 使用同一变量中的发布镜像，up --no-build 不在部署机器构建。
+  ai-executor:
+    image: ${RVPORT_AI_EXECUTOR_IMAGE:-rvport-ai-executor:local}
+    build:
+      context: .
+      dockerfile: backend/executor/Dockerfile
+      args:
+        SKILLS_REVISION: ${RVPORT_AI_EXECUTOR_SKILLS_REVISION:-}
+    restart: "no"
+    network_mode: none
+    mem_limit: 512m
+    cpus: 1
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        pi --version
+        qemu-riscv64 --version
+        riscv64-linux-gnu-gcc --version
+        test -x /opt/rvport/entrypoint.sh
+        test -s /root/.pi/agent/extensions/model-provider.mjs
+        test -s /root/.pi/agent/skills/riscv-migrate/SKILL.md
+
   frontend:
     image: ${FRONTEND_IMAGE:-rvport-frontend:local}
     build:
@@ -229,6 +252,8 @@ services:
     # Python 子进程通常先于容器限额触发自身的 RLIMIT 闸门。
     mem_limit: ${BACKEND_WORKER_MEM_LIMIT:-20g}
     depends_on:
+      ai-executor:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

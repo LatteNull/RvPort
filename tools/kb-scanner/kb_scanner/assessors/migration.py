@@ -42,6 +42,7 @@ class MigrationAssessor:
         source_complete = scope_properties.get("sourceComplete") is True or any(item.kind == "source_file" for item in analysis.entities)
         build_complete = scope_properties.get("buildComplete") is True or any(
             item.kind in {"selects", "uses_source", "depends_on", "adds_argument", "requires", "excludes"} and item.status != "unknown"
+            and 'branchSelection' not in item.metadata
             for item in analysis.relations
         )
         has_test_assets = any(item.kind in {"test_target", "test_candidate", "test_suite", "test_source"} for item in analysis.entities)

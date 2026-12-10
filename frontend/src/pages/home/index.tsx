@@ -65,7 +65,6 @@ export default function HomePage() {
     isFetchNextPageError,
     isFetchingNextPage,
     isLoading,
-    isSuccess,
     fetchNextPage,
     hasNextPage,
     projects,
@@ -239,7 +238,6 @@ export default function HomePage() {
     <ProjectActions
       key={onboardingUserId}
       userId={onboardingUserId}
-      emptyAccount={!hasActiveFilters && isSuccess && total === 0}
       onCreate={() => setCreateModalVisible(true)}
       renderProjects={renderProjects}
     />

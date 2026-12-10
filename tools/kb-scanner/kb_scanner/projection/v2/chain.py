@@ -10,6 +10,7 @@ from .source_chain import Query, SourceChainIndex, primary_path
 from .models import Break, ChainBudget, Edge, EvidenceChain, KnowledgeProjection, Step, TypedRef, stable_view_id
 from .evidence_kinds import intrinsic_symbols, is_intrinsic, proven_macro_terminals
 from .macro_effects import MacroEffectsProjection
+from .branch_selection import BranchSelectionProjection
 
 
 _STEP_KIND = {
@@ -34,6 +35,7 @@ class EvidenceChainBuilder:
         self._intrinsic_symbols = intrinsic_symbols(index.knowledge.values(), architecture_family)
         self._macro_terminals = proven_macro_terminals(index.relations.values())
         self._macro_effects = MacroEffectsProjection(index.relations.values())
+        self._branches = BranchSelectionProjection(index.relations.values())
         self._step_cache, self._edge_cache, self._incoming_cache = {}, {}, {}
 
     def build(self, classification: Classification, *, anchor_id: str | None = None, occurrence_ids: tuple[str, ...] = ()) -> EvidenceChain:
@@ -62,7 +64,7 @@ class EvidenceChainBuilder:
             raise ValueError("classification has no projectable evidence chain")
         anchor = self._index.evidence[anchor_id]
         configuration = anchor.metadata.get("configuration") or anchor.metadata.get("compilationContextId")
-        configurations = self._macro_effects.configurations(anchor_id)
+        configurations = self._macro_effects.configurations(anchor_id) or self._branches.configurations(anchor_id)
         if configurations:
             configuration = configurations[0]
         query = self._source_index.query(anchor_id, configuration=configuration,

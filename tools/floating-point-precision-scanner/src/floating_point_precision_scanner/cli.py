@@ -30,6 +30,11 @@ from . import (
 )
 from .aggregation import exit_code
 from .application import Scanner
+from .comparison_registry import (
+    COMPARISON_REGISTRY_DIGEST,
+    COMPARISON_RULE_VERSION,
+    COMPARISON_RULES,
+)
 from .diagnostics import diagnostic
 from .frontend import ClangFrontend
 from .ir_worker import IrWorker
@@ -107,6 +112,12 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "tool_version": TOOL_VERSION,
                     "request_schema_version": REQUEST_SCHEMA_VERSION,
+                    "supported_request_schema_versions": ["1.0", "1.1", "1.2", "1.3", "1.4", "2.0"],
+                    "analysis_modes": ["legacy_migration", "cross_architecture"],
+                    "comparison_rules": {
+                        code: COMPARISON_RULE_VERSION for code in COMPARISON_RULES
+                    },
+                    "comparison_registry_digest": COMPARISON_REGISTRY_DIGEST,
                     "result_schema_version": RESULT_SCHEMA_VERSION,
                     "facts_schema_version": FACTS_SCHEMA_VERSION,
                     "profile_schema_version": PROFILE_SCHEMA_VERSION,

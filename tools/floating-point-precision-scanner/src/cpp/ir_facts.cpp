@@ -55,7 +55,13 @@ std::string typeName(const llvm::Type *type) {
   return text;
 }
 
+std::string environmentAction(llvm::StringRef name);
+
 bool isFloatingInstruction(const llvm::Instruction &instruction) {
+  if (const auto *call = llvm::dyn_cast<llvm::CallBase>(&instruction)) {
+    if (const auto *target = call->getCalledFunction();
+        target != nullptr && !environmentAction(target->getName()).empty()) return true;
+  }
   switch (instruction.getOpcode()) {
     case llvm::Instruction::FAdd:
     case llvm::Instruction::FSub:
@@ -460,9 +466,18 @@ llvm::Expected<llvm::json::Object> extractFactsFromModule(
           break;
         }
         llvm::json::Array operand_types;
+        llvm::json::Array operand_constants;
         llvm::json::Array operand_fact_ids;
         for (const llvm::Use &operand : instruction.operands()) {
           operand_types.emplace_back(typeName(operand->getType()));
+          if (llvm::isa<llvm::ConstantInt>(operand) || llvm::isa<llvm::ConstantFP>(operand)) {
+            std::string value;
+            llvm::raw_string_ostream stream(value);
+            operand->printAsOperand(stream, false);
+            operand_constants.emplace_back(value);
+          } else {
+            operand_constants.emplace_back(nullptr);
+          }
           const auto *operand_instruction = llvm::dyn_cast<llvm::Instruction>(operand.get());
           if (operand_instruction != nullptr && fact_ids.contains(operand_instruction) &&
               use_edges_emitted < max_use_edges) {
@@ -529,6 +544,7 @@ llvm::Expected<llvm::json::Object> extractFactsFromModule(
             {"opcode", instruction.getOpcodeName()},
             {"result_type", typeName(instruction.getType())},
             {"operand_types", std::move(operand_types)},
+            {"operand_constants", std::move(operand_constants)},
             {"operand_fact_ids", std::move(operand_fact_ids)},
             {"use_fact_ids", std::move(use_fact_ids)},
             {"predicate", std::move(predicate)},

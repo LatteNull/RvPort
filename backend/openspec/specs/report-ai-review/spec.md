@@ -47,7 +47,7 @@
 - **THEN** SHALL 按设计的状态/风险表判断，不因可找到包就直接排除中以上未解决项。
 
 ### Requirement: 候选与 AI 输入必须分别固定并保留风险语义
-后端 SHALL 创建时固定源码指纹、四类分析运行及实际选中的第五类迁移结果身份/版本、逐项原始证据和输入策略版本；KB 低风险、内存序待核实候选 SHALL 可进入，正常依赖和 DISCHARGED 证据不伪造问题。迁移结果的适用关系与投影版本遵守 migration-report-loop，不额外生成 AI 复核缺陷项。
+后端 SHALL 创建时固定源码指纹、四类分析运行及实际选中的第五类迁移结果身份/版本、逐项原始证据和输入策略版本；KB 低风险但未被明确排除的候选、内存序待核实候选 SHALL 可进入，正常依赖和 DISCHARGED 证据不伪造问题。迁移结果的适用关系与投影版本遵守 migration-report-loop，不额外生成 AI 复核缺陷项。
 
 #### Scenario: 任务排队期间新扫描发布
 - **WHEN** 当前分析输入改变
@@ -72,6 +72,17 @@
 #### Scenario: AI 判断与原始证据独立
 - **WHEN** AI 确认源码候选存在问题
 - **THEN** SHALL 保留原始 evidenceLevel、解析假设、coverage、missingEvidence 和正式风险计数，不将其改写为已编译、已运行验证或完整分析；仅对选定条目复核，不扩展全源码主动审计。
+#### Scenario: KB 自动候选与原始快照分离
+- **WHEN** KB 来源有明确 inactive、纯提示和不确定项
+- **THEN** SHALL 按 kb-candidate-v1 自动只将候选纳入评估/AI，原始来源快照保留全部事实；不得要求 KB 人工先判定。
+
+#### Scenario: 旧人工决定不能复活新的确定排除
+- **WHEN** 同版本新扫描已证明某扫描项不适用，而旧报告曾手动 TO_FIX
+- **THEN** SHALL 不将该项重新注入新候选，保留旧人工审计；仍合格候选的可靠人工决定继承优先，独立 MANUAL 条目沿用原有片段校验。
+
+#### Scenario: AI 不确定不是已确认误报
+- **WHEN** AI 返回 SUSPECTED_FALSE_POSITIVE 或 INSUFFICIENT_EVIDENCE
+- **THEN** SHALL 在无有效继承决定时初始化 PENDING_REVIEW，不自动视为 scanner 已证明排除；CONFIRMED_ISSUE 初始化 TO_FIX，最终清单仍手动提交。
 
 ### Requirement: AI 必须使用触发者个人配置并完整成功
 后端 SHALL 使用 REPORT_AI_REVIEW 个人阶段绑定，复用既有持久身份/租约/恢复机制；AI 结论用于初始化未获人工处置的草稿条目，人工决定优先，最终确认须手动提交。配置资格和 Worker 执行能力 SHALL 独立表达，不以历史测试结果代替当前配置。Agent SHALL 通过固定文件索引及按需分段读取逐项复核，原始证据总大小 MUST NOT 直接等同模型单次上下文预算。

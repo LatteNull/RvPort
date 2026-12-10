@@ -19,6 +19,9 @@ from ..core import (
 
 _X86_PATH = re.compile(r"(?i)(?:^|[/_.-])(?:x86(?:_64)?|amd64|i[3-6]86|avx\w*|sse\w*)(?:$|[/_.-])")
 _RELEVANT_KINDS = {"build_source", "build_argument", "build_dependency", "build_arch_constraint"}
+_RISCV_MARCH = re.compile(r"-march=rv(32|64)[ieg][a-z0-9]*(?:_[a-z][a-z0-9]*)*")
+_RISCV_ABIS = {"riscv64": {"-mabi=lp64", "-mabi=lp64f", "-mabi=lp64d"},
+               "riscv32": {"-mabi=ilp32", "-mabi=ilp32f", "-mabi=ilp32d", "-mabi=ilp32e"}}
 
 
 class BuildSelectionDetector:
@@ -76,6 +79,15 @@ class BuildSelectionDetector:
             x86_shaped = bool(matches) or bool(_X86_PATH.search(value))
             subjects = sorted({evidence_by_id[item].subject_id for item in relation.evidence_ids})
             semantic_root = subjects[0] if subjects else relation.target_id
+            march = _RISCV_MARCH.fullmatch(value) if item_kind == "build_argument" else None
+            target_option = bool(march and context.target_arch == "riscv" + march[1]) or (
+                item_kind == "build_argument" and value in _RISCV_ABIS.get(context.target_arch, ()))
+            if (target_option
+                    and relation.status == "selected" and matches):
+                # 仅识别字面参数的架构意图，不验证扩展合法性/编译器支持或生成宏。
+                _add_observation(observations, "target_architecture_compiler_option", relation,
+                                 matches, "hint", "high", semantic_root)
+                continue
             if rpm is not None:
                 if item_kind == 'build_arch_constraint' and relation.status != 'unknown' and rpm.get('targetAllowed') is True:
                     continue

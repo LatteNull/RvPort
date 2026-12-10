@@ -26,6 +26,8 @@ from .rules import normalize_rule_selection
 from .suppression import Suppression, parse_suppressions
 
 SCHEMA_PATHS = {
+    "comparison_request": "schemas/v2/scan-request.schema.json",
+    "result_extension_comparison": "schemas/v2/extensions/comparison.schema.json",
     "request": "schemas/v1/scan-request.schema.json",
     "result": "schemas/v2/scan-result.schema.json",
     "result_extension_analysis": "schemas/v2/extensions/analysis.schema.json",
@@ -123,12 +125,21 @@ class SchemaRegistry:
             extensions = cast(Mapping[str, Mapping[str, Any]], document["extensions"])
             for extension_name, schema_name in extension_schemas.items():
                 diagnostics.extend(self.validate(schema_name, extensions[extension_name]))
+            if "org.rvport.floating-point-scanner.comparison" in extensions:
+                diagnostics.extend(
+                    self.validate(
+                        "result_extension_comparison",
+                        extensions["org.rvport.floating-point-scanner.comparison"],
+                    )
+                )
             if not diagnostics:
                 diagnostics.extend(self._result_invariants(document))
         return diagnostics
 
     @staticmethod
     def _result_invariants(document: Mapping[str, Any]) -> list[Diagnostic]:
+        from .comparison_result import validate_comparison
+
         return [
             diagnostic(
                 code,
@@ -136,7 +147,7 @@ class SchemaRegistry:
                 f"结果 v2 合同不变量不成立：{code}。",
                 f"A result v2 contract invariant failed: {code}.",
             )
-            for code in validate_result_invariants(document)
+            for code in [*validate_result_invariants(document), *validate_comparison(document)]
         ]
 
     @staticmethod

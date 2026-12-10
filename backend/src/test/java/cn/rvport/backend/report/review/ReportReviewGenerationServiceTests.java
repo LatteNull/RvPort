@@ -41,6 +41,7 @@ class ReportReviewGenerationServiceTests {
     final ReportInputSelectionPolicy.Selection selection=new ReportInputSelectionPolicy.Selection(project,source,"ctx",List.of(
             new ReportInputSelectionPolicy.Source("KB_FINDING",UUID.randomUUID(),"SUCCEEDED",null,null,Map.of(),List.of(),List.of())));
     @BeforeEach void setup() {
+        when(sourceWorkspaces.facts(eq(project),any())).thenReturn(Map.of("state","READY","baselineRevisionId",source));
         when(policy.current(project)).thenReturn(selection);
         when(sourceBaseline.readiness(project,source)).thenReturn(new cn.rvport.backend.workflow.StagePrerequisiteResponse("SOURCE_BASELINE",cn.rvport.backend.workflow.StagePrerequisiteStatus.SATISFIED,source,null,Map.of()));
         when(transaction.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
@@ -281,6 +282,34 @@ class ReportReviewGenerationServiceTests {
         verify(access).requireProjectAccess(project,viewer,false);
         code("REPORT_CONTEXT_CHANGED",()->service.latest(project,UUID.randomUUID(),viewer,false));
         verifyNoInteractions(models,sourceSnapshots,tasks);
+    }
+
+    @Test void editingBlocksGenerationButKeepsValidReportUntilActualSourceOrContextChanges() {
+        UUID report=UUID.randomUUID();
+        when(sourceSnapshots.existing(source)).thenReturn(new ReportSourceSnapshotService.Manifest(source,"digest",List.of(),null));
+        when(reviews.currentReport(project)).thenReturn(Optional.of(report));
+        when(reviews.draft(report)).thenReturn(Optional.of(new ReviewWorkspaceRepository.Draft(report,project,source,"ctx","CURRENT",5,8,true,null,null)));
+        when(reviews.runSummary(report)).thenReturn(Optional.of(Map.of("status","SUCCEEDED","reportId",report)));
+        var workspace=Map.<String,Object>of("state","EDITING","headCommit","a","baselineCommit","a","baselineRevisionId",source);
+        when(sourceWorkspaces.facts(eq(project),any())).thenReturn(workspace);
+        when(sourceBaseline.readiness(project,source)).thenReturn(new cn.rvport.backend.workflow.StagePrerequisiteResponse("SOURCE_BASELINE",
+                cn.rvport.backend.workflow.StagePrerequisiteStatus.UNAVAILABLE,source,"SOURCE_WORKSPACE_EDITING",Map.of()));
+        assertThat(service.readiness(project,source,actor,false)).containsEntry("canGenerate",false).containsEntry("currentReportId",report)
+                .containsEntry("regenerationBaseReportId",report).containsEntry("sourceWorkspace",workspace);
+        assertThat(service.latest(project,source,actor,false)).containsEntry("currentReportId",report);
+        doThrow(cn.rvport.backend.source.baseline.SourceWorkspace.conflict("SOURCE_WORKSPACE_EDITING")).when(sourceBaseline).requireReady(project,source);
+        code("SOURCE_WORKSPACE_EDITING",()->service.create(project,request(ReportMode.STANDARD),"editing",actor,false));
+        verifyNoInteractions(tasks);
+        for(var blocked:List.of(Map.<String,Object>of("state","BASELINE_PENDING","baselineRevisionId",source),
+                Map.<String,Object>of("state","RECOVERY_REQUIRED","baselineRevisionId",source),
+                Map.<String,Object>of("state","EDITING","headCommit","b","baselineCommit","a","baselineRevisionId",source),
+                Map.<String,Object>of("state","READY","baselineRevisionId",UUID.randomUUID()))) {
+            when(sourceWorkspaces.facts(eq(project),any())).thenReturn(blocked);
+            assertThat(service.latest(project,source,actor,false)).containsEntry("currentReportId",null).containsEntry("regenerationBaseReportId",report);
+        }
+        when(sourceWorkspaces.facts(eq(project),any())).thenReturn(workspace);
+        when(policy.current(project)).thenReturn(new ReportInputSelectionPolicy.Selection(project,source,"changed",selection.sources()));
+        assertThat(service.latest(project,source,actor,false)).containsEntry("currentReportId",null);
     }
 
     AgentModelRuntimeConfig config() {

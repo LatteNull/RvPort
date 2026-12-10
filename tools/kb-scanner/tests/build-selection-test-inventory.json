@@ -11,16 +11,66 @@
     "contract": "manual AVX oracle, legacy import isolation, immutable compiler facts and output compatibility"
   },
   "modules": {
-    "frontends/build/rpm/macros.py": {"unit":"tests/unit/build_selection/test_rpm_macros.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/rpm/conditions.py": {"unit":"tests/unit/build_selection/test_rpm_conditions.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/rpm/records.py": {"unit":"tests/unit/build_selection/test_rpm_dependencies.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/rpm/dependencies.py": {"unit":"tests/unit/build_selection/test_rpm_dependencies.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/rpm/parser.py": {"unit":"tests/unit/build_selection/test_rpm_parser.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/rpm/shell.py": {"unit":"tests/unit/build_selection/test_rpm_shell.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "analyzers/rpm_selection.py": {"unit":"tests/unit/build_selection/test_rpm_graph.py","higherLayers":["tests/test_rpm_architecture_component.py"]},
-    "frontends/build/vocabulary.py": {"unit":"tests/unit/build_selection/test_vocabulary_safety.py","higherLayers":["tests/test_build_selection_contracts.py"]},
-    "frontends/build/safety.py": {"unit":"tests/unit/build_selection/test_vocabulary_safety.py","higherLayers":["tests/test_build_selection_contracts.py"]},
-    "frontends/build/workspace.py": {"unit":"tests/unit/build_selection/test_workspace_frontend.py","higherLayers":["tests/test_build_selection_component.py"]},
+    "frontends/build/rpm/macros.py": {
+      "unit": "tests/unit/build_selection/test_rpm_macros.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/rpm/conditions.py": {
+      "unit": "tests/unit/build_selection/test_rpm_conditions.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/rpm/records.py": {
+      "unit": "tests/unit/build_selection/test_rpm_dependencies.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/rpm/dependencies.py": {
+      "unit": "tests/unit/build_selection/test_rpm_dependencies.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/rpm/parser.py": {
+      "unit": "tests/unit/build_selection/test_rpm_parser.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/rpm/shell.py": {
+      "unit": "tests/unit/build_selection/test_rpm_shell.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "analyzers/rpm_selection.py": {
+      "unit": "tests/unit/build_selection/test_rpm_graph.py",
+      "higherLayers": [
+        "tests/test_rpm_architecture_component.py"
+      ]
+    },
+    "frontends/build/vocabulary.py": {
+      "unit": "tests/unit/build_selection/test_vocabulary_safety.py",
+      "higherLayers": [
+        "tests/test_build_selection_contracts.py"
+      ]
+    },
+    "frontends/build/safety.py": {
+      "unit": "tests/unit/build_selection/test_vocabulary_safety.py",
+      "higherLayers": [
+        "tests/test_build_selection_contracts.py"
+      ]
+    },
+    "frontends/build/workspace.py": {
+      "unit": "tests/unit/build_selection/test_workspace_frontend.py",
+      "higherLayers": [
+        "tests/test_build_selection_component.py"
+      ]
+    },
     "frontends/build/make.py": {
       "unit": "tests/unit/build_selection/test_make.py",
       "higherLayers": [
@@ -32,7 +82,12 @@
         "tests/unit/test_source_chain_quality_edges.py"
       ]
     },
-    "frontends/build/adapters.py": {"unit":"tests/unit/build_selection/test_adapters.py","higherLayers":["tests/test_build_selection_component.py"]},
+    "frontends/build/adapters.py": {
+      "unit": "tests/unit/build_selection/test_adapters.py",
+      "higherLayers": [
+        "tests/test_build_selection_component.py"
+      ]
+    },
     "frontends/build/frontend.py": {
       "unit": "tests/unit/build_selection/test_workspace_frontend.py",
       "higherLayers": [
@@ -75,7 +130,8 @@
       ],
       "supportingUnits": [
         "tests/unit/test_build_effects.py",
-        "tests/unit/test_build_selection_boundaries.py"
+        "tests/unit/test_build_selection_boundaries.py",
+        "tests/unit/cmake/test_graph.py"
       ]
     },
     "pipeline/composite.py": {
@@ -89,6 +145,82 @@
         "tests/unit/test_source_chain_quality_edges.py",
         "tests/unit/test_test_content.py",
         "tests/unit/test_usage_analysis.py"
+      ]
+    },
+    "analyzers/branch_selection.py": {
+      "unit": "tests/unit/test_branch_selection.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/test_macro_session.py",
+        "tests/unit/test_build_macro_binding.py",
+        "tests/unit/test_architecture_constraints.py",
+        "tests/unit/test_known_headers.py"
+      ]
+    },
+    "classifiers/branch_selection.py": {
+      "unit": "tests/unit/test_branch_selection.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/test_macro_session.py",
+        "tests/unit/test_build_macro_binding.py"
+      ]
+    },
+    "analyzers/macro_session.py": {
+      "unit": "tests/unit/test_branch_selection.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/test_macro_session.py",
+        "tests/unit/test_build_macro_binding.py",
+        "tests/unit/test_architecture_constraints.py",
+        "tests/unit/test_known_headers.py"
+      ]
+    },
+    "frontends/build/cmake/project.py": {
+      "unit": "tests/unit/cmake/test_continuation.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/cmake/test_project.py",
+        "tests/unit/cmake/test_graph.py"
+      ]
+    },
+    "frontends/build/cmake/flow.py": {
+      "unit": "tests/unit/cmake/test_continuation.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/cmake/test_project.py",
+        "tests/unit/cmake/test_graph.py"
+      ]
+    },
+    "analyzers/cmake_selection.py": {
+      "unit": "tests/unit/cmake/test_continuation.py",
+      "higherLayers": [
+        "tests/test_branch_selection_component.py"
+      ],
+      "supportingUnits": [
+        "tests/unit/cmake/test_project.py",
+        "tests/unit/cmake/test_graph.py"
+      ]
+    },
+    "analyzers/architecture_constraints.py": {
+      "unit": "tests/unit/test_architecture_constraints.py",
+      "higherLayers": [
+        "tests/test_architecture_constraint_component.py"
+      ]
+    },
+    "normalization/known_headers.py": {
+      "unit": "tests/unit/test_known_headers.py",
+      "higherLayers": [
+        "tests/test_architecture_constraint_component.py"
       ]
     }
   }

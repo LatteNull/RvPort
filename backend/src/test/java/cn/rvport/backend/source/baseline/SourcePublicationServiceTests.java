@@ -77,6 +77,8 @@ class SourcePublicationServiceTests {
         assertThat(publish("hash")).containsEntry("status","NO_CHANGES").containsEntry("commit",a);
         assertThat(session.get().status()).isEqualTo(SourceRepairSession.Status.PUBLISHED);
         assertThat(workspace.get().state()).isEqualTo(SourceWorkspace.State.READY);
+        assertThat(workspace.get().hasPendingBaseline()).isFalse();
+        assertThat(workspace.get().canConfirm()).isFalse();
         verify(workspaces,never()).recordCommit(any(),any(),any(),any(),any(),any(),any(),any(),any(),any());
         verify(git,never()).materialize(any(),any(),any());verifyNoInteractions(sources);
         verify(events,never()).commit(any(),any(),any());
@@ -87,17 +89,24 @@ class SourcePublicationServiceTests {
         assertThat(operation.get().state()).isEqualTo(SourcePublicationRepository.State.ABORTED);
         assertThat(session.get().status()).isEqualTo(SourceRepairSession.Status.ABORTED);
         assertThat(workspace.get().headCommit()).isEqualTo(a);verifyNoInteractions(sources);
+        assertThat(workspace.get().hasPendingBaseline()).isFalse();
+        assertThat(workspace.get().canConfirm()).isFalse();
+        verify(events,never()).commit(any(),any(),any());
         assertThatThrownBy(()->publish("hash")).hasMessageContaining("失效");
     }
     @Test void refFailureRetainsRegisteredCommitAndRetryOnlyRepairsIndex() throws Exception {
         doThrow(new IllegalStateException("disk")).when(git).alignHead(any(),any());
         assertThatThrownBy(()->publish("hash")).hasMessageContaining("恢复");
         assertThat(workspace.get().headCommit()).isEqualTo(b);assertThat(workspace.get().state()).isEqualTo(SourceWorkspace.State.RECOVERY_REQUIRED);
+        assertThat(workspace.get().hasPendingBaseline()).isTrue();
+        assertThat(workspace.get().canConfirm()).isFalse();
         assertThat(operation.get().state()).isEqualTo(SourcePublicationRepository.State.RECOVERY_REQUIRED);
         doNothing().when(git).alignHead(any(),any());clearInvocations(git,sources);
         assertThat(publish("hash")).containsEntry("commit",b);
         verify(git,never()).prepare(any(),any(),any(),any());verifyNoInteractions(sources);
         assertThat(workspace.get().state()).isEqualTo(SourceWorkspace.State.BASELINE_PENDING);
+        assertThat(workspace.get().canConfirm()).isTrue();
+        verify(events,times(1)).commit(any(),any(),eq(a));
     }
     @Test void backgroundRecoveryValidatesRegisteredCommitAndDoesNotRepeatSourcePreparation() throws Exception {
         doThrow(new IllegalStateException("disk")).when(git).alignHead(any(),any());

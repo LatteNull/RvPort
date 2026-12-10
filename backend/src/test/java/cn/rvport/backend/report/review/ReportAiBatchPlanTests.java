@@ -6,6 +6,19 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class ReportAiBatchPlanTests {
+    @Test void batchIdentityPreservesFrozenPolicyAndMigrationProjectionVersion() throws Exception {
+        var current=manifest(List.of(item(1,"SCANNER",ReviewState.PENDING_REVIEW)));
+        var prior=new ReportReviewManifest(current.projectId(),current.sourceRevisionId(),current.contextHash(),current.mode(),
+                current.selection(),current.source(),current.items(),null,null,null,null,7L,"frozen-policy");
+        var other=new ReportReviewManifest(current.projectId(),current.sourceRevisionId(),current.contextHash(),current.mode(),
+                current.selection(),current.source(),current.items(),null,null,null,null,8L,"frozen-policy");
+        var legacy=new ReportReviewManifest(current.projectId(),current.sourceRevisionId(),current.contextHash(),current.mode(),
+                current.selection(),current.source(),current.items(),null,null,null,null,7L,null);
+        var digest=ReportAiBatchPlan.create(prior,mapper).digest();
+        assertThat(ReportAiBatchPlan.create(prior,mapper).digest()).isEqualTo(digest);
+        assertThat(ReportAiBatchPlan.create(other,mapper).digest()).isNotEqualTo(digest);
+        assertThat(ReportAiBatchPlan.create(legacy,mapper).digest()).isNotEqualTo(digest);
+    }
     final ObjectMapper mapper=new ObjectMapper().findAndRegisterModules();
     final UUID project=UUID.randomUUID(),source=UUID.randomUUID();
     @Test void configurationDigestIsIndependentOfJvmMapIterationOrder() throws Exception {

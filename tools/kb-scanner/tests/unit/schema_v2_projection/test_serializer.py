@@ -9,15 +9,17 @@ from .support import report
 
 
 class SerializerTests(unittest.TestCase):
-    def test_chunked_html_preserves_prechange_artifact_hashes(self):
+    def test_chunked_html_preserves_reviewed_candidate_layout_hashes(self):
         value = report()
-        hashes = {0: '14f7e6c249556524c52508528164f17095e585357626e807d5c5a80e3036fb29',
-                  1: '4d31f33c438cf4108f0822cbbb01c9f0ce063a52143bd961ca9a1686dc6c4764',
-                  3: 'fe8cbee9f20e4d68dcb421f46f575f10044889b5f98cb915c145970fa8d47013'}
+        # 审校差异：原始数/候选数双语标题，以及默认展开候选、折叠审计分组。
+        # 文章内容保持原义；test_renderers 另断言分组归属、escaping 和原始 JSON 次序。
+        hashes = {0: 'e824e4446d06866d9b1f473a7a83febd83d29d89978946f5c94642801e61addb',
+                  1: 'd7e743e44d31d311ee0e4789202f9434a9ff652870163938c5d3987ec0caa7f3',
+                  3: '183e52892f18b4b27fb5514ac6340e869faeda8b7f53d8d8705af6114ed76d3b'}
         for count, expected in hashes.items():
             updated = value.model_copy(update={'findings': value.findings * count})
             chunks = list(render_html_chunks(updated))
-            self.assertEqual(count + 2, len(chunks))
+            self.assertEqual(count + (4 if count else 2), len(chunks))
             self.assertEqual(expected, hashlib.sha256(b''.join(chunks)).hexdigest())
             self.assertEqual(b''.join(chunks), render_html(updated))
 

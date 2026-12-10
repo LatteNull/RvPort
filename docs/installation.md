@@ -38,7 +38,7 @@ Default ports are API 8080, PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672, an
 
 ## Build and start
 
-Validate the Compose configuration, then build the frontend, backend, and object-storage images. The previously used official MinIO image is unavailable; this project builds pinned official source inside Docker. See [object-storage build notes](../infra/minio/README.md) for provenance, checksums, licensing, and build details.
+Validate the Compose configuration, then build the frontend, backend, AI migration executor, and object-storage images. The previously used official MinIO image is unavailable; this project builds pinned official source inside Docker. See [object-storage build notes](../infra/minio/README.md) for provenance, checksums, licensing, and build details.
 
 ```powershell
 docker compose config --quiet
@@ -50,15 +50,24 @@ docker compose logs --tail 100 backend backend-worker
 
 `backend` and `backend-worker` use the same image. The API node enables Liquibase at startup, initializing the schema in an empty database. Workers do not initialize the schema. Database extension scripts are in `backend/infra/postgres/init/`; application migrations are in `backend/src/main/resources/db/changelog/`.
 
-### AI migration executor image (optional)
+### AI migration executor image
 
-The AI migration feature requires an additional executor image that is **not part of the default Compose build**; build it once before starting the first migration task on an otherwise default deployment. Deployments that do not use AI migration can skip it. The image fetches the migration skills at build time (repository via the SKILLS_REPO_URL build arg; the default pulls the latest commit of the default branch, and SKILLS_REVISION can optionally pin a branch or commit, Apache-2.0), bundling qemu-user-static, the RISC-V cross toolchain, and the pi agent at a pinned version:
+The default `docker compose build` includes `ai-executor`. This Compose service performs a self-check without network access or model credentials, then exits successfully before the worker starts. Actual migration containers are still created and removed by the worker per task. No persistent executor, additional port, or business-data volume is required.
+
+**On first startup or after updating source code**, run the complete build followed by `up` as shown above, from the repository root. A plain `docker compose up -d` does not guarantee a rebuild of existing images; `docker compose restart` does not build images either. To build or update only the executor:
 
 ```powershell
-docker build -t rvport-ai-executor:local -f backend/executor/Dockerfile .
+docker compose build ai-executor
+docker compose -p rvport-executor-check run --rm --no-deps ai-executor
 ```
 
-On a public-network environment the command above works as-is; every external source (Ubuntu apt, Node.js, npm, PyPI) defaults to its official address. Restricted networks can override sources with build arguments, for example `--build-arg APT_URI=http://mirrors.aliyun.com/ubuntu --build-arg NPM_REGISTRY=https://registry.npmmirror.com`; the full list is documented at the top of `backend/executor/Dockerfile`. The image name must match `RVPORT_AI_EXECUTOR_IMAGE` in `.env`, and the image must be rebuilt after skills or executor dependencies change.
+These commands do not restart existing business services. If the running worker already references the same image name, new tasks use the newly built image. `RVPORT_AI_EXECUTOR_IMAGE` controls both the Compose image tag and the image used by the worker, defaulting to `rvport-ai-executor:local`.
+
+CI retains its existing build, push, and pull flow. During deployment this variable references the GHCR release image; `up --no-build` runs the self-check using that image without compiling on the deployment host. `Exited (0)` is the expected state of the self-check container.
+
+Migration skills are fetched at image build time from `SKILLS_REPO_URL` (Apache-2.0). For local builds, set `RVPORT_AI_EXECUTOR_SKILLS_REVISION` in `.env` to a fixed commit SHA and rebuild after changing it. Without a fixed revision, the build may reuse cached skills rather than fetch the latest remote commit. The image also bundles a pinned pi Agent version, QEMU, and the RISC-V cross toolchain.
+
+Restricted networks can override download sources, for example: `docker compose build --build-arg APT_URI=http://mirrors.aliyun.com/ubuntu --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple ai-executor`. See `backend/executor/Dockerfile` for other build arguments. Do not put local proxy addresses in shared configuration.
 
 The API health endpoint is `http://localhost:8080/actuator/health`; use the actual port configured in `.env`. Specialized-tool health and overall API health are separate checks. One unavailable scanner does not mean that every other feature is unavailable.
 

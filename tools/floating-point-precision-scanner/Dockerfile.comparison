@@ -1,0 +1,17 @@
+ARG FP_SCANNER_DEV_IMAGE=rvport-fp-dev:local
+FROM ${FP_SCANNER_DEV_IMAGE}
+
+# 双端数值验收专用环境；生产扫描器只读取离线证据，不执行项目代码。
+ARG RISCV_GCC_VERSION=13.3.0-6ubuntu2~24.04.1cross1
+ARG RISCV_LIBC_VERSION=2.39-0ubuntu8cross1
+ARG QEMU_VERSION=1:8.2.2+ds-0ubuntu1.20
+ARG MPFR_VERSION=4.2.1-1build1.1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      gcc-13-riscv64-linux-gnu=${RISCV_GCC_VERSION} \
+      libc6-dev-riscv64-cross=${RISCV_LIBC_VERSION} \
+      qemu-user=${QEMU_VERSION} libmpfr-dev=${MPFR_VERSION} \
+    && mkdir -p /opt/fp-comparison \
+    && dpkg-query -W > /opt/fp-comparison/packages.tsv \
+    && sha256sum /usr/bin/qemu-riscv64 /usr/lib/llvm-21/bin/clang-21 \
+       > /opt/fp-comparison/executables.sha256 \
+    && rm -rf /var/lib/apt/lists/*

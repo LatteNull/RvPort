@@ -119,7 +119,11 @@ class BuildSelectionAnalyzer:
                 '宏作用证明达到预算，保留未知 / Macro effect proof budget exceeded', 'max-relations'),)
         snapshot = replace(result.value, entities=tuple(sorted(entities.values(), key=lambda item: (item.kind, item.name, item.id))),
                            relations=tuple(sorted(relations.values(), key=lambda item: (item.kind, item.source_id, item.target_id, item.id))))
-        return StageResult(snapshot, CompletionStatus.PARTIAL if limited else result.status, diagnostics)
+        from .branch_selection import bind_branch_selection
+        source_root = context.input_root if context.input_root.is_dir() else context.input_root.parent
+        snapshot, branch_diagnostics = bind_branch_selection(facts, snapshot, target_arch=context.target_arch, source_root=source_root)
+        return StageResult(snapshot, CompletionStatus.PARTIAL if limited or branch_diagnostics else result.status,
+                           (*diagnostics, *branch_diagnostics))
 
     def _analyze(
         self,

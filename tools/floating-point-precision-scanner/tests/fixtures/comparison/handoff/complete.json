@@ -1,0 +1,84 @@
+{
+  "kind": "FloatingPointPrecisionScanRequest",
+  "schema_version": "2.0",
+  "analysis_mode": "cross_architecture",
+  "request_id": "handoff-complete",
+  "endpoints": {
+    "source": {
+      "role": "source",
+      "availability": "available",
+      "project_root": "/workspace/tests/fixtures/comparison/handoff/source",
+      "source_revision": "handoff-numeric-identity-v1",
+      "configurations": [
+        {
+          "id": "default",
+          "profile": "x86_64-linux-gnu-clang21@1.0",
+          "compiler": {
+            "family": "clang",
+            "version": "21.1.8",
+            "target": "x86_64-unknown-linux-gnu",
+            "toolchain_digest": "2451bd5e44d0fe575e3088eb29725b4b0820e5c335a3fdb889ae036f55b57f56"
+          },
+          "input": {
+            "translation_units": [
+              {
+                "file": "a.c",
+                "directory": "/workspace/tests/fixtures/comparison/handoff/source",
+                "arguments": [
+                  "clang",
+                  "--target=x86_64-unknown-linux-gnu",
+                  "-std=c17",
+                  "a.c"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "target": {
+      "role": "target",
+      "availability": "available",
+      "project_root": "/workspace/tests/fixtures/comparison/handoff/target",
+      "source_revision": "handoff-numeric-identity-v1",
+      "configurations": [
+        {
+          "id": "default",
+          "profile": "riscv64-linux-gnu-lp64d-clang21@1.0",
+          "compiler": {
+            "family": "clang",
+            "version": "21.1.8",
+            "target": "riscv64-unknown-linux-gnu",
+            "toolchain_digest": "2451bd5e44d0fe575e3088eb29725b4b0820e5c335a3fdb889ae036f55b57f56"
+          },
+          "input": {
+            "translation_units": [
+              {
+                "file": "a.c",
+                "directory": "/workspace/tests/fixtures/comparison/handoff/target",
+                "arguments": [
+                  "clang",
+                  "--target=riscv64-unknown-linux-gnu",
+                  "-std=c17",
+                  "a.c"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "configuration_pairs": [
+    {
+      "id": "default-pair",
+      "source": "default",
+      "target": "default"
+    }
+  ],
+  "rules": {
+    "enabled": [
+      "long-double-abi"
+    ]
+  }
+}

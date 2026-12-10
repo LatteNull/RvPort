@@ -111,3 +111,25 @@ class MacroSessionTests(unittest.TestCase):
         env, _, _ = self.run_session((event('pragma','macro_expansion','#pragma',1,
             unsupportedMacroStateDirective=True),),{'X':MacroState(True,'1','initial')})
         self.assertIsNone(evaluate('X',env).truth)
+
+    def test_nested_branch_budget_fails_closed_before_recursion(self):
+        items=(branch('if','preproc_if','1',1),event('call','call_expression','F',3))
+        _, seen, session=self.run_session(items,branch_depth=0)
+        self.assertIn('macro-branch-budget',session.reasons)
+        self.assertFalse(any(item.kind=='call_expression' for item,_,_ in seen))
+
+class IncludeSearchTests(unittest.TestCase):
+    def test_order_boundary_unknown_and_budget(self):
+        source = Entity(stable_id('s'), 'source_file', 'src/x.cpp')
+        files = {p: Entity(stable_id(p), 'source_file', p) for p in
+                 ('src/h.h', 'inc/h.h', 'second/h.h', 'inc/nested/h.h')}
+        session = MacroSession((), files)
+        session.include_directories = ('missing', 'inc', 'second')
+        self.assertEqual('src/h.h', session.resolve_include(source, '"h.h"').name)
+        self.assertEqual('inc/h.h', session.resolve_include(source, '<h.h>').name)
+        self.assertEqual('inc/nested/h.h', session.resolve_include(source, '"nested/h.h"').name)
+        for value in ('plain', '""', '"/h.h"', '"C:/h.h"', '"a\\h.h"', '"../../h.h"', '<absent>'):
+            self.assertIsNone(session.resolve_include(source, value), value)
+        for roots in ((None, 'inc'), ('/inc',), ('C:/inc',), ('a\\inc',), ('..',), ('missing',)*64+('inc',)):
+            session.include_directories = roots
+            self.assertIsNone(session.resolve_include(source, '<h.h>'), roots)

@@ -30,19 +30,27 @@ describe('useProjectList', () => {
       await result.current.fetchNextPage()
     })
     await waitFor(() => expect(result.current.hasNextPage).toBe(false))
-    expect(getProjects).toHaveBeenNthCalledWith(2, {
-      keyword: undefined,
-      status: 'ARCHIVED',
-      stage: 'ARCHIVED',
-      page: 2,
-      pageSize: 20
-    })
+    expect(getProjects).toHaveBeenNthCalledWith(
+      2,
+      { keyword: undefined, status: 'ARCHIVED', stage: 'ARCHIVED', page: 2, pageSize: 20 },
+      expect.any(AbortSignal)
+    )
     await act(async () => {
       await result.current.fetchNextPage()
     })
     expect(getProjects).toHaveBeenCalledTimes(2)
     expect(result.current.total).toBe(21)
   })
+  it('aborts an in-flight project list request when the private page unmounts', async () => {
+    getProjects.mockImplementationOnce(() => new Promise(() => {}))
+    const view = renderHook(() => useProjectList({}), { wrapper: createWrapper() })
+    await waitFor(() => expect(getProjects).toHaveBeenCalledOnce())
+    const signal: AbortSignal = getProjects.mock.calls[0][1]
+    expect(signal.aborted).toBe(false)
+    view.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+
   it('includes supported filters in the infinite query identity', () => {
     expect(projectListQueryKey({ keyword: 'demo', stage: 'SCANNING', status: 'ACTIVE' })).toEqual([
       'projects',
@@ -59,14 +67,16 @@ describe('useProjectList', () => {
 
     await waitFor(() => expect(getProjects).toHaveBeenCalledTimes(1))
     expect(getProjects).toHaveBeenLastCalledWith(
-      expect.objectContaining({ keyword: 'first', page: 1 })
+      expect.objectContaining({ keyword: 'first', page: 1 }),
+      expect.any(AbortSignal)
     )
 
     rerender({ keyword: 'second' })
 
     await waitFor(() => expect(getProjects).toHaveBeenCalledTimes(2))
     expect(getProjects).toHaveBeenLastCalledWith(
-      expect.objectContaining({ keyword: 'second', page: 1 })
+      expect.objectContaining({ keyword: 'second', page: 1 }),
+      expect.any(AbortSignal)
     )
   })
 })

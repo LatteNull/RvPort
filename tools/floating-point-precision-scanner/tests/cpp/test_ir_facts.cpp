@@ -30,7 +30,7 @@ TEST(IrFacts, ReportsLockedVersions) {
   const llvm::json::Object version = fp_scanner::versionJson();
   EXPECT_EQ(*version.getString("llvm_version"), "21.1.8");
   EXPECT_EQ(*version.getString("reader_version"), "1.0");
-  EXPECT_EQ(*version.getString("extractor_version"), "1.2");
+  EXPECT_EQ(*version.getString("extractor_version"), "1.3");
   EXPECT_EQ(*version.getString("worker_protocol_version"), "1.1");
 }
 
@@ -79,6 +79,31 @@ TEST(IrFacts, ExcludesIntegerOnlyInstructionsAndDeclarations) {
   auto result = fp_scanner::extractFactsFromModule(*module, identity(), 100);
   ASSERT_TRUE(static_cast<bool>(result)) << llvm::toString(result.takeError());
   EXPECT_TRUE(result->getArray("facts")->empty());
+}
+
+TEST(IrFacts, KeepsIntegerEnvironmentCallsAndExactConstants) {
+  llvm::LLVMContext context;
+  auto module = parse(context, R"(
+    declare i32 @fesetround(i32)
+    declare i32 @unrelated(i32)
+    define double @scan(double %a) {
+      %round = call i32 @fesetround(i32 1024)
+      %ignored = call i32 @unrelated(i32 7)
+      %sum = fadd double %a, 2.000000e+00
+      ret double %sum
+    }
+  )");
+  ASSERT_NE(module, nullptr);
+  auto result = fp_scanner::extractFactsFromModule(*module, identity(), 100);
+  ASSERT_TRUE(static_cast<bool>(result));
+  const auto *facts = result->getArray("facts");
+  ASSERT_EQ(facts->size(), 2u);
+  const auto *call = (*facts)[0].getAsObject();
+  EXPECT_EQ(*call->getString("callee"), "fesetround");
+  EXPECT_EQ(*(*call->getArray("operand_constants"))[0].getAsString(), "1024");
+  const auto *sum = (*facts)[1].getAsObject();
+  EXPECT_TRUE((*sum->getArray("operand_constants"))[0].getAsNull().has_value());
+  EXPECT_EQ(*(*sum->getArray("operand_constants"))[1].getAsString(), "2.000000e+00");
 }
 
 TEST(IrFacts, UnrelatedArtifactBytesDoNotChangeLocalEvidenceIdentity) {

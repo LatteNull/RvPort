@@ -24,6 +24,24 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class KbScanRepositoryTests {
+    @Test void candidateCountsUseTypedPerRowEvidenceAndNoSnapshotJoin() throws Exception {
+        try (var database=new JooqMockDatabase()) {
+            var fields=java.util.stream.IntStream.range(0,6).mapToObj(i->DSL.field("count"+i,Integer.class)).toArray(Field<?>[]::new);
+            database.enqueueResult(database.result(fields,new Object[]{26,21,4,1,21,0}));
+            assertThat(repository(database).findingCounts(RUN_ID)).isEqualTo(new KbFindingCounts("kb-candidate-v1",26,21,4,1,21,0));
+            assertThat(database.lastExecution().normalizedSql()).contains("filter", "jsonb_typeof", "case").doesNotContain("join", "scan_result", "report_review_runs");
+            database.verifyComplete();
+        }
+    }
+
+    @Test void allViewRemainsAnExplicitAuditRead() throws Exception {
+        try (var database=new JooqMockDatabase()) {
+            database.enqueueResult(database.result(new Field<?>[]{DSL.count()},new Object[]{26}));
+            assertThat(repository(database).countFindings(RUN_ID,new FindingListRequest(1,10,null,null,null,null,null,null,null,null,null,"ALL"))).isEqualTo(26);
+            assertThat(database.lastExecution().normalizedSql()).doesNotContain("jsonb_typeof", "case");
+            database.verifyComplete();
+        }
+    }
 
     private static final UUID PROJECT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
     private static final UUID REVISION_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
