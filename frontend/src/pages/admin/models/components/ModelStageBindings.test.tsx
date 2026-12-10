@@ -65,7 +65,7 @@ describe('model stage binding view', () => {
       view.rerender(<Binding model={model} />)
       expect(screen.getAllByRole('button', { name: /立即配置/ })).toHaveLength(3)
       expect(screen.getByRole('region', { name: '结果评估 AI 复核' })).toBeInTheDocument()
-      expect(screen.getByRole('region', { name: '迁移修复' })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'AI 迁移流程' })).toBeInTheDocument()
       expect(screen.queryByRole('region', { name: '知识库 AI 扩展' })).not.toBeInTheDocument()
     }
   )
@@ -146,7 +146,7 @@ describe('model stage binding view', () => {
     })
     model.editingStage = 'AI_MIGRATION'
     render(<Binding model={model} />)
-    const section = within(screen.getByRole('region', { name: '迁移修复' }))
+    const section = within(screen.getByRole('region', { name: 'AI 迁移流程' }))
     expect(section.getByRole('status')).toHaveTextContent('Chat Completions')
     await userEvent.click(section.getByRole('button', { name: /保\s*存/ }))
     expect(await section.findByText('请选择已启用的 Chat Completions Profile')).toBeInTheDocument()
@@ -169,7 +169,7 @@ describe('model stage binding view', () => {
       screen
         .getAllByRole('region')
         .map((section) => within(section).getByRole('heading').textContent)
-    ).toEqual(['结果评估 AI 复核', '迁移修复', '测试结果比较'])
+    ).toEqual(['结果评估 AI 复核', 'AI 迁移流程', '测试结果比较'])
     const comparison = screen.getByRole('region', { name: '测试结果比较' })
     expect(within(comparison).getByText('未绑定模型 Profile')).toBeInTheDocument()
     expect(within(comparison).getByRole('button', { name: /立即配置/ })).toBeInTheDocument()

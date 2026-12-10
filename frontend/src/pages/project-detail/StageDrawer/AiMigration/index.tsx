@@ -3,6 +3,7 @@ import {
   type ReactNode,
   type Ref,
   Suspense,
+  useEffect,
   useImperativeHandle
 } from 'react'
 import { Link, Navigate } from 'react-router'
@@ -53,7 +54,8 @@ export default function AiMigration({
   onOpenRun,
   refreshRef,
   onViewTitleChange,
-  workflowStages
+  workflowStages,
+  onCurrentRunChange
 }: {
   projectId: string
   visible: boolean
@@ -63,14 +65,21 @@ export default function AiMigration({
   refreshRef?: Ref<() => void>
   onViewTitleChange?: (title: ReactNode) => void
   workflowStages?: ProjectWorkflowStageStatus[]
+  /** 当前可验证的迁移 run 变化时透出（三步流程第②步联动用） */
+  onCurrentRunChange?: (run: { id: string; status: string } | null) => void
 }) {
   const model = useAiMigration(projectId, visible, onOpenRun, showHistory)
   useImperativeHandle(refreshRef, () => model.refresh)
   const run = model.activeRun ?? model.locatedRun
+  // 透出当前 SUCCEEDED run（完整对象，供三步流程第②步 VerificationPanel 联动）；无则透 null
+  const currentSuccess = model.currentRun?.status === 'SUCCEEDED' ? model.currentRun : undefined
+  const currentRunnable = run?.status === 'SUCCEEDED' ? run : currentSuccess
+  useEffect(() => {
+    onCurrentRunChange?.(currentRunnable ?? null)
+  }, [currentRunnable, onCurrentRunChange])
   const migrationInProgress =
     model.isCreating || isActiveMigration(run?.status) || Boolean(model.createdTaskId && !run)
   const previousRun = model.previousRun
-  const currentSuccess = model.currentRun?.status === 'SUCCEEDED' ? model.currentRun : undefined
   const latestResult =
     model.newBaselineConfirmed && previousRun?.sourceRevisionId !== model.baselineSourceId
       ? currentSuccess

@@ -102,7 +102,7 @@ it('saves the AI migration binding to the server and keeps the chosen values if 
     })
 
   renderWithQueryClient(<AdminModelsPage />)
-  const section = within(await screen.findByRole('region', { name: '迁移修复' }))
+  const section = within(await screen.findByRole('region', { name: 'AI 迁移流程' }))
   expect(section.getByText('未绑定模型 Profile')).toBeInTheDocument()
   await user.click(section.getByRole('button', { name: /立即配置/ }))
   const [profileSelect, runtimeSelect] = section.getAllByRole('combobox')
@@ -119,6 +119,6 @@ it('saves the AI migration binding to the server and keeps the chosen values if 
   expect(section.getByText(`${profile.name} · ${profile.model}`)).toBeInTheDocument()
 
   await user.click(save)
-  expect(await section.findByText('迁移修复模型已绑定')).toBeInTheDocument()
+  expect(await section.findByText('AI 迁移流程模型已绑定')).toBeInTheDocument()
   expect(updateModelStageAssignments).toHaveBeenCalledTimes(2)
 })

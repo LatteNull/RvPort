@@ -16,9 +16,9 @@ export const modelStages: ModelStagePresentation[] = [
     title: '结果评估 AI 复核'
   },
   {
-    readyText: '迁移修复模型已绑定',
+    readyText: 'AI 迁移流程模型已绑定',
     stage: 'AI_MIGRATION',
-    title: '迁移修复'
+    title: 'AI 迁移流程'
   },
   {
     readyText: '测试结果比较可用',

@@ -96,7 +96,7 @@ describe('useProjectPipelineData', () => {
         status: 'RUNNING',
         reasonCode: 'AI_MIGRATION_RUNNING'
       })
-      expect(result.current.currentStageTitle).toBe('迁移修复')
+      expect(result.current.currentStageTitle).toBe('AI 迁移流程')
       expect(
         result.current.workflowStatus?.stages.filter((stage) => stage.id === 'manual')
       ).toHaveLength(1)
