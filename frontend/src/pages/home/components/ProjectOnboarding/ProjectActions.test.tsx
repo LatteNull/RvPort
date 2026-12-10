@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ConfigProvider } from 'antd'
 import { describe, expect, it, vi } from 'vitest'
 
-import { createPatchModels } from '@/pages/project-detail/MigrationRun/patch'
+import { createPatchModels } from '@/pages/project-detail/components/PatchView/models'
 
 import { evidence, example, listings, reviewFile, scanFinding } from './fixture'
 import {

@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Button } from 'antd'
+import { Button, Segmented } from 'antd'
 
 import { getSourceDiffContent, listSourceDiffFiles } from '@/api/project/source-workspace'
 import ContentState from '@/components/ContentState'
@@ -10,6 +10,8 @@ import type {
   SourceDiffFile
 } from '@/types/project/source-workspace'
 
+import PatchView from '../../../components/PatchView'
+import type { PatchLine } from '../../../components/PatchView/models'
 import SourceDirectory from '../../../components/SourceDirectory'
 import SourcePathTree from '../../../components/SourceDirectory/SourcePathTree'
 import { sourceWorkspaceQueryKeys } from '../../../sourceWorkspaceQueryKeys'
@@ -18,7 +20,7 @@ import styles from '../workspace.module.scss'
 
 const changeLabels = { ADDED: '新增', MODIFIED: '修改', DELETED: '删除', RENAMED: '重命名' }
 const changeMarkers = { ADDED: 'A', MODIFIED: 'M', DELETED: 'D', RENAMED: 'R' }
-const lineMarkers = { ADDED: '+', DELETED: '−', CONTEXT: ' ' }
+const patchKinds = { ADDED: 'added', DELETED: 'removed', CONTEXT: 'context' } as const
 
 function changePath(file: SourceDiffFile) {
   return file.changeType === 'RENAMED'
@@ -38,12 +40,18 @@ function SourceFileDiff({
   projectId,
   pair,
   file,
-  visible
+  visible,
+  split,
+  onSplitChange,
+  onNextFile
 }: {
   projectId: string
   pair: SourceCommitPair
   file: SourceDiffFile
   visible: boolean
+  split: boolean
+  onSplitChange: (value: boolean) => void
+  onNextFile?: () => void
 }) {
   // 列表也有整页资源上限，选中后允许对这个文件独立查询。
   const canRead = file.contentAvailable || file.reasonCode === 'SOURCE_DIFF_BUDGET_EXCEEDED'
@@ -57,69 +65,97 @@ function SourceFileDiff({
   })
   const pages = query.data?.pages ?? []
   const firstUnavailable = pages.find((page) => !page.contentAvailable)
-  const lines = pages.flatMap((page) => page.lines)
-
-  if (!canRead)
-    return (
-      <p className={styles.diffNotice} role="status">
-        {unavailable(file)}
-      </p>
-    )
-  if (query.isPending) return <ContentState compact kind="loading" description="正在读取代码差异" />
+  const lines = useMemo(() => {
+    const result: PatchLine[] = []
+    let previousHunk: number | undefined
+    for (const page of query.data?.pages ?? []) {
+      for (const line of page.lines) {
+        if (line.hunk !== previousHunk) {
+          result.push({ kind: 'metadata', text: `变更块 ${line.hunk}` })
+          previousHunk = line.hunk
+        }
+        result.push({
+          kind: patchKinds[line.kind],
+          text: line.text,
+          before: line.oldLine ?? undefined,
+          after: line.newLine ?? undefined
+        })
+      }
+    }
+    return result
+  }, [query.data])
 
   return (
-    <div className={styles.diff}>
-      {lines.length ? (
-        <div aria-label="代码差异" className={styles.diffBody} role="region" tabIndex={0}>
-          {lines.map((line, index) => (
-            <Fragment key={`${line.hunk}:${line.oldLine}:${line.newLine}`}>
-              {line.hunk !== lines[index - 1]?.hunk ? (
-                <div className={styles.hunkLabel}>变更块 {line.hunk}</div>
-              ) : null}
-              <div className={styles.diffLine} data-kind={line.kind}>
-                <span>{line.oldLine}</span>
-                <span>{line.newLine}</span>
-                <span aria-label={line.kind === 'CONTEXT' ? '上下文' : changeLabels[line.kind]}>
-                  {lineMarkers[line.kind]}
-                </span>
-                <code>{line.text}</code>
-              </div>
-            </Fragment>
-          ))}
+    <section className={styles.preview} aria-label="选中文件差异">
+      <header className={styles.previewHeader}>
+        <h5 className={styles.previewTitle}>
+          <code>{changePath(file)}</code>
+        </h5>
+        <div className={styles.previewActions}>
+          {lines.length > 0 && (
+            <Segmented
+              aria-label="差异布局"
+              size="small"
+              options={['单列', '并排']}
+              value={split ? '并排' : '单列'}
+              onChange={(value) => onSplitChange(value === '并排')}
+            />
+          )}
+          <Button disabled={!onNextFile} size="small" type="text" onClick={onNextFile}>
+            下一个文件
+          </Button>
         </div>
-      ) : null}
-      {firstUnavailable ? (
-        <p className={styles.diffNotice} role="status">
-          {unavailable(firstUnavailable)}
-        </p>
-      ) : null}
-      {query.isError ? (
-        <ContentState compact kind="error" description="代码差异读取失败">
+      </header>
+      <div className={styles.diff}>
+        {!canRead && (
+          <p className={styles.diffNotice} role="status">
+            {unavailable(file)}
+          </p>
+        )}
+        {canRead && query.isPending && (
+          <ContentState compact kind="loading" description="正在读取代码差异" />
+        )}
+        {lines.length > 0 && (
+          <PatchView
+            key={file.diffFileKey}
+            path={file.newPath ?? file.oldPath ?? ''}
+            lines={lines}
+            split={split}
+          />
+        )}
+        {firstUnavailable ? (
+          <p className={styles.diffNotice} role="status">
+            {unavailable(firstUnavailable)}
+          </p>
+        ) : null}
+        {query.isError ? (
+          <ContentState compact kind="error" description="代码差异读取失败">
+            <Button
+              size="small"
+              onClick={() =>
+                void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
+              }
+            >
+              重试
+            </Button>
+          </ContentState>
+        ) : null}
+        {!lines.length && !firstUnavailable && query.isSuccess && !query.hasNextPage ? (
+          <p className={styles.diffNotice} role="status">
+            此文件无文本行改动
+          </p>
+        ) : null}
+        {query.hasNextPage && !query.isFetchNextPageError ? (
           <Button
             size="small"
-            onClick={() =>
-              void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-            }
+            loading={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
           >
-            重试
+            加载更多差异行
           </Button>
-        </ContentState>
-      ) : null}
-      {!lines.length && !firstUnavailable && query.isSuccess && !query.hasNextPage ? (
-        <p className={styles.diffNotice} role="status">
-          此文件无文本行改动
-        </p>
-      ) : null}
-      {query.hasNextPage && !query.isFetchNextPageError ? (
-        <Button
-          size="small"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          加载更多差异行
-        </Button>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+    </section>
   )
 }
 
@@ -136,6 +172,7 @@ function SourceDiffFiles({
   targetSequence: number
   visible: boolean
 }) {
+  const [split, setSplit] = useState(false)
   const [fileKey, selectFile] = useState<string>()
   const query = useInfiniteQuery({
     queryKey: sourceWorkspaceQueryKeys.diff(projectId, pair),
@@ -222,28 +259,15 @@ function SourceDiffFiles({
               }}
             />
           </SourceDirectory>
-          <section className={styles.preview} aria-label="选中文件差异">
-            <header className={styles.previewHeader}>
-              <h5 className={styles.previewTitle}>
-                <code>{changePath(selected)}</code>
-              </h5>
-              <Button
-                disabled={!next}
-                size="small"
-                type="text"
-                onClick={() => selectFile(next?.diffFileKey)}
-              >
-                下一个文件
-              </Button>
-            </header>
-            <SourceFileDiff
-              key={selected.diffFileKey}
-              pair={pair}
-              file={selected}
-              projectId={projectId}
-              visible={visible}
-            />
-          </section>
+          <SourceFileDiff
+            split={split}
+            onSplitChange={setSplit}
+            onNextFile={next ? () => selectFile(next.diffFileKey) : undefined}
+            pair={pair}
+            file={selected}
+            projectId={projectId}
+            visible={visible}
+          />
         </div>
       ) : (
         loadMoreFiles

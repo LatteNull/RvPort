@@ -4,8 +4,8 @@ import { Pagination, Segmented, Tag } from 'antd'
 import ContentState from '@/components/ContentState'
 import type { AiMigrationResultEntry } from '@/types/project/ai-migration'
 
+import PatchView from '../../components/PatchView'
 import type { ReviewFile } from '../patch'
-import PatchView from './PatchView'
 
 import styles from '../index.module.scss'
 

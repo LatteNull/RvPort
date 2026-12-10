@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +19,44 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/project/source-workspace', () => api)
 vi.mock('@/utils/feedback', () => ({ feedback: { success: vi.fn(), error: vi.fn() } }))
+
+const monaco = vi.hoisted(() => ({
+  updateOriginal: vi.fn(),
+  updateModified: vi.fn()
+}))
+vi.mock('@/components/MonacoEditor/configureMonaco', () => ({}))
+vi.mock('@monaco-editor/react', () => ({
+  DiffEditor: function MockEditor({
+    original,
+    modified,
+    options,
+    onMount
+  }: {
+    original: string
+    modified: string
+    options: { readOnly: boolean; renderSideBySide: boolean }
+    onMount: (editor: unknown) => void
+  }) {
+    useEffect(() => {
+      onMount({
+        getOriginalEditor: () => ({ updateOptions: monaco.updateOriginal }),
+        getModifiedEditor: () => ({ updateOptions: monaco.updateModified })
+      })
+    }, [onMount])
+    return (
+      <div
+        data-testid="monaco"
+        data-readonly={options.readOnly}
+        data-split={options.renderSideBySide}
+      >
+        <pre aria-label="修改前">{original}</pre>
+        {modified.split('\n').map((line, index) => (
+          <div key={index}>{line}</div>
+        ))}
+      </div>
+    )
+  }
+}))
 
 const base = 'a'.repeat(40)
 const head = 'b'.repeat(40)
@@ -158,6 +197,34 @@ describe('source workspace drawer', () => {
       'aria-current',
       'true'
     )
+  })
+
+  it('keeps real line numbers when appending a page in split mode', async () => {
+    const user = userEvent.setup()
+    api.getSourceDiffContent.mockImplementation(async (_, __, ___, cursor) => ({
+      ...modified,
+      lines: cursor
+        ? [
+            { hunk: 1, kind: 'ADDED', oldLine: null, newLine: 95, text: 'new code' },
+            { hunk: 2, kind: 'CONTEXT', oldLine: 201, newLine: 205, text: 'later context' }
+          ]
+        : [{ hunk: 1, kind: 'DELETED', oldLine: 93, newLine: null, text: 'old code' }],
+      nextCursor: cursor ? null : 'more-lines'
+    }))
+    renderWithQueryClient(<Panel />)
+    const editor = await screen.findByTestId('monaco')
+    expect(editor).toHaveAttribute('data-readonly', 'true')
+    expect(editor).toHaveAttribute('data-split', 'false')
+    await user.click(screen.getByText('并排'))
+    await user.click(screen.getByRole('button', { name: '加载更多差异行' }))
+    expect(await screen.findByText('later context', { selector: 'div' })).toBeVisible()
+    expect(screen.getByTestId('monaco')).toBe(editor)
+    expect(editor).toHaveAttribute('data-split', 'true')
+    const before = monaco.updateOriginal.mock.lastCall![0].lineNumbers
+    const after = monaco.updateModified.mock.lastCall![0].lineNumbers
+    expect([1, 2, 3, 4].map(before)).toEqual(['', '93', '', '201'])
+    expect([1, 2, 3, 4].map(after)).toEqual(['', '95', '', '205'])
+    expect(screen.queryByRole('button', { name: '加载更多差异行' })).not.toBeInTheDocument()
   })
 
   it('loads a fixed parent pair before its row is paged in and preserves the baseline while browsing', async () => {

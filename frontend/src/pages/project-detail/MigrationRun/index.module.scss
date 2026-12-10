@@ -775,50 +775,9 @@
     }
   }
 
-  .patch,
   .conclusionScroll {
     flex: 1 1 0;
     min-height: 0;
-  }
-
-  .patch {
-    // Monaco 的主题 token 限定在迁移 Diff 内。
-    :global(.monaco-diff-editor),
-    :global(.monaco-editor) {
-      --vscode-diffEditor-insertedLineBackground: color-mix(
-        in srgb,
-        var(--ant-color-success) 9%,
-        transparent
-      );
-      --vscode-diffEditor-removedLineBackground: color-mix(
-        in srgb,
-        var(--ant-color-error) 8%,
-        transparent
-      );
-      --vscode-diffEditor-insertedTextBackground: color-mix(
-        in srgb,
-        var(--ant-color-success) 14%,
-        transparent
-      );
-      --vscode-diffEditor-removedTextBackground: color-mix(
-        in srgb,
-        var(--ant-color-error) 13%,
-        transparent
-      );
-      --vscode-diffEditorGutter-insertedLineBackground: var(
-        --vscode-diffEditor-insertedLineBackground
-      );
-      --vscode-diffEditorGutter-removedLineBackground: var(
-        --vscode-diffEditor-removedLineBackground
-      );
-    }
-
-    :global(.codicon-diff-insert) {
-      color: var(--ant-color-success-text);
-    }
-    :global(.codicon-diff-remove) {
-      color: var(--ant-color-error-text);
-    }
   }
 
   .conclusionScroll {

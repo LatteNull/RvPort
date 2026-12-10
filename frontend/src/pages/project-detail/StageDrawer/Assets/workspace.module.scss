@@ -304,46 +304,11 @@
   }
 }
 
-.diffBody {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-
-  &:focus-visible {
-    outline: 2px solid var(--ant-color-primary);
-    outline-offset: -2px;
-  }
-}
-
-.hunkLabel {
-  @include type.helper-text;
-  padding: 4px 12px;
-  color: var(--ant-color-text-secondary);
-  background: var(--ant-color-fill-quaternary);
-}
-
-.diffLine {
-  display: grid;
-  grid-template-columns: 5ch 5ch 2ch minmax(max-content, 1fr);
-  min-width: max-content;
-  padding: 3px 8px;
-  font-family: var(--ant-font-family-code);
-  font-size: var(--ant-font-size-sm);
-  line-height: var(--ant-line-height-sm);
-  white-space: pre;
-
-  > span:nth-child(-n + 2) {
-    color: var(--ant-color-text-secondary);
-  }
-
-  &[data-kind='ADDED'] {
-    background: var(--ant-color-success-bg);
-  }
-
-  &[data-kind='DELETED'] {
-    background: var(--ant-color-error-bg);
-  }
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 @container source-workspace (max-width: 960px) {

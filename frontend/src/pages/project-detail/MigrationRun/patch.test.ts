@@ -1,11 +1,7 @@
 import { expect, it } from 'vitest'
 
-import {
-  createPatchModels,
-  groupMigrationFiles,
-  parseMigrationPatch,
-  summarizeMigrationPatch
-} from './patch'
+import { createPatchModels } from '../components/PatchView/models'
+import { groupMigrationFiles, parseMigrationPatch, summarizeMigrationPatch } from './patch'
 import { parseAiMigrationResult } from './result'
 import { samplePatch, sampleResult } from './testFixtures'
 
