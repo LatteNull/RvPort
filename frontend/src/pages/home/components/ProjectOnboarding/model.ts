@@ -7,7 +7,7 @@ export const tourSteps = [
   { id: 'assets', title: '源码管理', summary: '上传 ZIP 或从 Git 导入' },
   { id: 'kb', title: '知识库扫描', summary: '定位架构兼容性问题' },
   { id: 'report', title: '结果评估', summary: '复核问题，选出要修的条目' },
-  { id: 'manual', title: '迁移修复', summary: '执行迁移，审阅改动' }
+  { id: 'manual', title: 'AI 迁移流程', summary: '执行迁移，审阅改动' }
 ] as const
 
 export type TourStage = (typeof tourSteps)[number]['id']
