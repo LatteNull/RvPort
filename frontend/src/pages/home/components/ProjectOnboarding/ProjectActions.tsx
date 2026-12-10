@@ -1,13 +1,7 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useCallback, useRef, useState } from 'react'
 import { Button } from 'antd'
 
-import {
-  hasSeenProjectOnboarding,
-  isWorkspaceStep,
-  migrateOnboardingReminder,
-  rememberProjectOnboarding,
-  type TourScreen
-} from './model'
+import { isTourHidden, isWorkspaceStep, type TourScreen } from './model'
 
 import styles from './index.module.scss'
 
@@ -25,20 +19,13 @@ export default function ProjectActions({
   renderProjects
 }: ProjectActionsProps) {
   const [screen, setScreen] = useState<TourScreen | null>(() =>
-    userId && !hasSeenProjectOnboarding(userId) ? 'welcome' : null
+    userId && !isTourHidden(userId) ? 'welcome' : null
   )
   const createAnchor = useRef<HTMLSpanElement>(null)
   const createTarget = useCallback(
     () => createAnchor.current?.querySelector('button') ?? document.body,
     []
   )
-  useEffect(() => {
-    if (userId) migrateOnboardingReminder(userId)
-  }, [userId])
-
-  const rememberWelcome = useCallback(() => {
-    if (userId && !hasSeenProjectOnboarding(userId)) rememberProjectOnboarding(userId)
-  }, [userId])
   const closeTour = useCallback(() => {
     setScreen(null)
     requestAnimationFrame(() => createAnchor.current?.querySelector('button')?.focus())
@@ -64,12 +51,12 @@ export default function ProjectActions({
   return (
     <>
       <div hidden={isWorkspaceStep(screen)}>{renderProjects(actions)}</div>
-      {screen && (
+      {userId && screen && (
         <Suspense fallback={null}>
           <ProjectOnboarding
             screen={screen}
             createTarget={createTarget}
-            onWelcomeShown={rememberWelcome}
+            userId={userId}
             onChange={setScreen}
             onClose={closeTour}
           />

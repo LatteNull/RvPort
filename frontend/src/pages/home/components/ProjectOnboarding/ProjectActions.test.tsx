@@ -9,9 +9,7 @@ import { createPatchModels } from '@/pages/project-detail/MigrationRun/patch'
 import { evidence, example, listings, reviewFile, scanFinding } from './fixture'
 import {
   demoPauseMs,
-  hasSeenProjectOnboarding,
-  migrateOnboardingReminder,
-  rememberProjectOnboarding
+  isTourHidden
 } from './model'
 import ProjectActions from './ProjectActions'
 
@@ -80,102 +78,56 @@ describe('项目首页导览', () => {
     expect(modified.value.split('\n')[modified.lineNumbers.indexOf(example.line)]).toContain('max a0, a0, a1')
   })
 
-  it('展示和迁移旧版记录后均在满七天时恢复提醒', () => {
-    const start = Date.now()
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
-    const week = 7 * 86400000
-    try {
-      localStorage.setItem('rvport.project-onboarding.v1.legacy', 'dismissed')
-      migrateOnboardingReminder('legacy')
-      localStorage.setItem('rvport.project-onboarding.opt-out.muted', 'true')
-      migrateOnboardingReminder('muted')
-      expect(hasSeenProjectOnboarding('muted')).toBe(true)
-      rememberProjectOnboarding('weekly')
-      localStorage.setItem('rvport.project-onboarding.opt-out.weekly', 'true')
-      clock.mockReturnValue(start + week - 1)
-      expect(hasSeenProjectOnboarding('weekly')).toBe(true)
-      clock.mockReturnValue(start + week)
-      expect(hasSeenProjectOnboarding('weekly')).toBe(false)
-      expect(hasSeenProjectOnboarding('legacy')).toBe(false)
-      expect(hasSeenProjectOnboarding('muted')).toBe(false)
-      migrateOnboardingReminder('weekly')
-      expect(hasSeenProjectOnboarding('weekly')).toBe(false)
-      localStorage.setItem('rvport.project-onboarding.v1.invalid', '{')
-      expect(hasSeenProjectOnboarding('invalid')).toBe(false)
-    } finally {
-      clock.mockRestore()
+  it('仅沿用明确选择过的不再显示偏好，忽略旧的计时和浏览记录', () => {
+    for (const value of ['dismissed', 'completed', '{', JSON.stringify({ nextShowAt: Date.now() + 86400000 })]) {
+      localStorage.setItem('rvport.project-onboarding.v1.legacy', value)
+      expect(isTourHidden('legacy')).toBe(false)
     }
+    localStorage.setItem('rvport.project-onboarding.v1.legacy', JSON.stringify({ muted: true }))
+    expect(isTourHidden('legacy')).toBe(true)
+    localStorage.setItem('rvport.project-onboarding.opt-out.muted', 'true')
+    expect(isTourHidden('muted')).toBe(true)
   })
 
-  it('永久静音记录迁移一次，之后按原到期时间恢复提醒', () => {
-    const start = Date.now()
-    const week = 7 * 86400000
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
-    try {
-      localStorage.setItem('rvport.project-onboarding.v1.quiet', JSON.stringify({ muted: true }))
-      expect(hasSeenProjectOnboarding('quiet')).toBe(true)
-      migrateOnboardingReminder('quiet')
-      expect(hasSeenProjectOnboarding('separate-account')).toBe(false)
-      clock.mockReturnValue(start + week - 1)
-      migrateOnboardingReminder('quiet')
-      expect(hasSeenProjectOnboarding('quiet')).toBe(true)
-      clock.mockReturnValue(start + week)
-      expect(hasSeenProjectOnboarding('quiet')).toBe(false)
-    } finally {
-      clock.mockRestore()
-    }
-  })
-
-  it('欢迎页出现即记录，跳过后旧重看链接也遵循缓存，账号互相独立', async () => {
+  it('默认每次进入都显示，勾选后仅对该账号隐藏', async () => {
     const actor = userEvent.setup()
     const first = showActions('first-visit')
-
     const welcome = await screen.findByRole('dialog', { name: 'x86 → RISC-V' })
     const direction = within(welcome).getByRole('heading', { level: 2, name: /x86.*RISC-V/ })
+    expect(direction.nextElementSibling?.tagName).toBe('P')
     expect(direction.nextElementSibling).toHaveTextContent('哪次测量的温度更高？')
     expect(within(welcome).getByRole('list', { name: '迁移流程' }).children).toHaveLength(5)
-    expect(within(welcome).getByRole('mark')).toHaveTextContent('cmovl')
-    expect(within(welcome).queryByRole('complementary')).not.toBeInTheDocument()
-    expect(hasSeenProjectOnboarding('first-visit')).toBe(true)
-    await actor.click(screen.getByRole('button', { name: '进入项目列表' }))
-    expect(hasSeenProjectOnboarding('first-visit')).toBe(true)
+    expect(within(welcome).getByRole('checkbox', { name: '不再显示此导览' })).not.toBeChecked()
+    await clickButton(actor, '进入项目列表')
     first.unmount()
 
     const revisit = showActions('first-visit')
-    expect(screen.queryByRole('button', { name: '开始导览' })).not.toBeInTheDocument()
+    await actor.click(await screen.findByRole('checkbox', { name: '不再显示此导览' }))
+    expect(screen.getByRole('dialog')).toBeVisible()
     revisit.unmount()
-    const manual = showActions('first-visit', vi.fn(), true)
-    expect(screen.queryByRole('button', { name: '开始导览' })).not.toBeInTheDocument()
-    manual.unmount()
+    const hidden = showActions('first-visit', vi.fn(), true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    hidden.unmount()
     showActions('another-user')
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始导览' })).toBeVisible())
+    expect(await screen.findByRole('checkbox', { name: '不再显示此导览' })).not.toBeChecked()
   })
 
-  it('浏览器禁用存储时当前会话仍抑制重复提醒', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked')
-    })
+  it('浏览器禁用存储时仍可在当前会话记住勾选', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     const actor = userEvent.setup()
     const first = showActions('storage-blocked')
-    await actor.click(await screen.findByRole('button', { name: '进入项目列表' }))
+    await actor.click(await screen.findByRole('checkbox', { name: '不再显示此导览' }))
     first.unmount()
-
-    const revisit = showActions('storage-blocked')
-    expect(screen.queryByRole('button', { name: '开始导览' })).not.toBeInTheDocument()
-    revisit.unmount()
-    showActions('storage-blocked', vi.fn(), true)
-    expect(screen.queryByRole('button', { name: '开始导览' })).not.toBeInTheDocument()
+    showActions('storage-blocked')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('开始与完成弹窗说明七天提醒，返回列表后可新建项目', async () => {
+  it('欢迎页勾选后可在完成页取消，回到首页仍展示导览', async () => {
     const actor = userEvent.setup()
     const onCreate = vi.fn()
-    showActions('empty-account', onCreate)
-    await waitFor(() => expect(screen.getByText('每七天提醒一次')).toBeVisible())
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    const first = showActions('empty-account', onCreate)
+    await actor.click(await screen.findByRole('checkbox', { name: '不再显示此导览' }))
     await beginTour(actor)
     await advanceFromSpotlight(actor)
     const canvas = await screen.findByTestId('workflow-preview')
@@ -196,13 +148,14 @@ describe('项目首页导览', () => {
 
     const completion = await screen.findByRole('dialog', { name: '最高温仍是 23°C' })
     expect(onCreate).not.toHaveBeenCalled()
-    expect(hasSeenProjectOnboarding('empty-account')).toBe(true)
+    expect(isTourHidden('empty-account')).toBe(true)
     const controls = within(completion)
     expect(controls.getByRole('complementary', { name: '零下温度示例' })).toHaveTextContent(
       '比较 −2°C 和 −9°C，两种实现都会选出 −2°C。'
     )
-    expect(controls.queryByRole('checkbox')).not.toBeInTheDocument()
-    await waitFor(() => expect(controls.getByText('每七天提醒一次')).toBeVisible())
+    const preference = controls.getByRole('checkbox', { name: '不再显示此导览' })
+    expect(preference).toBeChecked()
+    await actor.click(preference)
     expect(controls.getByRole('button', { name: '迁移后 · RISC-V' })).toHaveAttribute('aria-pressed', 'true')
     expect(controls.getByRole('mark')).toHaveTextContent(/^max$/)
     await actor.click(controls.getByRole('button', { name: '迁移前 · x86' }))
@@ -212,6 +165,9 @@ describe('项目首页导览', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await clickButton(actor, '+ 新建')
     expect(onCreate).toHaveBeenCalledOnce()
+    first.unmount()
+    showActions('empty-account')
+    expect(await screen.findByRole('checkbox')).not.toBeChecked()
   })
 
   it.each(['创建并进入工作台', '创建并导入源码'])(
@@ -343,7 +299,7 @@ describe('项目首页导览', () => {
       click('完成引导')
       expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument()
       const completion = screen.getByRole('dialog', { name: '最高温仍是 23°C' })
-      expect(within(completion).queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(within(completion).getByRole('checkbox')).not.toBeChecked()
       click('返回项目列表')
       expect(onCreate).not.toHaveBeenCalled()
     } finally {

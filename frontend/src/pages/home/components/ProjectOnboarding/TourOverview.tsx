@@ -1,5 +1,5 @@
 import { ArrowRightOutlined, CheckOutlined } from '@ant-design/icons'
-import { Button } from 'antd'
+import { Button, Checkbox } from 'antd'
 
 import BaseModal from '@/components/BaseModal'
 
@@ -10,12 +10,16 @@ import styles from './overview.module.scss'
 
 interface TourOverviewProps {
   complete: boolean
+  hideOnReturn: boolean
+  onHideChange: (hide: boolean) => void
   onStart: () => void
   onClose: () => void
 }
 
 export default function TourOverview({
   complete,
+  hideOnReturn,
+  onHideChange,
   onStart,
   onClose
 }: TourOverviewProps) {
@@ -47,11 +51,10 @@ export default function TourOverview({
             <h2 className={complete ? undefined : styles.direction}>
               {complete ? heading : <>x86 <ArrowRightOutlined aria-label="迁移到" /> RISC-V</>}
             </h2>
-            {!complete && <div className={styles.question}>哪次测量的温度更高？</div>}
             <p>
               {complete
                 ? '同样的两次读数，迁移前后都选出了下午的 23°C。切换代码，看看 RISC-V 怎样直接取较大值。'
-                : '早上 18°C，下午 23°C。跟着温度计的这两次读数，看看“取较大值”怎样从 x86 迁到 RISC-V。'}
+                : '早上 18°C，下午 23°C，哪次测量的温度更高？用这两次读数，看看“取较大值”怎样从 x86 迁到 RISC-V。'}
             </p>
             {complete && (
               <aside className={styles.coldExample} aria-label="零下温度示例">
@@ -74,7 +77,9 @@ export default function TourOverview({
           </ol>
         )}
         <div className={styles.footer}>
-          <small className={styles.reminder}>每七天提醒一次</small>
+          <Checkbox checked={hideOnReturn} onChange={(event) => onHideChange(event.target.checked)}>
+            不再显示此导览
+          </Checkbox>
           <div className={styles.actions}>
             {complete ? (
               <Button type="primary" onClick={onClose}>返回项目列表</Button>
