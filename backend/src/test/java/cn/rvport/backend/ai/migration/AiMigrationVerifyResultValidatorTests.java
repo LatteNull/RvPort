@@ -403,4 +403,34 @@ class AiMigrationVerifyResultValidatorTests {
         assertThat(oversized.success()).isFalse();
         assertThat(oversized.failureReason()).isEqualTo(TaskErrorCode.AI_MIGRATION_VERIFY_OUTPUT_INVALID);
     }
+
+    @Test
+    void toolExecutionEndTailIsRetryableInterruption() throws Exception {
+        // 服务器冒烟实测形态：stdout 尾行为 tool_execution_end 事件（无 assistantMessageEvent 字段）
+        var tail = "{\"type\":\"tool_execution_end\",\"toolCallId\":\"call_abc\",\"toolName\":\"read\",\"result\":{}}";
+        var verdict = validator.validate(0, false, "pi events...\n" + tail, null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+        assertThat(AiMigrationVerifyResultValidator.errorCodeOf(verdict))
+                .isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+        assertThat(retryPolicy.shouldRetry(AiMigrationVerifyResultValidator.errorCodeOf(verdict))).isTrue();
+    }
+
+    @Test
+    void toolCallDeltaTailIsRetryableInterruption() throws Exception {
+        var tail = "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"toolcall_delta\",\"delta\":\"{\\\"path\\\":\\\"x\\\"}\"}";
+        var verdict = validator.validate(0, false, "pi events...\n" + tail, null);
+
+        assertThat(verdict.failureReason()).isEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+    }
+
+    @Test
+    void plainJsonObjectTailIsStillContractViolation() throws Exception {
+        // 普通非 pi 事件形态 JSON 杂行（无 toolCallId/toolName/assistantMessageEvent）不误判
+        var verdict = validator.validate(0, false, "...\n{\"status\":\"whatever\"}", null);
+
+        assertThat(verdict.success()).isFalse();
+        assertThat(verdict.failureReason()).isNotEqualTo("AI_MIGRATION_VERIFY_INTERRUPTED");
+    }
 }

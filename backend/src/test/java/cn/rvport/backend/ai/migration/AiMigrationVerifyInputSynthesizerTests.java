@@ -82,4 +82,21 @@ class AiMigrationVerifyInputSynthesizerTests {
         assertThat(Files.exists(synth.resolve("stale.txt"))).isFalse();
         assertThat(Files.exists(synth.resolve("scan_result.json"))).isTrue();
     }
+
+    @Test
+    void missingMigrationResultCopiesInputVerbatim() throws Exception {
+        // 旧 run 降级：无 output/migration_result.json 时直拷迁移前投影，不合成条目
+        Path runRepo = tempDir.resolve("legacy");
+        Files.createDirectories(runRepo.resolve("input"));
+        Files.writeString(runRepo.resolve("input/scan_result.json"), SCAN_JSON);
+        Files.writeString(runRepo.resolve("input/manifest.json"), "{\"missingFiles\":[]}");
+        // 不写 output/migration_result.json
+        Path synth = runRepo.resolve("output/verify/synth-input");
+        AiMigrationVerifyInputSynthesizer.synthesize(runRepo, synth, MAPPER);
+
+        JsonNode scan = MAPPER.readTree(Files.readString(synth.resolve("scan_result.json")));
+        assertThat(scan.path("suggestion_class").get(0).path("status").asText()).isEqualTo("TODO");
+        assertThat(scan.path("synthesizedMatchedEntries").asInt()).isEqualTo(0);
+        assertThat(Files.exists(synth.resolve("manifest.json"))).isTrue();
+    }
 }
