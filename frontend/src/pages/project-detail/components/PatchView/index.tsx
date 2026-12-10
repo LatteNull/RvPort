@@ -1,12 +1,12 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import type { DiffOnMount } from '@monaco-editor/react'
 
 import ContentState from '@/components/ContentState'
 import { sourceLanguage } from '@/utils/sourceLanguage'
 
-import { createPatchModels, type PatchLine } from '../patch'
+import { createPatchModels, type PatchLine } from './models'
 
-import styles from '../index.module.scss'
+import styles from './index.module.scss'
 
 const Editor = lazy(async () => {
   const [, { DiffEditor }] = await Promise.all([
@@ -26,7 +26,9 @@ export default function PatchView({
   split: boolean
 }) {
   const { hasCode, original, modified } = useMemo(() => createPatchModels(lines), [lines])
-  const setLineNumbers: DiffOnMount = (editor) => {
+  const [editor, setEditor] = useState<Parameters<DiffOnMount>[0] | null>(null)
+  useEffect(() => {
+    if (!editor) return
     editor.getOriginalEditor().updateOptions({
       ariaLabel: '修改前源码',
       lineNumbers: (line) => String(original.lineNumbers[line - 1] ?? '')
@@ -35,7 +37,7 @@ export default function PatchView({
       ariaLabel: '修改后源码',
       lineNumbers: (line) => String(modified.lineNumbers[line - 1] ?? '')
     })
-  }
+  }, [editor, original, modified])
 
   if (!hasCode) return <ContentState description={lines[0]?.text ?? '此文件暂无代码差异'} compact />
   return (
@@ -51,7 +53,7 @@ export default function PatchView({
           theme="github-light"
           original={original.value}
           modified={modified.value}
-          onMount={setLineNumbers}
+          onMount={setEditor}
           options={{
             automaticLayout: true,
             readOnly: true,
