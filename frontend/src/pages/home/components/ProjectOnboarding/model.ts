@@ -1,5 +1,6 @@
 import { safeLocalStorage } from '@/utils/localStorage'
 
+export const tourAutoplayEnabled = false
 export const demoPauseMs = 5000
 
 export const tourSteps = [

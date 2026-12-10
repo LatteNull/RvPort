@@ -19,7 +19,7 @@ export default function TourOverview({
   onStart,
   onClose
 }: TourOverviewProps) {
-  const heading = complete ? '最高温仍是 23°C' : '哪次测量的温度更高？'
+  const heading = complete ? '最高温仍是 23°C' : 'x86 → RISC-V'
   return (
     <BaseModal
       visible
@@ -44,12 +44,10 @@ export default function TourOverview({
                 <span className={styles.done}><CheckOutlined aria-hidden /> 导览已完成</span>
               ) : '迁移导览'}
             </div>
-            <h2>{heading}</h2>
-            {!complete && (
-              <div className={styles.direction}>
-                x86 <ArrowRightOutlined aria-label="迁移到" /> RISC-V
-              </div>
-            )}
+            <h2 className={complete ? undefined : styles.direction}>
+              {complete ? heading : <>x86 <ArrowRightOutlined aria-label="迁移到" /> RISC-V</>}
+            </h2>
+            {!complete && <div className={styles.question}>哪次测量的温度更高？</div>}
             <p>
               {complete
                 ? '同样的两次读数，迁移前后都选出了下午的 23°C。切换代码，看看 RISC-V 怎样直接取较大值。'
