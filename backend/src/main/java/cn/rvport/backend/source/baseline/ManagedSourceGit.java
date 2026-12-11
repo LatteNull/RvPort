@@ -77,6 +77,40 @@ public class ManagedSourceGit {
         return text(git.run(repository,null,4096,"rev-parse","--verify",commit+"^{tree}"));
     }
 
+    /**
+     * 把补丁应用到指定目录（git apply，stdin 喂补丁，经 -C 切目录；不经 index/仓库/过滤器）。
+     * checkOnly=true 仅 --check 预检不落内容；补丁与目录内容冲突等非零退出统一转
+     * SOURCE_WORKSPACE_CHANGED 409（快进守卫的用户语义：工作区已变化，请刷新后重试），
+     * 超时/输出超限等非适用性失败原样上抛。
+     */
+    public void applyPatch(Path directory,byte[] patch,boolean checkOnly) {
+        try {
+            git.run(null,patch,(int)Math.min(MAX_TREE_BYTES,Integer.MAX_VALUE),
+                    "-C",directory.toAbsolutePath().normalize().toString(),
+                    "apply","--whitespace=nowarn",checkOnly?"--check":"-");
+        } catch(IllegalStateException failure) {
+            if("SOURCE_GIT_FAILED".equals(failure.getMessage())) throw SourceWorkspace.conflict("SOURCE_WORKSPACE_CHANGED");
+            throw failure;
+        }
+    }
+
+    /**
+     * 补丁是否已经应用过（fix round 1 幂等判定）：对目录内容做 {@code git apply --check --reverse}
+     * ——反向补丁可套用即目录内容等于"补丁后"状态。返回 false 不区分"未应用/分叉"，调用方仍以
+     * 正向 apply 的结果为准。
+     */
+    public boolean patchApplied(Path directory,byte[] patch) {
+        try {
+            git.run(null,patch,(int)Math.min(MAX_TREE_BYTES,Integer.MAX_VALUE),
+                    "-C",directory.toAbsolutePath().normalize().toString(),
+                    "apply","--check","--reverse","--whitespace=nowarn","-");
+            return true;
+        } catch(IllegalStateException failure) {
+            if("SOURCE_GIT_FAILED".equals(failure.getMessage())) return false;
+            throw failure;
+        }
+    }
+
     /** 运行 Git 的 source 子树是项目发布的唯一代码输入；拒绝用户 revision 表达式。 */
     public String runSourceTree(Path repository,String commit) {
         SourceWorkspace.requireCommit(commit);

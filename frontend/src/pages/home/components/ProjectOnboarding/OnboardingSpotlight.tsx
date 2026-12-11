@@ -9,7 +9,7 @@ import {
 } from '@ant-design/icons'
 import { Button, Tour, type TourProps } from 'antd'
 
-import { demoPauseMs, tourSteps } from './model'
+import { demoPauseMs, tourAutoplayEnabled, tourSteps } from './model'
 
 import styles from './index.module.scss'
 
@@ -40,7 +40,7 @@ function PlaybackCue({ playback, index }: Pick<SpotlightProps, 'playback' | 'ind
   const remaining = useRef(demoPauseMs)
   const [seconds, setSeconds] = useState(Math.ceil(demoPauseMs / 1000))
   useEffect(() => {
-    if (!next || paused) return
+    if (!tourAutoplayEnabled || !next || paused) return
     const deadline = performance.now() + remaining.current
     let timer: number
     const tick = () => {
@@ -64,10 +64,15 @@ function PlaybackCue({ playback, index }: Pick<SpotlightProps, 'playback' | 'ind
     setPaused(true)
     previous?.()
   }
+  const cueLabel = !tourAutoplayEnabled
+    ? '下一帧'
+    : paused
+      ? `已暂停 · 剩余 ${seconds} 秒`
+      : `自动演示 · ${seconds} 秒后展示`
   const nextStage = tourSteps[index + 1]
   return (
     <div className={styles.playbackCue} data-playing={Boolean(next)}>
-      {next ? (
+      {tourAutoplayEnabled && next ? (
         <button
           className={styles.playbackSymbol}
           type="button"
@@ -84,18 +89,14 @@ function PlaybackCue({ playback, index }: Pick<SpotlightProps, 'playback' | 'ind
           />
           {paused ? <CaretRightFilled /> : <PauseOutlined />}
         </button>
-      ) : (
+      ) : next ? null : (
         <span className={styles.playbackSymbol} aria-hidden>
           <CheckOutlined />
         </span>
       )}
       <div className={styles.playbackCopy}>
         <small>
-          {next
-            ? paused
-              ? `已暂停 · 剩余 ${seconds} 秒`
-              : `自动演示 · ${seconds} 秒后展示`
-            : '本阶段演示完毕'}
+          {next ? cueLabel : '本阶段演示完毕'}
         </small>
         <strong aria-live="polite">
           {next ??

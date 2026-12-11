@@ -6,11 +6,11 @@ import { MigrationHeaderSlot } from '../../MigrationRun/MigrationHeaderSlot'
 import { isMigrationWorkspaceLocked } from '../../MigrationRun/runs'
 import { ProjectOverviewContext } from '../../ProjectOverviewContext'
 import { projectMigrationPath, projectViewPath } from '../../projectView'
-import AiMigration from '../AiMigration'
 import RecordViewTitle from '../components/RecordViewTitle'
 import StageSurface from '../components/StageSurface'
 import StageViewLoading from '../components/StageViewLoading'
 import type { StageDrawerProps } from '../types'
+import AiMigrationFlow from './AiMigrationFlow'
 import ConfirmedRepairEntry from './ConfirmedRepairEntry'
 
 import styles from './index.module.scss'
@@ -52,7 +52,7 @@ export default function ManualRepair(props: StageDrawerProps) {
   ) : returningToHistory ? (
     <RecordViewTitle backLabel="返回运行历史" title="迁移修复" onBack={openHistory} />
   ) : (
-    '迁移修复'
+    'AI 迁移流程'
   )
   return (
     <StageSurface
@@ -92,7 +92,7 @@ export default function ManualRepair(props: StageDrawerProps) {
           </Suspense>
         ) : projectId && visible ? (
           <Flex className={styles.entry} gap={24} vertical>
-            <AiMigration
+            <AiMigrationFlow
               key={`${projectId}:${source?.id ?? ''}`}
               projectId={projectId}
               visible={visible}
@@ -104,20 +104,22 @@ export default function ManualRepair(props: StageDrawerProps) {
               onOpenRun={(runId, review) =>
                 void navigate(projectMigrationPath(projectId, runId, review))
               }
+              confirmedRepairEntry={
+                history ? null : (
+                  <Collapse
+                    className={styles.manualEntry}
+                    ghost
+                    items={[
+                      {
+                        key: 'manual',
+                        label: '人工修复 · 已确认清单',
+                        children: <ConfirmedRepairEntry key={projectId} {...props} />
+                      }
+                    ]}
+                  />
+                )
+              }
             />
-            {history ? null : (
-              <Collapse
-                className={styles.manualEntry}
-                ghost
-                items={[
-                  {
-                    key: 'manual',
-                    label: '人工修复 · 已确认清单',
-                    children: <ConfirmedRepairEntry key={projectId} {...props} />
-                  }
-                ]}
-              />
-            )}
           </Flex>
         ) : null}
       </MigrationHeaderSlot.Provider>

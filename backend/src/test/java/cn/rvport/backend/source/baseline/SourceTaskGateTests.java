@@ -118,6 +118,19 @@ class SourceTaskGateTests {
         assertThat(mapper.readValue("{\"sourceBaseline\":{}}",cn.rvport.backend.dependency.DependencyAnalysisTaskInput.class)).isNotNull();
     }
     private TaskCreateCommand command(String type,Map<String,?> input) {return new TaskCreateCommand(PROJECT,type,input,PROJECT,60,"任务");}
+    @Test void verificationLeavesSourceGateFrostLineageOwnsEligibility() throws Exception {
+        // 修订 1：AI_MIGRATION_VERIFY 移出冻结组——freeze 不注入 sourceBaseline（原样返回同一命令）、
+        // requireUnchanged 不校验；无 sourceRevisionId/空输入/null 输入均不抛（资格由
+        // AiMigrationService 谱系判定，见 AiMigrationVerificationServiceTests）。
+        var verifyInput=Map.<String,Object>of("migrationRunId",UUID.randomUUID().toString());
+        var command=command("AI_MIGRATION_VERIFY",verifyInput);
+        assertThat(gate.freeze(command)).isSameAs(command);
+        assertThat(gate.freeze(command("AI_MIGRATION_VERIFY",Map.of())).inputSnapshot()).isEmpty();
+        gate.requireExecution(PROJECT,"AI_MIGRATION_VERIFY",JSONB.valueOf(mapper.writeValueAsString(verifyInput)));
+        gate.requireExecution(PROJECT,"AI_MIGRATION_VERIFY",JSONB.valueOf("{}"));
+        gate.requireExecution(PROJECT,"AI_MIGRATION_VERIFY",null);
+        verifyNoInteractions(repository);
+    }
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"owned","foreign-task","foreign-actor","manual","no-workspace","changed-head","changed-identity"})
     void migrationRecoveryOnlyUsesItsOwnLeaseAndOriginalFixedIdentity(String scenario)throws Exception {

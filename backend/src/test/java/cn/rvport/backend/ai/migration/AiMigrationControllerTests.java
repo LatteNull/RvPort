@@ -34,7 +34,8 @@ class AiMigrationControllerTests {
 
     final AiMigrationService service = mock(AiMigrationService.class);
     final AiMigrationHistoryService historyService = mock(AiMigrationHistoryService.class);
-    final AiMigrationController controller = new AiMigrationController(service, historyService);
+    final AiMigrationController controller = new AiMigrationController(service, historyService,
+            mock(AiMigrationVerifyFixService.class));
     final UUID project = UUID.randomUUID();
     final UUID runId = UUID.randomUUID();
     final UUID actor = UUID.randomUUID();

@@ -475,7 +475,9 @@ public class AiMigrationAgentRuntime {
                     // 只中断线程不会结束 docker run 子进程，容器会带着模型密钥继续运行。
                     killContainer -> context.registerCancellableResource(killContainer::run), context.attemptId(),
                     workspace.resolve("output").resolve("executor.log"),
-                    userFacingSink);
+                    userFacingSink,
+                    // output 挂载保持默认 workspace/output（构建验证才需要 output/verify 隔离）
+                    null);
         } finally {
             liveSink.flush(); // 取消/超时/异常路径同样保证残余行落库
         }

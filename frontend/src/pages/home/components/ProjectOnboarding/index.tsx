@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import CreateProjectPreview from './CreateProjectPreview'
-import type { TourScreen } from './model'
+import { setTourHidden, type TourScreen } from './model'
 import OnboardingSpotlight from './OnboardingSpotlight'
 import StagePreview from './StagePreview'
 import TourOverview from './TourOverview'
 
 interface ProjectOnboardingProps {
   screen: TourScreen
-  onWelcomeShown: () => void
+  userId: string
   createTarget: () => HTMLElement
   onChange: (screen: TourScreen) => void
   onClose: () => void
@@ -16,14 +16,12 @@ interface ProjectOnboardingProps {
 
 export default function ProjectOnboarding({
   screen,
-  onWelcomeShown,
+  userId,
   createTarget,
   onChange,
   onClose
 }: ProjectOnboardingProps) {
-  useEffect(() => {
-    if (screen === 'welcome') onWelcomeShown()
-  }, [screen, onWelcomeShown])
+  const [hideOnReturn, setHideOnReturn] = useState(false)
   const [paused, setPaused] = useState(false)
   const playback = { paused, setPaused }
   const startStage = (next: TourScreen) => {
@@ -34,6 +32,11 @@ export default function ProjectOnboarding({
     return (
       <TourOverview
         complete={screen === 'complete'}
+        hideOnReturn={hideOnReturn}
+        onHideChange={(hide) => {
+          setHideOnReturn(hide)
+          setTourHidden(userId, hide)
+        }}
         onStart={() => onChange('create')}
         onClose={onClose}
       />

@@ -29,10 +29,107 @@ public class AiMigrationController {
 
     private final AiMigrationService aiMigrationService;
     private final AiMigrationHistoryService historyService;
+    private final AiMigrationVerifyFixService verifyFixService;
 
-    public AiMigrationController(AiMigrationService aiMigrationService, AiMigrationHistoryService historyService) {
+    public AiMigrationController(AiMigrationService aiMigrationService, AiMigrationHistoryService historyService,
+            AiMigrationVerifyFixService verifyFixService) {
         this.aiMigrationService = aiMigrationService;
         this.historyService = historyService;
+        this.verifyFixService = verifyFixService;
+    }
+
+    /** 发起构建验证（change add-ai-migration-verification）：仅对 SUCCEEDED 迁移运行放行，返回任务。 */
+    @PostMapping("/api/projects/{projectId}/ai-migrations/{migrationRunId}/verification")
+    public ApiResponse<TaskResponse> createVerification(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID projectId,
+            @PathVariable UUID migrationRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.createVerification(projectId, migrationRunId, principal.id(),
+                        principal.superAdmin(), request),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 某次迁移运行的历史构建验证列表（发起前校验 migrationRunId 归属 projectId）。 */
+    @GetMapping("/api/projects/{projectId}/ai-migrations/{migrationRunId}/verifications")
+    public ApiResponse<java.util.List<AiMigrationVerifyResponse>> listVerifications(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID projectId,
+            @PathVariable UUID migrationRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.listVerifications(projectId, migrationRunId, principal.id(),
+                        principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 构建验证详情（按 verifyRunId 反查项目归属后走 requireProjectAccess）。 */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}")
+    public ApiResponse<AiMigrationVerifyResponse> verificationDetail(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                aiMigrationService.getVerification(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /** 构建验证修复 diff 预览（修订 1：verifiedHead..HEAD 区间的修复提交提取）。归属校验同详情。 */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}/fix-diff")
+    public ApiResponse<AiMigrationVerifyFixService.FixDiffView> fixDiff(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) {
+        return ApiResponse.ok(
+                verifyFixService.fixDiff(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /**
+     * 发布验证修复到项目工作区（修订 1 切片 2）：VERIFY_REPAIR 租约 + 补丁应用到项目 head
+     * （快进守卫：head 已推进返回 409）。响应 {published, projectCommit, sourceRevisionId, message?}。
+     */
+    @PostMapping("/api/ai-migrations/verifications/{verifyRunId}/publish-fix")
+    public ApiResponse<java.util.Map<String, Object>> publishFix(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            HttpServletRequest request
+    ) throws java.io.IOException {
+        return ApiResponse.ok(
+                verifyFixService.publishFix(verifyRunId, principal.id(), principal.superAdmin()),
+                TraceIdFilter.currentTraceId(request));
+    }
+
+    /**
+     * 下载某次构建验证运行的产物（review fix round 2：VERIFY_RESULT/VERIFY_SCAN_RESULT/
+     * VERIFY_REPORT 三类；kind 为 verify_result / verify_scan_result / verify_report，
+     * 大小写不敏感）。归属校验与详情一致；未知 kind 或产物缺失返回 404。
+     */
+    @GetMapping("/api/ai-migrations/verifications/{verifyRunId}/artifacts/{kind}/download")
+    public ResponseEntity<Resource> downloadVerificationArtifact(
+            @AuthenticationPrincipal RvPortUserPrincipal principal,
+            @PathVariable UUID verifyRunId,
+            @PathVariable String kind
+    ) {
+        AiMigrationService.VerifyArtifactKind artifactKind = AiMigrationService.VerifyArtifactKind.of(kind);
+        if (artifactKind == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
+                    "构建验证产物类型不存在 / Verification artifact kind not found");
+        }
+        AiMigrationService.DownloadableArtifact artifact = aiMigrationService.downloadVerificationArtifact(
+                verifyRunId, artifactKind, principal.id(), principal.superAdmin());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(artifact.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(artifact.filename())
+                        .build()
+                        .toString())
+                .body(artifact.resource());
     }
 
     @GetMapping("/api/ai-migrations/{runId}/history")

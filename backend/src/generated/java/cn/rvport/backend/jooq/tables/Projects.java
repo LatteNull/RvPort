@@ -8,6 +8,7 @@ import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
 import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
+import cn.rvport.backend.jooq.tables.AiMigrationVerifyRuns.AiMigrationVerifyRunsPath;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates.ArchiveCandidatesPath;
 import cn.rvport.backend.jooq.tables.Archives.ArchivesPath;
 import cn.rvport.backend.jooq.tables.AuditLogs.AuditLogsPath;
@@ -35,7 +36,9 @@ import cn.rvport.backend.jooq.tables.ReportReviewOperations.ReportReviewOperatio
 import cn.rvport.backend.jooq.tables.Reports.ReportsPath;
 import cn.rvport.backend.jooq.tables.SourceDeployRuns.SourceDeployRunsPath;
 import cn.rvport.backend.jooq.tables.SourceImports.SourceImportsPath;
+import cn.rvport.backend.jooq.tables.SourceOperationReceipts.SourceOperationReceiptsPath;
 import cn.rvport.backend.jooq.tables.SourceRevisions.SourceRevisionsPath;
+import cn.rvport.backend.jooq.tables.SourceWorkspaces.SourceWorkspacesPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisFindings.SpecializedAnalysisFindingsPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisRuns.SpecializedAnalysisRunsPath;
 import cn.rvport.backend.jooq.tables.StoredArtifacts.StoredArtifactsPath;
@@ -269,6 +272,19 @@ public class Projects extends TableImpl<ProjectsRecord> {
             _aiMigrationRuns = new AiMigrationRunsPath(this, null, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_PROJECT_ID_FKEY.getInverseKey());
 
         return _aiMigrationRuns;
+    }
+
+    private transient AiMigrationVerifyRunsPath _aiMigrationVerifyRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_verify_runs</code> table
+     */
+    public AiMigrationVerifyRunsPath aiMigrationVerifyRuns() {
+        if (_aiMigrationVerifyRuns == null)
+            _aiMigrationVerifyRuns = new AiMigrationVerifyRunsPath(this, null, Keys.AI_MIGRATION_VERIFY_RUNS__AI_MIGRATION_VERIFY_RUNS_PROJECT_ID_FKEY.getInverseKey());
+
+        return _aiMigrationVerifyRuns;
     }
 
     private transient ArchiveCandidatesPath _archiveCandidates;
@@ -622,6 +638,19 @@ public class Projects extends TableImpl<ProjectsRecord> {
         return _sourceImports;
     }
 
+    private transient SourceOperationReceiptsPath _sourceOperationReceipts;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_operation_receipts</code> table
+     */
+    public SourceOperationReceiptsPath sourceOperationReceipts() {
+        if (_sourceOperationReceipts == null)
+            _sourceOperationReceipts = new SourceOperationReceiptsPath(this, null, Keys.SOURCE_OPERATION_RECEIPTS__SOURCE_OPERATION_RECEIPTS_PROJECT_ID_FKEY.getInverseKey());
+
+        return _sourceOperationReceipts;
+    }
+
     private transient SourceRevisionsPath _sourceRevisions;
 
     /**
@@ -633,6 +662,19 @@ public class Projects extends TableImpl<ProjectsRecord> {
             _sourceRevisions = new SourceRevisionsPath(this, null, Keys.SOURCE_REVISIONS__SOURCE_REVISIONS_PROJECT_ID_FKEY.getInverseKey());
 
         return _sourceRevisions;
+    }
+
+    private transient SourceWorkspacesPath _sourceWorkspaces;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_workspaces</code> table
+     */
+    public SourceWorkspacesPath sourceWorkspaces() {
+        if (_sourceWorkspaces == null)
+            _sourceWorkspaces = new SourceWorkspacesPath(this, null, Keys.SOURCE_WORKSPACES__SOURCE_WORKSPACES_PROJECT_ID_FKEY.getInverseKey());
+
+        return _sourceWorkspaces;
     }
 
     private transient SpecializedAnalysisFindingsPath _specializedAnalysisFindings;

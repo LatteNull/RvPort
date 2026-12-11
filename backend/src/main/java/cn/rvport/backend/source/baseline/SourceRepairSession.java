@@ -8,16 +8,17 @@ import java.util.UUID;
 public record SourceRepairSession(UUID id, UUID projectId, UUID actorId, UUID taskId, UUID attemptId,
         Kind kind, String expectedHead, long expectedVersion, long leaseGeneration, Status status,
         OffsetDateTime expiresAt, String candidatePath) {
-    public enum Kind { MANUAL_REPAIR, AI_REPAIR, AI_REVERT, IMPORT }
+    public enum Kind { MANUAL_REPAIR, AI_REPAIR, AI_REVERT, IMPORT, VERIFY_REPAIR }
     public enum Status { ACTIVE, PUBLISHING, PUBLISHED, ABORTED, EXPIRED, RECOVERY_REQUIRED }
 
     public SourceRepairSession {
         Objects.requireNonNull(id); Objects.requireNonNull(projectId); Objects.requireNonNull(actorId);
         Objects.requireNonNull(kind); Objects.requireNonNull(status); Objects.requireNonNull(expiresAt);
         Objects.requireNonNull(candidatePath); SourceWorkspace.requireCommit(expectedHead);
-        if (expectedVersion < 1 || leaseGeneration < 1 || (taskId == null) != (attemptId == null)
-                || (kind == Kind.AI_REPAIR && taskId == null)) throw new IllegalArgumentException("SOURCE_SESSION_INVALID");
-    }
+        if (expectedVersion < 1 || leaseGeneration < 1
+                || (kind == Kind.AI_REPAIR && taskId == null) || (kind == Kind.VERIFY_REPAIR && taskId == null)
+                || kind != Kind.VERIFY_REPAIR && (taskId == null) != (attemptId == null))
+            throw new IllegalArgumentException("SOURCE_SESSION_INVALID");    }
 
     public void requireOwner(UUID project, UUID actor, UUID task, UUID attempt) {
         if (!projectId.equals(project) || !actorId.equals(actor) || !Objects.equals(taskId, task)

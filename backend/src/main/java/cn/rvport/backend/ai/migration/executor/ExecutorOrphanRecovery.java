@@ -32,7 +32,8 @@ public class ExecutorOrphanRecovery {
                 catch(IllegalArgumentException invalid) {continue;}
                 var handle=handles.findById(attempt).orElse(null);var execution=tasks.findById(task).orElse(null);
                 if(handle==null || execution==null || !handle.taskId().equals(task) || handle.handleType()!=TaskRuntimeHandleType.TASK
-                        || !"AI_MIGRATION".equals(execution.type()))continue;
+                        || !(RvPortTaskTypes.AI_MIGRATION.equals(execution.type())
+                                || RvPortTaskTypes.AI_MIGRATION_VERIFY.equals(execution.type())))continue;
                 if(handle.status()==TaskRuntimeHandleStatus.ACTIVE && execution.status()==TaskStatus.RUNNING)continue;
                 if(cli.ownsContainer(name))cli.runQuiet(ExecutorContainerCommandFactory.removeCommand(name));
             }

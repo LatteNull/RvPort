@@ -12,6 +12,7 @@ import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
 import cn.rvport.backend.jooq.tables.ModelProfiles.ModelProfilesPath;
 import cn.rvport.backend.jooq.tables.RecheckRuns.RecheckRunsPath;
 import cn.rvport.backend.jooq.tables.ReportAiReviewResults.ReportAiReviewResultsPath;
+import cn.rvport.backend.jooq.tables.ReportMigrationProjectionJobs.ReportMigrationProjectionJobsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewDrafts.ReportReviewDraftsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
 import cn.rvport.backend.jooq.tables.Reports.ReportsPath;
@@ -399,6 +400,19 @@ public class ReportReviewRuns extends TableImpl<ReportReviewRunsRecord> {
             _reportAiReviewResults = new ReportAiReviewResultsPath(this, null, Keys.REPORT_AI_REVIEW_RESULTS__REPORT_AI_REVIEW_RESULTS_REPORT_ID_FKEY.getInverseKey());
 
         return _reportAiReviewResults;
+    }
+
+    private transient ReportMigrationProjectionJobsPath _reportMigrationProjectionJobs;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.report_migration_projection_jobs</code> table
+     */
+    public ReportMigrationProjectionJobsPath reportMigrationProjectionJobs() {
+        if (_reportMigrationProjectionJobs == null)
+            _reportMigrationProjectionJobs = new ReportMigrationProjectionJobsPath(this, null, Keys.REPORT_MIGRATION_PROJECTION_JOBS__REPORT_MIGRATION_PROJECTION_JOBS_REPORT_ID_FKEY.getInverseKey());
+
+        return _reportMigrationProjectionJobs;
     }
 
     private transient ReportReviewDraftsPath _reportReviewDrafts;

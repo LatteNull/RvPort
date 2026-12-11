@@ -859,4 +859,149 @@
   .muted {
     color: var(--ant-color-text-secondary);
   }
+
+  .verification {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: none;
+    padding-block: 4px 12px;
+    border-block-end: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .verifyHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+
+    h3 {
+      @include mixins.body-text;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-weight: 600;
+    }
+  }
+
+  .verifyEmpty {
+    @include mixins.helper-text;
+    margin: 0;
+    color: var(--ant-color-text-secondary);
+  }
+
+  .verifyLog {
+    padding: 0;
+  }
+
+  .verifySummary {
+    display: grid;
+    gap: 4px;
+  }
+
+  .verifyConclusion {
+    margin: 0;
+    font-weight: 600;
+
+    &[data-status='success'] {
+      color: var(--ant-color-success-text);
+    }
+
+    &[data-status='warning'] {
+      color: var(--ant-color-warning-text);
+    }
+
+    &[data-status='error'] {
+      color: var(--ant-color-error-text);
+    }
+
+    span {
+      font-weight: 400;
+      color: var(--ant-color-text-secondary);
+    }
+  }
+
+  .verifyStats {
+    @include mixins.helper-text;
+    margin: 0;
+    color: var(--ant-color-text-secondary);
+  }
+
+  .verifyFailure {
+    margin: 0;
+    color: var(--ant-color-error-text);
+  }
+
+  .verifyArtifacts {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 2px;
+
+    li {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      @include mixins.helper-text;
+    }
+  }
+
+  .verifyArtifactMeta {
+    color: var(--ant-color-text-tertiary);
+  }
+
+  .verifyFix {
+    display: grid;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .verifyFixTitle {
+    @include mixins.body-text;
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .verifyFixFiles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 2px;
+
+    li {
+      @include mixins.helper-text;
+      font-family: var(--ant-font-family-code);
+    }
+  }
+
+  .verifyFixPatch {
+    min-width: 0;
+
+    summary {
+      @include mixins.helper-text;
+      cursor: pointer;
+      color: var(--ant-color-text-secondary);
+    }
+
+    pre {
+      max-height: 320px;
+      margin: 6px 0 0;
+      padding: var(--ant-padding-sm);
+      overflow: auto;
+      white-space: pre;
+      border-radius: var(--ant-border-radius);
+      background: var(--ant-color-fill-quaternary);
+      font-family: var(--ant-font-family-code);
+      font-size: var(--ant-font-size-sm);
+    }
+  }
+
+  .verifyPublished {
+    margin: 0;
+    color: var(--ant-color-success-text);
+  }
 }

@@ -70,4 +70,36 @@ class AiMigrationEditorControllerTests {
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("迁移执行中");
     }
+
+    @Test
+    void saveEndpointStillRejectsRunningMigrationBeforeService() throws Exception {
+        stubRun("RUNNING");
+        var body = new AiMigrationEditorController.SaveEditsRequest("base",
+                List.of(Map.of("path", "source/a.c", "content", "x")));
+        assertThatThrownBy(() -> controller.save(principal, runId, body,
+                mock(jakarta.servlet.http.HttpServletRequest.class)))
+                .isInstanceOf(ApiException.class);
+        org.mockito.Mockito.verify(historyService, org.mockito.Mockito.never())
+                .saveEdits(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void saveResponsePassesThroughPublicationFields() throws Exception {
+        stubRun("SUCCEEDED");
+        when(historyService.saveEdits(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of("baseCommit", "b".repeat(40), "commit", "c".repeat(40),
+                        "published", "true", "runHead", "r".repeat(40),
+                        "projectCommit", "p".repeat(40), "sourceRevisionId", UUID.randomUUID().toString()));
+        var body = new AiMigrationEditorController.SaveEditsRequest("base",
+                List.of(Map.of("path", "source/a.c", "content", "x")));
+        var response = controller.save(principal, runId, body,
+                mock(jakarta.servlet.http.HttpServletRequest.class));
+        assertThat(response.data()).containsKey("published");
+        assertThat(response.data().get("published")).isEqualTo("true");
+        assertThat(response.data()).containsKey("sourceRevisionId");
+    }
 }

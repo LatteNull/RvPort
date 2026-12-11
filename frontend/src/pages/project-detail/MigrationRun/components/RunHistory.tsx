@@ -6,6 +6,7 @@ import { isAxiosError } from 'axios'
 import BaseModal from '@/components/BaseModal'
 import type { AiMigrationRollbackRequest, AiMigrationRun } from '@/types/project/ai-migration'
 import { formatDateTime } from '@/utils/display'
+import { generateUuid } from '@/utils/uuid'
 
 import { isActiveMigration } from '../runs'
 import { useMigrationHistory, type useMigrationVersion } from '../useMigrationHistory'
@@ -84,7 +85,7 @@ export default function RunHistory({
     if (!submission) {
       if (!target || !snapshot) return
       submission = {
-        key: crypto.randomUUID(),
+        key: generateUuid(),
         body: {
           target,
           ...(target === 'working-tree' ? {} : { commitHash: entry.hash }),

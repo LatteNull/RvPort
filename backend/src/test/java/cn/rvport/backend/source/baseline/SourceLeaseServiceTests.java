@@ -163,6 +163,24 @@ class SourceLeaseServiceTests {
         assertThat(service.claimRevert(PROJECT,PROJECT,B,3,JSONB.valueOf("{}")).kind()).isEqualTo(SourceRepairSession.Kind.AI_REVERT);
         assertThat(service.claimManual(PROJECT,PROJECT,B,3,JSONB.valueOf("{}")).expectedHead()).isEqualTo(B);
     }
+    @Test void verifyRepairClaimBindsVerifyTaskWithoutAttemptAndSkipsAnalysisGate()throws Exception {
+        // VERIFY_REPAIR：task 溯源 verify 任务、attempt 为空（API 发布形态）、不设 analysis 前置
+        var ready=ready();
+        when(workspaces.find(PROJECT)).thenReturn(Optional.of(ready));when(workspaces.acquireLease(ready)).thenReturn(true);
+        UUID task=UUID.randomUUID(),creator=UUID.randomUUID();
+        var session=service.claimVerifyRepair(PROJECT,creator,task,A,3,JSONB.valueOf("{}"));
+        assertThat(session.kind()).isEqualTo(SourceRepairSession.Kind.VERIFY_REPAIR);
+        assertThat(session.taskId()).isEqualTo(task);assertThat(session.attemptId()).isNull();
+        assertThat(session.actorId()).isEqualTo(creator);
+        assertThat(session.expectedHead()).isEqualTo(A);assertThat(session.expectedVersion()).isEqualTo(4);
+        var pending=new SourceWorkspace(PROJECT,"ARCHIVE",A,A,B,BASE,HEAD,SourceWorkspace.State.BASELINE_PENDING,3,1,2,root.resolve("repo.git").toString());
+        when(workspaces.find(PROJECT)).thenReturn(Optional.of(pending));when(workspaces.acquireLease(pending)).thenReturn(true);
+        assertThat(service.claimVerifyRepair(PROJECT,creator,task,B,3,JSONB.valueOf("{}")).expectedHead()).isEqualTo(B);
+        // 任务态通道不得使用 VERIFY_REPAIR（attempt 只属执行中的任务会话）
+        var context=mock(cn.rvport.backend.worker.TaskExecutionContext.class);
+        assertThatThrownBy(()->service.claimTask(context,SourceRepairSession.Kind.VERIFY_REPAIR,A,3,JSONB.valueOf("{}")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
     private SourceWorkspace editing() { return new SourceWorkspace(PROJECT,"ARCHIVE",A,A,A,BASE,BASE,SourceWorkspace.State.EDITING,4,1,3,root.resolve("repo.git").toString()); }
     private SourceRepairSession session(OffsetDateTime expires) { return new SourceRepairSession(BASE,PROJECT,PROJECT,null,null,SourceRepairSession.Kind.MANUAL_REPAIR,A,4,3,
             SourceRepairSession.Status.ACTIVE,expires,root.resolve("candidate").toString()); }

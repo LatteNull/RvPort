@@ -134,6 +134,16 @@ public class TaskEvents extends TableImpl<TaskEventsRecord> {
      */
     public final TableField<TaskEventsRecord, JSONB> CHANGED_FIELDS = createField(DSL.name("changed_fields"), SQLDataType.JSONB.nullable(false).defaultValue(DSL.field(DSL.raw("'[]'::jsonb"), SQLDataType.JSONB)), this, "");
 
+    /**
+     * The column <code>public.task_events.source</code>.
+     */
+    public final TableField<TaskEventsRecord, JSONB> SOURCE = createField(DSL.name("source"), SQLDataType.JSONB, this, "");
+
+    /**
+     * The column <code>public.task_events.message_en</code>.
+     */
+    public final TableField<TaskEventsRecord, String> MESSAGE_EN = createField(DSL.name("message_en"), SQLDataType.CLOB, this, "");
+
     private TaskEvents(Name alias, Table<TaskEventsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -250,6 +260,7 @@ public class TaskEvents extends TableImpl<TaskEventsRecord> {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("task_events_log_level_chk"), "(((log_level IS NULL) OR (log_level = ANY (ARRAY['TRACE'::text, 'DEBUG'::text, 'INFO'::text, 'WARN'::text, 'ERROR'::text]))))", true),
             Internal.createCheck(this, DSL.name("task_events_progress_chk"), "(((progress IS NULL) OR ((progress >= 0) AND (progress <= 100))))", true),
+            Internal.createCheck(this, DSL.name("task_events_source_object"), "(((source IS NULL) OR (jsonb_typeof(source) = 'object'::text)))", true),
             Internal.createCheck(this, DSL.name("task_events_status_chk"), "(((status IS NULL) OR (status = ANY (ARRAY['PENDING'::text, 'QUEUED'::text, 'RUNNING'::text, 'SUCCEEDED'::text, 'FAILED'::text, 'CANCELLED'::text, 'TIMEOUT'::text]))))", true)
         );
     }

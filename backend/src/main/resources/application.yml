@@ -155,6 +155,10 @@ rvport:
       skills-proxy: ${RVPORT_AI_SKILLS_PROXY:}
       workspace-root: ${RVPORT_AI_WORKSPACE_ROOT:/var/lib/rvport/ai-workspaces}
       workspace-host-root: ${RVPORT_AI_WORKSPACE_HOST_ROOT:/var/lib/rvport/ai-workspaces}
+      isolation:
+        # 执行器容器内存上限：默认 2G 下 pi --mode json 序列化大 scan_result 会 V8 segfault（冒烟实测），
+        # 提到 4G 缓解；上限 8192 见 ExecutorIsolationProperties 校验
+        memory-mib: ${RVPORT_AI_EXECUTOR_MEMORY_MIB:4096}
   worker:
     enabled: ${RVPORT_WORKER_ENABLED:false}
     instance-id: ${RVPORT_WORKER_INSTANCE_ID:}

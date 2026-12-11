@@ -260,6 +260,20 @@ public class AiMigrationRunsRecord extends UpdatableRecordImpl<AiMigrationRunsRe
         return (String) get(16);
     }
 
+    /**
+     * Setter for <code>public.ai_migration_runs.source_revision_id</code>.
+     */
+    public void setSourceRevisionId(UUID value) {
+        set(17, value);
+    }
+
+    /**
+     * Getter for <code>public.ai_migration_runs.source_revision_id</code>.
+     */
+    public UUID getSourceRevisionId() {
+        return (UUID) get(17);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -283,7 +297,7 @@ public class AiMigrationRunsRecord extends UpdatableRecordImpl<AiMigrationRunsRe
     /**
      * Create a detached, initialised AiMigrationRunsRecord
      */
-    public AiMigrationRunsRecord(UUID id, UUID projectId, UUID taskId, UUID scanRunId, String status, JSONB summary, Integer itemCount, Integer doneCount, Integer falsePositiveCount, Integer pendingCount, UUID modelProfileId, UUID agentRuntimeId, OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt, UUID reportId, String reportContextHash) {
+    public AiMigrationRunsRecord(UUID id, UUID projectId, UUID taskId, UUID scanRunId, String status, JSONB summary, Integer itemCount, Integer doneCount, Integer falsePositiveCount, Integer pendingCount, UUID modelProfileId, UUID agentRuntimeId, OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt, UUID reportId, String reportContextHash, UUID sourceRevisionId) {
         super(AiMigrationRuns.AI_MIGRATION_RUNS);
 
         setId(id);
@@ -303,6 +317,7 @@ public class AiMigrationRunsRecord extends UpdatableRecordImpl<AiMigrationRunsRe
         setFinishedAt(finishedAt);
         setReportId(reportId);
         setReportContextHash(reportContextHash);
+        setSourceRevisionId(sourceRevisionId);
         resetTouchedOnNotNull();
     }
 }
