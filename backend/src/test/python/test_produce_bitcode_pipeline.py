@@ -16,6 +16,9 @@ from test_produce_bitcode import MODULE as m
 def clear_compiler_caches():
     m.COMPILER_INFO_CACHE.clear()
     m.IMPLICIT_INCLUDE_CACHE.clear()
+    m.RESOURCE_CACHE.clear()
+    m.HEADER_PLAN_CACHE.clear()
+    m.SENSITIVE_VALUES.clear()
     yield
     m.COMPILER_INFO_CACHE.clear()
     m.IMPLICIT_INCLUDE_CACHE.clear()
@@ -79,32 +82,33 @@ def test_probe_and_implicit_include_failure(monkeypatch, tmp_path, error):
         raise error
     monkeypatch.setattr(m.subprocess, "run", run)
     assert m.probe("cc") == "unknown"
-    assert m.implicit_includes("cc", "c", tmp_path) == []
-    assert m.implicit_includes("cc", "c", tmp_path) == []
+    monkeypatch.setattr(m, "bounded_probe", lambda *args: (_ for _ in ()).throw(ValueError("HEADER_SEARCH_PROBE_FAILED")))
+    with pytest.raises(ValueError, match="HEADER_SEARCH_PROBE_FAILED"):
+        m.implicit_includes("cc", "c", tmp_path)
 
 
 def test_implicit_include_cache_and_language(monkeypatch, tmp_path):
     calls = []
-    def run(command, **kwargs):
+    def run(command, *args):
         calls.append(command)
-        return SimpleNamespace(stderr=f"#include <...> search starts here:\n\nrelative\n{tmp_path}\nEnd of search list.\nignored")
-    monkeypatch.setattr(m.subprocess, "run", run)
-    assert m.implicit_includes("g++", "c++", tmp_path) == ["-isystem", str(tmp_path)]
-    assert m.implicit_includes("g++", "c++", tmp_path) == ["-isystem", str(tmp_path)]
+        return 0, "", f"#include <...> search starts here:\n\nrelative\n{tmp_path}\nEnd of search list.\nignored"
+    monkeypatch.setattr(m, "bounded_probe", run)
+    assert m.implicit_includes("g++", "c++", tmp_path) == ["-idirafter", str(tmp_path)]
+    assert m.implicit_includes("g++", "c++", tmp_path) == ["-idirafter", str(tmp_path)]
     assert calls == [["g++", "-E", "-x", "c++", "-", "-v"]]
 
 
 def test_normalization_preserves_context_and_selects_cxx(monkeypatch, tmp_path):
     source = tmp_path / "a.cc"
     source.write_text("int main() {}")
-    monkeypatch.setattr(m, "implicit_includes", lambda *args: ["-isystem", "/tool/include"])
+    monkeypatch.setattr(m, "header_plan", lambda *args: (["-idirafter", "/tool/include"], "a" * 64, []))
     monkeypatch.setattr(m, "compiler_info", lambda *args: {"family": "gcc"})
     entry = {"directory": ".", "file": "a.cc", "arguments": ["ccache", "g++", "-c", "a.cc", "-o", "a.o", "-MF", "a.d", "-Wp,-MD,a.d", "-I" + str(tmp_path), "-std=c++20", "extra.a"]}
     command, directory, actual, language, stable, inputs, info = m.normalized_entry(entry, tmp_path, tmp_path / "a.bc", "clang", "clang++")
     assert command[0] == "clang++" and language == "c++"
     assert directory == tmp_path and actual == source
     assert stable["arguments"] == ["-I<SOURCE_ROOT>", "-std=c++20", "extra.a"]
-    assert "-isystem" in command and command[-2:] == ["-o", str(tmp_path / "a.bc")]
+    assert "-idirafter" in command and command[-2:] == ["-o", str(tmp_path / "a.bc")]
     assert inputs == {"a.cc": m.file_digest(source)} and info == {"family": "gcc"}
     with pytest.raises(ValueError, match="UNSUPPORTED_LANGUAGE"):
         m.normalized_entry({"file": "a.rs"}, tmp_path, tmp_path / "a.bc", "clang", "clang++")
@@ -147,7 +151,7 @@ def pipeline(tmp_path, monkeypatch):
     args = argparse.Namespace(compile_db=str(root / "compile_commands.json"), source_root=str(root), output_dir=str(output), clang="clang", clangxx="clang++", llvm_dis="llvm-dis", manifest=str(tmp_path / "manifest.json"), bundle=str(tmp_path / "bundle.tar.gz"), toolchain_id="llvm-21", toolchain_version="21.1.8", max_tu=10, max_tu_bytes=1024, max_total_bytes=2048, tu_timeout=1, total_timeout=10)
     monkeypatch.setattr(m, "parse_args", lambda: args)
     monkeypatch.setattr(m, "probe", lambda *unused: "x86_64-linux")
-    monkeypatch.setattr(m, "implicit_includes", lambda *unused: [])
+    monkeypatch.setattr(m, "header_plan", lambda *unused: ([], "a" * 64, []))
     monkeypatch.setattr(m, "compiler_info", lambda *unused: {"family": "gcc", "executable": "gcc", "version": "13"})
     calls = []
     outcomes = {}
@@ -163,6 +167,10 @@ def pipeline(tmp_path, monkeypatch):
             Path(command[-1]).write_bytes(b"BC\xc0\xde" if outcome != "tiny" else b"B")
         return SimpleNamespace(returncode=1 if outcome == "failed" else 0, stderr=str(root) + "/compiler diagnostic")
     monkeypatch.setattr(m.subprocess, "run", run)
+    def bounded(command, *args, **kwargs):
+        result = run(command)
+        return result.returncode, "", result.stderr
+    monkeypatch.setattr(m, "bounded_probe", bounded)
     def execute(entries):
         Path(args.compile_db).write_text(json.dumps(entries))
         assert m.main() == 0
