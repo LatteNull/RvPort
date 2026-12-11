@@ -93,7 +93,7 @@ export const workflowStages: WorkflowStageDefinition[] = [
   {
     id: 'manual',
     order: 11,
-    title: '迁移修复',
+    title: 'AI 迁移流程',
     optionalLabel: '按需修复',
     status: 'pending',
     prerequisiteIds: ['report']

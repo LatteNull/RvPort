@@ -6,11 +6,13 @@ import java.util.*;
 import org.jooq.JSONB;
 import org.springframework.stereotype.Service;
 
-/** 四类分析和新报告统一冻结/复检身份；不拦截历史读取及迁移自身持有的编辑租约。 */
+/** 三类分析和新报告统一冻结/复检身份；不拦截历史读取、迁移自身持有的编辑租约，也不拦截
+ * 构建验证（修订 1：verify 资格由 run 仓库谱系判定，见 AiMigrationService.createVerification）。 */
 @Service
 public class SourceTaskGate {
     private static final Set<String> TYPES=Set.of(RvPortTaskTypes.KB_SCAN,RvPortTaskTypes.DEPENDENCY_ANALYSIS,
-            RvPortTaskTypes.MEMORY_ORDER_ANALYSIS,RvPortTaskTypes.FLOATING_POINT_ANALYSIS,RvPortTaskTypes.REPORT_GENERATE,RvPortTaskTypes.AI_MIGRATION);
+            RvPortTaskTypes.MEMORY_ORDER_ANALYSIS,RvPortTaskTypes.FLOATING_POINT_ANALYSIS,RvPortTaskTypes.REPORT_GENERATE,
+            RvPortTaskTypes.AI_MIGRATION);
     private static final Set<String> VALIDATIONS=Set.of(RvPortTaskTypes.SOURCE_DEPLOY,RvPortTaskTypes.BUILD_VALIDATION,RvPortTaskTypes.AUTOMATED_TEST);
     private final SourceBaselineEligibility eligibility;
     private final ObjectMapper mapper;

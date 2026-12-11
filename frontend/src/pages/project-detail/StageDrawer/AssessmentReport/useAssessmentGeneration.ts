@@ -16,6 +16,7 @@ import { modelQueryKeys } from '@/pages/admin/models/queryKeys'
 import { getAuthGeneration } from '@/store/authSession'
 import type { AssessmentGenerateRequest, AssessmentMode } from '@/types/project/assessment-review'
 import { feedback } from '@/utils/feedback'
+import { generateUuid } from '@/utils/uuid'
 
 import { assessmentReviewQueryKeys as keys } from '../../assessmentReviewQueryKeys'
 import { useProjectTaskEventsConnected } from '../../projectTaskEventConnection'
@@ -177,7 +178,7 @@ export function useAssessmentGeneration(projectId: string, active: boolean) {
     }
     const serialized = JSON.stringify(body)
     if (intent.current?.scope !== scope || intent.current.body !== serialized) {
-      intent.current = { scope, body: serialized, key: crypto.randomUUID() }
+      intent.current = { scope, body: serialized, key: generateUuid() }
     }
     return mutation.mutateAsync({ body, key: intent.current.key })
   }

@@ -6,6 +6,7 @@ package cn.rvport.backend.jooq;
 
 import cn.rvport.backend.jooq.tables.AgentRuntimes;
 import cn.rvport.backend.jooq.tables.AiMigrationRuns;
+import cn.rvport.backend.jooq.tables.AiMigrationVerifyRuns;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates;
 import cn.rvport.backend.jooq.tables.ArchiveItems;
 import cn.rvport.backend.jooq.tables.Archives;
@@ -27,6 +28,7 @@ import cn.rvport.backend.jooq.tables.IssueSources;
 import cn.rvport.backend.jooq.tables.Issues;
 import cn.rvport.backend.jooq.tables.KbScanArtifacts;
 import cn.rvport.backend.jooq.tables.KbScanRuns;
+import cn.rvport.backend.jooq.tables.MigrationRollbackOperations;
 import cn.rvport.backend.jooq.tables.ModelProfileAgentProbeResults;
 import cn.rvport.backend.jooq.tables.ModelProfileAgentProbeRuns;
 import cn.rvport.backend.jooq.tables.ModelProfiles;
@@ -35,6 +37,8 @@ import cn.rvport.backend.jooq.tables.OptimizationCycles;
 import cn.rvport.backend.jooq.tables.ProjectRuntimeEnvironments;
 import cn.rvport.backend.jooq.tables.Projects;
 import cn.rvport.backend.jooq.tables.RecheckRuns;
+import cn.rvport.backend.jooq.tables.ReportAiExecutionBudgets;
+import cn.rvport.backend.jooq.tables.ReportAiExecutionReservations;
 import cn.rvport.backend.jooq.tables.ReportAiReviewCheckpoints;
 import cn.rvport.backend.jooq.tables.ReportAiReviewResults;
 import cn.rvport.backend.jooq.tables.ReportComparisonDiffItems;
@@ -43,16 +47,29 @@ import cn.rvport.backend.jooq.tables.ReportFileContexts;
 import cn.rvport.backend.jooq.tables.ReportFixListConfirmations;
 import cn.rvport.backend.jooq.tables.ReportFixListItems;
 import cn.rvport.backend.jooq.tables.ReportInputs;
+import cn.rvport.backend.jooq.tables.ReportItemQueryProjections;
+import cn.rvport.backend.jooq.tables.ReportMigrationProjectionJobs;
+import cn.rvport.backend.jooq.tables.ReportQueryProjectionState;
 import cn.rvport.backend.jooq.tables.ReportReviewDrafts;
 import cn.rvport.backend.jooq.tables.ReportReviewEvents;
 import cn.rvport.backend.jooq.tables.ReportReviewItems;
 import cn.rvport.backend.jooq.tables.ReportReviewOperations;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns;
 import cn.rvport.backend.jooq.tables.Reports;
+import cn.rvport.backend.jooq.tables.SourceAiValidatedResults;
+import cn.rvport.backend.jooq.tables.SourceBaselineAnalysisChains;
+import cn.rvport.backend.jooq.tables.SourceBaselineChainSteps;
+import cn.rvport.backend.jooq.tables.SourceBaselineConfirmations;
+import cn.rvport.backend.jooq.tables.SourceCommitRecords;
 import cn.rvport.backend.jooq.tables.SourceDeployRuns;
 import cn.rvport.backend.jooq.tables.SourceImports;
+import cn.rvport.backend.jooq.tables.SourceMigrationPublications;
+import cn.rvport.backend.jooq.tables.SourceOperationReceipts;
+import cn.rvport.backend.jooq.tables.SourcePublicationOperations;
+import cn.rvport.backend.jooq.tables.SourceRepairSessions;
 import cn.rvport.backend.jooq.tables.SourceRevisionManifests;
 import cn.rvport.backend.jooq.tables.SourceRevisions;
+import cn.rvport.backend.jooq.tables.SourceWorkspaces;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisFindings;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisRuns;
 import cn.rvport.backend.jooq.tables.StoredArtifacts;
@@ -88,6 +105,11 @@ public class Tables {
      * The table <code>public.ai_migration_runs</code>.
      */
     public static final AiMigrationRuns AI_MIGRATION_RUNS = AiMigrationRuns.AI_MIGRATION_RUNS;
+
+    /**
+     * The table <code>public.ai_migration_verify_runs</code>.
+     */
+    public static final AiMigrationVerifyRuns AI_MIGRATION_VERIFY_RUNS = AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS;
 
     /**
      * The table <code>public.archive_candidates</code>.
@@ -195,6 +217,11 @@ public class Tables {
     public static final KbScanRuns KB_SCAN_RUNS = KbScanRuns.KB_SCAN_RUNS;
 
     /**
+     * The table <code>public.migration_rollback_operations</code>.
+     */
+    public static final MigrationRollbackOperations MIGRATION_ROLLBACK_OPERATIONS = MigrationRollbackOperations.MIGRATION_ROLLBACK_OPERATIONS;
+
+    /**
      * The table <code>public.model_profile_agent_probe_results</code>.
      */
     public static final ModelProfileAgentProbeResults MODEL_PROFILE_AGENT_PROBE_RESULTS = ModelProfileAgentProbeResults.MODEL_PROFILE_AGENT_PROBE_RESULTS;
@@ -233,6 +260,16 @@ public class Tables {
      * The table <code>public.recheck_runs</code>.
      */
     public static final RecheckRuns RECHECK_RUNS = RecheckRuns.RECHECK_RUNS;
+
+    /**
+     * The table <code>public.report_ai_execution_budgets</code>.
+     */
+    public static final ReportAiExecutionBudgets REPORT_AI_EXECUTION_BUDGETS = ReportAiExecutionBudgets.REPORT_AI_EXECUTION_BUDGETS;
+
+    /**
+     * The table <code>public.report_ai_execution_reservations</code>.
+     */
+    public static final ReportAiExecutionReservations REPORT_AI_EXECUTION_RESERVATIONS = ReportAiExecutionReservations.REPORT_AI_EXECUTION_RESERVATIONS;
 
     /**
      * The table <code>public.report_ai_review_checkpoints</code>.
@@ -275,6 +312,21 @@ public class Tables {
     public static final ReportInputs REPORT_INPUTS = ReportInputs.REPORT_INPUTS;
 
     /**
+     * The table <code>public.report_item_query_projections</code>.
+     */
+    public static final ReportItemQueryProjections REPORT_ITEM_QUERY_PROJECTIONS = ReportItemQueryProjections.REPORT_ITEM_QUERY_PROJECTIONS;
+
+    /**
+     * The table <code>public.report_migration_projection_jobs</code>.
+     */
+    public static final ReportMigrationProjectionJobs REPORT_MIGRATION_PROJECTION_JOBS = ReportMigrationProjectionJobs.REPORT_MIGRATION_PROJECTION_JOBS;
+
+    /**
+     * The table <code>public.report_query_projection_state</code>.
+     */
+    public static final ReportQueryProjectionState REPORT_QUERY_PROJECTION_STATE = ReportQueryProjectionState.REPORT_QUERY_PROJECTION_STATE;
+
+    /**
      * The table <code>public.report_review_drafts</code>.
      */
     public static final ReportReviewDrafts REPORT_REVIEW_DRAFTS = ReportReviewDrafts.REPORT_REVIEW_DRAFTS;
@@ -305,6 +357,31 @@ public class Tables {
     public static final Reports REPORTS = Reports.REPORTS;
 
     /**
+     * The table <code>public.source_ai_validated_results</code>.
+     */
+    public static final SourceAiValidatedResults SOURCE_AI_VALIDATED_RESULTS = SourceAiValidatedResults.SOURCE_AI_VALIDATED_RESULTS;
+
+    /**
+     * The table <code>public.source_baseline_analysis_chains</code>.
+     */
+    public static final SourceBaselineAnalysisChains SOURCE_BASELINE_ANALYSIS_CHAINS = SourceBaselineAnalysisChains.SOURCE_BASELINE_ANALYSIS_CHAINS;
+
+    /**
+     * The table <code>public.source_baseline_chain_steps</code>.
+     */
+    public static final SourceBaselineChainSteps SOURCE_BASELINE_CHAIN_STEPS = SourceBaselineChainSteps.SOURCE_BASELINE_CHAIN_STEPS;
+
+    /**
+     * The table <code>public.source_baseline_confirmations</code>.
+     */
+    public static final SourceBaselineConfirmations SOURCE_BASELINE_CONFIRMATIONS = SourceBaselineConfirmations.SOURCE_BASELINE_CONFIRMATIONS;
+
+    /**
+     * The table <code>public.source_commit_records</code>.
+     */
+    public static final SourceCommitRecords SOURCE_COMMIT_RECORDS = SourceCommitRecords.SOURCE_COMMIT_RECORDS;
+
+    /**
      * The table <code>public.source_deploy_runs</code>.
      */
     public static final SourceDeployRuns SOURCE_DEPLOY_RUNS = SourceDeployRuns.SOURCE_DEPLOY_RUNS;
@@ -315,6 +392,26 @@ public class Tables {
     public static final SourceImports SOURCE_IMPORTS = SourceImports.SOURCE_IMPORTS;
 
     /**
+     * The table <code>public.source_migration_publications</code>.
+     */
+    public static final SourceMigrationPublications SOURCE_MIGRATION_PUBLICATIONS = SourceMigrationPublications.SOURCE_MIGRATION_PUBLICATIONS;
+
+    /**
+     * The table <code>public.source_operation_receipts</code>.
+     */
+    public static final SourceOperationReceipts SOURCE_OPERATION_RECEIPTS = SourceOperationReceipts.SOURCE_OPERATION_RECEIPTS;
+
+    /**
+     * The table <code>public.source_publication_operations</code>.
+     */
+    public static final SourcePublicationOperations SOURCE_PUBLICATION_OPERATIONS = SourcePublicationOperations.SOURCE_PUBLICATION_OPERATIONS;
+
+    /**
+     * The table <code>public.source_repair_sessions</code>.
+     */
+    public static final SourceRepairSessions SOURCE_REPAIR_SESSIONS = SourceRepairSessions.SOURCE_REPAIR_SESSIONS;
+
+    /**
      * The table <code>public.source_revision_manifests</code>.
      */
     public static final SourceRevisionManifests SOURCE_REVISION_MANIFESTS = SourceRevisionManifests.SOURCE_REVISION_MANIFESTS;
@@ -323,6 +420,11 @@ public class Tables {
      * The table <code>public.source_revisions</code>.
      */
     public static final SourceRevisions SOURCE_REVISIONS = SourceRevisions.SOURCE_REVISIONS;
+
+    /**
+     * The table <code>public.source_workspaces</code>.
+     */
+    public static final SourceWorkspaces SOURCE_WORKSPACES = SourceWorkspaces.SOURCE_WORKSPACES;
 
     /**
      * The table <code>public.specialized_analysis_findings</code>.

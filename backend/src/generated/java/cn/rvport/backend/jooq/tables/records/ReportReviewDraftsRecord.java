@@ -123,6 +123,22 @@ public class ReportReviewDraftsRecord extends UpdatableRecordImpl<ReportReviewDr
         return (OffsetDateTime) get(6);
     }
 
+    /**
+     * Setter for
+     * <code>public.report_review_drafts.migration_projection_version</code>.
+     */
+    public void setMigrationProjectionVersion(Long value) {
+        set(7, value);
+    }
+
+    /**
+     * Getter for
+     * <code>public.report_review_drafts.migration_projection_version</code>.
+     */
+    public Long getMigrationProjectionVersion() {
+        return (Long) get(7);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -146,7 +162,7 @@ public class ReportReviewDraftsRecord extends UpdatableRecordImpl<ReportReviewDr
     /**
      * Create a detached, initialised ReportReviewDraftsRecord
      */
-    public ReportReviewDraftsRecord(UUID reportId, Long version, Long reviewRevision, Boolean writable, UUID currentConfirmationId, UUID previousConfirmationId, OffsetDateTime updatedAt) {
+    public ReportReviewDraftsRecord(UUID reportId, Long version, Long reviewRevision, Boolean writable, UUID currentConfirmationId, UUID previousConfirmationId, OffsetDateTime updatedAt, Long migrationProjectionVersion) {
         super(ReportReviewDrafts.REPORT_REVIEW_DRAFTS);
 
         setReportId(reportId);
@@ -156,6 +172,7 @@ public class ReportReviewDraftsRecord extends UpdatableRecordImpl<ReportReviewDr
         setCurrentConfirmationId(currentConfirmationId);
         setPreviousConfirmationId(previousConfirmationId);
         setUpdatedAt(updatedAt);
+        setMigrationProjectionVersion(migrationProjectionVersion);
         resetTouchedOnNotNull();
     }
 }

@@ -67,7 +67,7 @@ class TaskEventRepositoryTests {
             TaskEventResource resource = TaskEventResource.of("PROJECT", TestDataFixtures.PROJECT_ID);
             database.enqueueRecord(new TaskEventsRecord(2L, "evt-2", TestDataFixtures.PROJECT_ID, null,
                     TaskEventType.PROJECT_CONTEXT_CHANGED.value(), null, null, "changed", null, null,
-                    TestDataFixtures.NOW, null, JSONB.valueOf("{}"), JSONB.valueOf("[]")));
+                    TestDataFixtures.NOW, null, JSONB.valueOf("{}"), JSONB.valueOf("[]"), null, null));
 
             TaskEventView event = new TaskEventRepository(database.dsl(), new ObjectMapper())
                     .appendProjectContextChanged(TestDataFixtures.PROJECT_ID, " ", resource,
@@ -133,7 +133,7 @@ class TaskEventRepositoryTests {
         try (JooqMockDatabase database = new JooqMockDatabase()) {
             database.enqueueRecord(new TaskEventsRecord(3L, "evt-3", TestDataFixtures.PROJECT_ID, null,
                     TaskEventType.CREATED.value(), null, null, null, null, null, TestDataFixtures.NOW, null,
-                    JSONB.valueOf("{}"), JSONB.valueOf(" ")));
+                    JSONB.valueOf("{}"), JSONB.valueOf(" "), null, null));
             TaskEventView event = new TaskEventRepository(database.dsl(), new ObjectMapper()).append(
                     TestDataFixtures.PROJECT_ID, null, TaskEventType.CREATED, null, null, null, null, null);
             assertThat(event.taskType()).isNull();
@@ -208,7 +208,7 @@ class TaskEventRepositoryTests {
         try (JooqMockDatabase database = new JooqMockDatabase()) {
             database.enqueueRecord(new TaskEventsRecord(4L, "evt-4", TestDataFixtures.PROJECT_ID, null,
                     TaskEventType.PROJECT_CONTEXT_CHANGED.value(), null, null, "changed", null, null,
-                    TestDataFixtures.NOW, null, JSONB.valueOf("{}"), JSONB.valueOf("[]")));
+                    TestDataFixtures.NOW, null, JSONB.valueOf("{}"), JSONB.valueOf("[]"), null, null));
             TaskEventView view = new TaskEventRepository(database.dsl(), new ObjectMapper())
                     .appendProjectContextChanged(TestDataFixtures.PROJECT_ID, null, null, null, "changed");
             assertThat(view.resource()).isEqualTo(TaskEventResource.empty());
@@ -272,6 +272,6 @@ class TaskEventRepositoryTests {
     private static TaskEventsRecord eventRecord(JSONB resource, JSONB changedFields) {
         return new TaskEventsRecord(1L, "evt-1", TestDataFixtures.PROJECT_ID, TestDataFixtures.TASK_ID,
                 TaskEventType.PROGRESS.value(), TaskStatus.RUNNING.name(), 50, "working", "INFO", "line",
-                TestDataFixtures.NOW, null, resource, changedFields);
+                TestDataFixtures.NOW, null, resource, changedFields, null, null);
     }
 }

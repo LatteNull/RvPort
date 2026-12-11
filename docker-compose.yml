@@ -250,7 +250,7 @@ services:
     # JVM + kb-scanner Python 子进程的容器总量护栏：扫描失控时 OOM 杀本容器
     # （而非拖垮宿主机/邻居容器）；配合 KB_SCANNER_MEMORY_LIMIT_MIB 让
     # Python 子进程通常先于容器限额触发自身的 RLIMIT 闸门。
-    mem_limit: ${BACKEND_WORKER_MEM_LIMIT:-4g}
+    mem_limit: ${BACKEND_WORKER_MEM_LIMIT:-20g}
     depends_on:
       ai-executor:
         condition: service_completed_successfully
@@ -265,6 +265,9 @@ services:
       backend:
         condition: service_healthy
     environment:
+      # worker 需要解析大体积 KB 扫描结果 JSON（大项目可达百 MB 级），
+      # 默认堆（容器内存的 1/4）会在导入阶段 OOM；显式放大堆上限。
+      JAVA_TOOL_OPTIONS: ${RVPORT_WORKER_JAVA_TOOL_OPTIONS:--Xms2g -Xmx16g}
       http_proxy: ""
       https_proxy: ""
       HTTP_PROXY: ""

@@ -218,6 +218,34 @@ public class TaskEventsRecord extends UpdatableRecordImpl<TaskEventsRecord> {
         return (JSONB) get(13);
     }
 
+    /**
+     * Setter for <code>public.task_events.source</code>.
+     */
+    public void setSource(JSONB value) {
+        set(14, value);
+    }
+
+    /**
+     * Getter for <code>public.task_events.source</code>.
+     */
+    public JSONB getSource() {
+        return (JSONB) get(14);
+    }
+
+    /**
+     * Setter for <code>public.task_events.message_en</code>.
+     */
+    public void setMessageEn(String value) {
+        set(15, value);
+    }
+
+    /**
+     * Getter for <code>public.task_events.message_en</code>.
+     */
+    public String getMessageEn() {
+        return (String) get(15);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -241,7 +269,7 @@ public class TaskEventsRecord extends UpdatableRecordImpl<TaskEventsRecord> {
     /**
      * Create a detached, initialised TaskEventsRecord
      */
-    public TaskEventsRecord(Long id, String eventId, UUID projectId, UUID taskId, String eventType, String status, Integer progress, String message, String logLevel, String logExcerpt, OffsetDateTime occurredAt, String stageId, JSONB resource, JSONB changedFields) {
+    public TaskEventsRecord(Long id, String eventId, UUID projectId, UUID taskId, String eventType, String status, Integer progress, String message, String logLevel, String logExcerpt, OffsetDateTime occurredAt, String stageId, JSONB resource, JSONB changedFields, JSONB source, String messageEn) {
         super(TaskEvents.TASK_EVENTS);
 
         setId(id);
@@ -258,6 +286,8 @@ public class TaskEventsRecord extends UpdatableRecordImpl<TaskEventsRecord> {
         setStageId(stageId);
         setResource(resource);
         setChangedFields(changedFields);
+        setSource(source);
+        setMessageEn(messageEn);
         resetTouchedOnNotNull();
     }
 }

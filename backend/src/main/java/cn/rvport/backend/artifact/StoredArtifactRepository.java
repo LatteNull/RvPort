@@ -117,6 +117,14 @@ public class StoredArtifactRepository {
                 .execute();
     }
 
+    /** 按 owner 全量删除（验证复活重试清旧产物：重跑产物以最后一次为准）。 */
+    public int deleteByOwner(StoredArtifactOwnerType ownerType, UUID ownerId) {
+        return dsl.deleteFrom(STORED_ARTIFACTS)
+                .where(STORED_ARTIFACTS.OWNER_TYPE.eq(ownerType.name())
+                        .and(STORED_ARTIFACTS.OWNER_ID.eq(ownerId)))
+                .execute();
+    }
+
     private JSONB toJsonb(Map<String, ?> value) {
         try {
             return JSONB.valueOf(objectMapper.writeValueAsString(value == null ? Map.of() : value));

@@ -62,9 +62,9 @@ public class AiMigrationEditorController {
                 TraceIdFilter.currentTraceId(request));
     }
 
-    /** 保存人工编辑（乐观锁 + manual 提交）。 */
+    /** 保存人工编辑（乐观锁 + manual 提交 + 发布到项目源码工作区：published/runHead/projectCommit/sourceRevisionId 透出）。 */
     @PostMapping("/api/ai-migrations/{runId}/editor/commits")
-    public ApiResponse<Map<String, String>> save(
+    public ApiResponse<Map<String, Object>> save(
             @AuthenticationPrincipal RvPortUserPrincipal principal,
             @PathVariable UUID runId,
             @RequestBody SaveEditsRequest body,

@@ -7,6 +7,7 @@ package cn.rvport.backend.jooq.tables;
 import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
+import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
 import cn.rvport.backend.jooq.tables.ArchiveCandidates.ArchiveCandidatesPath;
 import cn.rvport.backend.jooq.tables.Archives.ArchivesPath;
 import cn.rvport.backend.jooq.tables.BuildRuns.BuildRunsPath;
@@ -22,9 +23,12 @@ import cn.rvport.backend.jooq.tables.RecheckRuns.RecheckRunsPath;
 import cn.rvport.backend.jooq.tables.ReportFileContexts.ReportFileContextsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
 import cn.rvport.backend.jooq.tables.Reports.ReportsPath;
+import cn.rvport.backend.jooq.tables.SourceBaselineConfirmations.SourceBaselineConfirmationsPath;
+import cn.rvport.backend.jooq.tables.SourceCommitRecords.SourceCommitRecordsPath;
 import cn.rvport.backend.jooq.tables.SourceDeployRuns.SourceDeployRunsPath;
 import cn.rvport.backend.jooq.tables.SourceImports.SourceImportsPath;
 import cn.rvport.backend.jooq.tables.SourceRevisionManifests.SourceRevisionManifestsPath;
+import cn.rvport.backend.jooq.tables.SourceWorkspaces.SourceWorkspacesPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisFindings.SpecializedAnalysisFindingsPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisRuns.SpecializedAnalysisRunsPath;
 import cn.rvport.backend.jooq.tables.TestRuns.TestRunsPath;
@@ -264,6 +268,19 @@ public class SourceRevisions extends TableImpl<SourceRevisionsRecord> {
         return _projects;
     }
 
+    private transient AiMigrationRunsPath _aiMigrationRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_runs</code> table
+     */
+    public AiMigrationRunsPath aiMigrationRuns() {
+        if (_aiMigrationRuns == null)
+            _aiMigrationRuns = new AiMigrationRunsPath(this, null, Keys.AI_MIGRATION_RUNS__AI_MIGRATION_RUNS_SOURCE_REVISION_ID_FKEY.getInverseKey());
+
+        return _aiMigrationRuns;
+    }
+
     private transient ArchiveCandidatesPath _archiveCandidates;
 
     /**
@@ -476,6 +493,49 @@ public class SourceRevisions extends TableImpl<SourceRevisionsRecord> {
         return _reports;
     }
 
+    private transient SourceBaselineConfirmationsPath _sourceBaselineConfirmationsProjectIdNewRevisionIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_baseline_confirmations</code> table, via the
+     * <code>source_baseline_confirmations_project_id_new_revision_id_fkey</code>
+     * key
+     */
+    public SourceBaselineConfirmationsPath sourceBaselineConfirmationsProjectIdNewRevisionIdFkey() {
+        if (_sourceBaselineConfirmationsProjectIdNewRevisionIdFkey == null)
+            _sourceBaselineConfirmationsProjectIdNewRevisionIdFkey = new SourceBaselineConfirmationsPath(this, null, Keys.SOURCE_BASELINE_CONFIRMATIONS__SOURCE_BASELINE_CONFIRMATIONS_PROJECT_ID_NEW_REVISION_ID_FKEY.getInverseKey());
+
+        return _sourceBaselineConfirmationsProjectIdNewRevisionIdFkey;
+    }
+
+    private transient SourceBaselineConfirmationsPath _sourceBaselineConfirmationsProjectIdOldRevisionIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_baseline_confirmations</code> table, via the
+     * <code>source_baseline_confirmations_project_id_old_revision_id_fkey</code>
+     * key
+     */
+    public SourceBaselineConfirmationsPath sourceBaselineConfirmationsProjectIdOldRevisionIdFkey() {
+        if (_sourceBaselineConfirmationsProjectIdOldRevisionIdFkey == null)
+            _sourceBaselineConfirmationsProjectIdOldRevisionIdFkey = new SourceBaselineConfirmationsPath(this, null, Keys.SOURCE_BASELINE_CONFIRMATIONS__SOURCE_BASELINE_CONFIRMATIONS_PROJECT_ID_OLD_REVISION_ID_FKEY.getInverseKey());
+
+        return _sourceBaselineConfirmationsProjectIdOldRevisionIdFkey;
+    }
+
+    private transient SourceCommitRecordsPath _sourceCommitRecords;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_commit_records</code> table
+     */
+    public SourceCommitRecordsPath sourceCommitRecords() {
+        if (_sourceCommitRecords == null)
+            _sourceCommitRecords = new SourceCommitRecordsPath(this, null, Keys.SOURCE_COMMIT_RECORDS__SOURCE_COMMIT_RECORDS_PROJECT_ID_REVISION_ID_FKEY.getInverseKey());
+
+        return _sourceCommitRecords;
+    }
+
     private transient SourceDeployRunsPath _sourceDeployRuns;
 
     /**
@@ -513,6 +573,34 @@ public class SourceRevisions extends TableImpl<SourceRevisionsRecord> {
             _sourceRevisionManifests = new SourceRevisionManifestsPath(this, null, Keys.SOURCE_REVISION_MANIFESTS__SOURCE_REVISION_MANIFESTS_PROJECT_ID_SOURCE_REVISION_ID_FKEY.getInverseKey());
 
         return _sourceRevisionManifests;
+    }
+
+    private transient SourceWorkspacesPath _sourceWorkspacesProjectIdBaselineRevisionIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_workspaces</code> table, via the
+     * <code>source_workspaces_project_id_baseline_revision_id_fkey</code> key
+     */
+    public SourceWorkspacesPath sourceWorkspacesProjectIdBaselineRevisionIdFkey() {
+        if (_sourceWorkspacesProjectIdBaselineRevisionIdFkey == null)
+            _sourceWorkspacesProjectIdBaselineRevisionIdFkey = new SourceWorkspacesPath(this, null, Keys.SOURCE_WORKSPACES__SOURCE_WORKSPACES_PROJECT_ID_BASELINE_REVISION_ID_FKEY.getInverseKey());
+
+        return _sourceWorkspacesProjectIdBaselineRevisionIdFkey;
+    }
+
+    private transient SourceWorkspacesPath _sourceWorkspacesProjectIdHeadRevisionIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_workspaces</code> table, via the
+     * <code>source_workspaces_project_id_head_revision_id_fkey</code> key
+     */
+    public SourceWorkspacesPath sourceWorkspacesProjectIdHeadRevisionIdFkey() {
+        if (_sourceWorkspacesProjectIdHeadRevisionIdFkey == null)
+            _sourceWorkspacesProjectIdHeadRevisionIdFkey = new SourceWorkspacesPath(this, null, Keys.SOURCE_WORKSPACES__SOURCE_WORKSPACES_PROJECT_ID_HEAD_REVISION_ID_FKEY.getInverseKey());
+
+        return _sourceWorkspacesProjectIdHeadRevisionIdFkey;
     }
 
     private transient SpecializedAnalysisFindingsPath _specializedAnalysisFindings;

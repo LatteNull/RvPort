@@ -9,6 +9,7 @@ import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
 import cn.rvport.backend.jooq.tables.ReportAiReviewResults.ReportAiReviewResultsPath;
 import cn.rvport.backend.jooq.tables.ReportFixListItems.ReportFixListItemsPath;
+import cn.rvport.backend.jooq.tables.ReportItemQueryProjections.ReportItemQueryProjectionsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewDrafts.ReportReviewDraftsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewEvents.ReportReviewEventsPath;
 import cn.rvport.backend.jooq.tables.Users.UsersPath;
@@ -343,6 +344,19 @@ public class ReportReviewItems extends TableImpl<ReportReviewItemsRecord> {
             _reportFixListItems = new ReportFixListItemsPath(this, null, Keys.REPORT_FIX_LIST_ITEMS__REPORT_FIX_LIST_ITEMS_REPORT_ID_ITEM_ID_FKEY.getInverseKey());
 
         return _reportFixListItems;
+    }
+
+    private transient ReportItemQueryProjectionsPath _reportItemQueryProjections;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.report_item_query_projections</code> table
+     */
+    public ReportItemQueryProjectionsPath reportItemQueryProjections() {
+        if (_reportItemQueryProjections == null)
+            _reportItemQueryProjections = new ReportItemQueryProjectionsPath(this, null, Keys.REPORT_ITEM_QUERY_PROJECTIONS__REPORT_ITEM_QUERY_PROJECTIONS_REPORT_ID_ITEM_ID_FKEY.getInverseKey());
+
+        return _reportItemQueryProjections;
     }
 
     private transient ReportReviewEventsPath _reportReviewEvents;

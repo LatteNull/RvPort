@@ -14,6 +14,7 @@ import cn.rvport.backend.jooq.tables.Credentials.CredentialsPath;
 import cn.rvport.backend.jooq.tables.Environments.EnvironmentsPath;
 import cn.rvport.backend.jooq.tables.IssueEvents.IssueEventsPath;
 import cn.rvport.backend.jooq.tables.Issues.IssuesPath;
+import cn.rvport.backend.jooq.tables.MigrationRollbackOperations.MigrationRollbackOperationsPath;
 import cn.rvport.backend.jooq.tables.ModelProfileAgentProbeRuns.ModelProfileAgentProbeRunsPath;
 import cn.rvport.backend.jooq.tables.ModelProfiles.ModelProfilesPath;
 import cn.rvport.backend.jooq.tables.ModelStageAssignments.ModelStageAssignmentsPath;
@@ -25,6 +26,12 @@ import cn.rvport.backend.jooq.tables.ReportReviewItems.ReportReviewItemsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewOperations.ReportReviewOperationsPath;
 import cn.rvport.backend.jooq.tables.ReportReviewRuns.ReportReviewRunsPath;
 import cn.rvport.backend.jooq.tables.Reports.ReportsPath;
+import cn.rvport.backend.jooq.tables.SourceAiValidatedResults.SourceAiValidatedResultsPath;
+import cn.rvport.backend.jooq.tables.SourceBaselineAnalysisChains.SourceBaselineAnalysisChainsPath;
+import cn.rvport.backend.jooq.tables.SourceBaselineConfirmations.SourceBaselineConfirmationsPath;
+import cn.rvport.backend.jooq.tables.SourceCommitRecords.SourceCommitRecordsPath;
+import cn.rvport.backend.jooq.tables.SourceOperationReceipts.SourceOperationReceiptsPath;
+import cn.rvport.backend.jooq.tables.SourceRepairSessions.SourceRepairSessionsPath;
 import cn.rvport.backend.jooq.tables.SourceRevisions.SourceRevisionsPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisRuns.SpecializedAnalysisRunsPath;
 import cn.rvport.backend.jooq.tables.SystemConfigs.SystemConfigsPath;
@@ -309,6 +316,19 @@ public class Users extends TableImpl<UsersRecord> {
         return _issues;
     }
 
+    private transient MigrationRollbackOperationsPath _migrationRollbackOperations;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.migration_rollback_operations</code> table
+     */
+    public MigrationRollbackOperationsPath migrationRollbackOperations() {
+        if (_migrationRollbackOperations == null)
+            _migrationRollbackOperations = new MigrationRollbackOperationsPath(this, null, Keys.MIGRATION_ROLLBACK_OPERATIONS__MIGRATION_ROLLBACK_OPERATIONS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _migrationRollbackOperations;
+    }
+
     private transient ModelProfileAgentProbeRunsPath _modelProfileAgentProbeRunsCreatedByFkey;
 
     /**
@@ -509,6 +529,84 @@ public class Users extends TableImpl<UsersRecord> {
             _reports = new ReportsPath(this, null, Keys.REPORTS__REPORTS_GENERATED_BY_FKEY.getInverseKey());
 
         return _reports;
+    }
+
+    private transient SourceAiValidatedResultsPath _sourceAiValidatedResults;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_ai_validated_results</code> table
+     */
+    public SourceAiValidatedResultsPath sourceAiValidatedResults() {
+        if (_sourceAiValidatedResults == null)
+            _sourceAiValidatedResults = new SourceAiValidatedResultsPath(this, null, Keys.SOURCE_AI_VALIDATED_RESULTS__SOURCE_AI_VALIDATED_RESULTS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceAiValidatedResults;
+    }
+
+    private transient SourceBaselineAnalysisChainsPath _sourceBaselineAnalysisChains;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_baseline_analysis_chains</code> table
+     */
+    public SourceBaselineAnalysisChainsPath sourceBaselineAnalysisChains() {
+        if (_sourceBaselineAnalysisChains == null)
+            _sourceBaselineAnalysisChains = new SourceBaselineAnalysisChainsPath(this, null, Keys.SOURCE_BASELINE_ANALYSIS_CHAINS__SOURCE_BASELINE_ANALYSIS_CHAINS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceBaselineAnalysisChains;
+    }
+
+    private transient SourceBaselineConfirmationsPath _sourceBaselineConfirmations;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_baseline_confirmations</code> table
+     */
+    public SourceBaselineConfirmationsPath sourceBaselineConfirmations() {
+        if (_sourceBaselineConfirmations == null)
+            _sourceBaselineConfirmations = new SourceBaselineConfirmationsPath(this, null, Keys.SOURCE_BASELINE_CONFIRMATIONS__SOURCE_BASELINE_CONFIRMATIONS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceBaselineConfirmations;
+    }
+
+    private transient SourceCommitRecordsPath _sourceCommitRecords;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_commit_records</code> table
+     */
+    public SourceCommitRecordsPath sourceCommitRecords() {
+        if (_sourceCommitRecords == null)
+            _sourceCommitRecords = new SourceCommitRecordsPath(this, null, Keys.SOURCE_COMMIT_RECORDS__SOURCE_COMMIT_RECORDS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceCommitRecords;
+    }
+
+    private transient SourceOperationReceiptsPath _sourceOperationReceipts;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_operation_receipts</code> table
+     */
+    public SourceOperationReceiptsPath sourceOperationReceipts() {
+        if (_sourceOperationReceipts == null)
+            _sourceOperationReceipts = new SourceOperationReceiptsPath(this, null, Keys.SOURCE_OPERATION_RECEIPTS__SOURCE_OPERATION_RECEIPTS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceOperationReceipts;
+    }
+
+    private transient SourceRepairSessionsPath _sourceRepairSessions;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_repair_sessions</code> table
+     */
+    public SourceRepairSessionsPath sourceRepairSessions() {
+        if (_sourceRepairSessions == null)
+            _sourceRepairSessions = new SourceRepairSessionsPath(this, null, Keys.SOURCE_REPAIR_SESSIONS__SOURCE_REPAIR_SESSIONS_ACTOR_ID_FKEY.getInverseKey());
+
+        return _sourceRepairSessions;
     }
 
     private transient SourceRevisionsPath _sourceRevisions;

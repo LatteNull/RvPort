@@ -32,20 +32,37 @@ public class AiMigrationHistoryService {
     private final ProjectAccessService access;
     private final MigrationStatusWriter statusWriter;
     private final MigrationRollbackService rollbacks;
+    private final cn.rvport.backend.source.baseline.SourceWorkspaceRepository workspaces;
+    private final cn.rvport.backend.source.baseline.ManagedSourceGit projectGit;
+    private final cn.rvport.backend.source.baseline.SourceLeaseService leases;
+    private final cn.rvport.backend.source.baseline.SourcePublicationService publications;
 
     public AiMigrationHistoryService(AiMigrationRepository repository, MigrationRepoService repo,
             ProjectAccessService access, MigrationStatusWriter statusWriter) {
-        this(repository,repo,access,statusWriter,null);
+        this(repository,repo,access,statusWriter,null,null,null,null,null);
+    }
+
+    public AiMigrationHistoryService(AiMigrationRepository repository,MigrationRepoService repo,ProjectAccessService access,
+            MigrationStatusWriter statusWriter,MigrationRollbackService rollbacks) {
+        this(repository,repo,access,statusWriter,rollbacks,null,null,null,null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public AiMigrationHistoryService(AiMigrationRepository repository,MigrationRepoService repo,ProjectAccessService access,
-            MigrationStatusWriter statusWriter,MigrationRollbackService rollbacks) {
+            MigrationStatusWriter statusWriter,MigrationRollbackService rollbacks,
+            cn.rvport.backend.source.baseline.SourceWorkspaceRepository workspaces,
+            cn.rvport.backend.source.baseline.ManagedSourceGit projectGit,
+            cn.rvport.backend.source.baseline.SourceLeaseService leases,
+            cn.rvport.backend.source.baseline.SourcePublicationService publications) {
         this.repository = repository;
         this.repo = repo;
         this.access = access;
         this.statusWriter = statusWriter;
         this.rollbacks=rollbacks;
+        this.workspaces=workspaces;
+        this.projectGit=projectGit;
+        this.leases=leases;
+        this.publications=publications;
     }
 
     /** 历史条目响应（reflog 提交点）。 */
@@ -349,11 +366,25 @@ public class AiMigrationHistoryService {
      * 保存人工编辑（乐观锁）：校验 HEAD == baseCommit → 逐条写文件 → manual 类型提交。
      * 冲突抛 409 AI_MIGRATION_EDITOR_CONFLICT；路径非法抛 400；提交产生 type=manual stage=end。
      */
-    public Map<String, String> saveEdits(UUID runId, UUID actorUserId, boolean superAdmin,
+    /**
+     * 保存人工编辑（乐观锁 + manual 提交 + 发布）：校验 HEAD == baseCommit → 逐条写文件 →
+     * manual 类型提交 → 快进校验并发布到项目源码工作区（保存即发布，spec §3）。
+     * 冲突抛 409 AI_MIGRATION_EDITOR_CONFLICT；路径非法抛 400；提交产生 type=manual stage=end；
+     * 项目工作区 head 与运行仓库编辑后树不一致时拒绝发布（published=false + runHead 续传），运行仓库提交保留。
+     */
+    public Map<String, Object> saveEdits(UUID runId, UUID actorUserId, boolean superAdmin,
             String baseCommit, List<Map<String, String>> changes)
             throws IOException, InterruptedException {
         Located located = locate(runId, actorUserId, superAdmin);
         requireRepository(located);
+        // 前置校验（spec §3 ②前置）：项目工作区必须已初始化，否则发布无从谈起
+        cn.rvport.backend.source.baseline.SourceWorkspace workspace = null;
+        if (workspaces != null) {
+            workspace = workspaces.find(located.run().projectId())
+                    .orElseThrow(() -> new ApiException(
+                            org.springframework.http.HttpStatus.CONFLICT, "SOURCE_WORKSPACE_UNINITIALIZED",
+                            "项目源码工作区未初始化 / Project source workspace not initialized"));
+        }
         Path repoPath = located.repoPath();
         String head = repo.headHashOrThrow(repoPath);
         if (baseCommit == null || !head.equals(baseCommit)) {
@@ -387,7 +418,78 @@ public class AiMigrationHistoryService {
             Files.writeString(target, content, StandardCharsets.UTF_8);
         }
         String commit = repo.commit(repoPath, "manual", "end", "rvport-agent", "editor-save", false);
+        String runHead = repo.headHashOrThrow(repoPath);
+        if (workspace != null && projectGit != null && leases != null && publications != null) {
+            // 快进校验（spec §4.1，对齐 AI 链语义）：分叉判定看【运行仓库 base 树】是否等于项目 head 树——
+            // base 树即 AI 提交时的工作区状态；编辑内容（runHead 树）与项目 head 不同是发布的正常前提。
+            // 实现：比较 aiCommit 的 source 子树 SHA vs 项目 head 树 SHA（跨仓库同内容同 SHA，直接字符串比较）。
+            String aiCommit = repo.aiCommitHash(repoPath);
+            String runBaseTree = repo.gitRead(repoPath, "rev-parse",
+                    (aiCommit != null ? aiCommit : "HEAD") + ":source").trim();
+            String projectHeadTree = projectGit.tree(
+                    java.nio.file.Path.of(workspace.repositoryPath()), workspace.headCommit());
+            if (!runBaseTree.equals(projectHeadTree)) {
+                // 分叉：项目 head 已被推进（spec §2 仅快进）。运行仓库提交保留，runHead 供前端续传。
+                return new java.util.LinkedHashMap<String, Object>(Map.of(
+                        "baseCommit", head, "commit", commit,
+                        "published", "false", "runHead", runHead));
+            }
+            // 发布（spec §3 ⑤）：claimManual 租约 → 物化编辑后树 → publish 原子回灌项目工作区。
+            // 幂等键按 runId+runHead 派生（spec §4.2）：同一运行提交重试不产生重复项目提交。
+            String idempotencyKey = "editor-" + runId + "-" + runHead;
+            String requestHash = cn.rvport.backend.report.review.SourceSelection.hash(
+                    (idempotencyKey + ":" + commit).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var session = leases.claimManual(workspace.projectId(), actorUserId,
+                    workspace.headCommit(), workspace.version(),
+                    org.jooq.JSONB.valueOf(new com.fasterxml.jackson.databind.ObjectMapper()
+                            .findAndRegisterModules()
+                            .writeValueAsString(java.util.Map.of(
+                                    "migrationRunId", runId.toString(), "runHead", runHead))));
+            java.nio.file.Path candidate = java.nio.file.Files.createTempDirectory(
+                    java.nio.file.Path.of(workspace.repositoryPath()).toAbsolutePath().getParent(), "editor-publish-");
+            try {
+                var materializer = new cn.rvport.backend.source.baseline.ManagedSourceGit(
+                        new cn.rvport.backend.source.baseline.ManagedGitProcess());
+                // ManagedGitProcess 以 --git-dir 形式调用，须传仓库的 .git 目录而非工作树
+                var runGitDir = repoPath.resolve(".git");
+                String tree = materializer.runSourceTree(runGitDir, runHead);
+                java.nio.file.Path materialized = candidate.resolve("source");
+                materializer.materialize(runGitDir, tree, materialized);
+                var published = publications.publish(session, null, materialized, idempotencyKey, requestHash,
+                        "人工编辑迁移结果 / Editor manual save", "Editor manual save");
+                if ("PUBLISHED".equals(published.get("status"))) {
+                    return new java.util.LinkedHashMap<String, Object>(Map.of(
+                            "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
+                            "projectCommit", String.valueOf(published.get("commit")),
+                            "sourceRevisionId", String.valueOf(published.get("sourceRevisionId"))));
+                }
+                // NO_CHANGES：编辑内容与项目 head 相同，租约已由 publish 释放
+                return new java.util.LinkedHashMap<String, Object>(Map.of(
+                        "baseCommit", head, "commit", commit, "published", "true", "runHead", runHead,
+                        "projectCommit", String.valueOf(published.get("commit"))));
+            } finally {
+                deleteTree(candidate);
+            }
+        }
         return Map.of("baseCommit", head, "commit", commit);
+    }
+
+    /** 删除本服务刚分配的私有临时目录（不跟随符号链接；与 SourcePrivateFiles.remove 同语义，跨包私有不可用）。 */
+    private static void deleteTree(java.nio.file.Path candidate) throws IOException {
+        if (!java.nio.file.Files.exists(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        java.nio.file.Files.walkFileTree(candidate, new java.nio.file.SimpleFileVisitor<>() {
+            @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path file,
+                    java.nio.file.attribute.BasicFileAttributes attributes) throws IOException {
+                java.nio.file.Files.delete(file);
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+            @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path directory,
+                    IOException failure) throws IOException {
+                if (failure != null) throw failure;
+                java.nio.file.Files.delete(directory);
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     /** 编辑器提交补丁文本（该提交相对父提交的 diff）。 */

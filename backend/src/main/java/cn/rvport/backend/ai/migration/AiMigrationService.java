@@ -43,12 +43,15 @@ public class AiMigrationService {
     private final StoredArtifactRepository storedArtifactRepository;
     private final StoredArtifactService storedArtifactService;
     private final AiMigrationReportSource reportSource;
+    private final AiMigrationVerifyRepository verifyRepository;
+    private final AiMigrationWorkspaceGateway workspaceGateway;
 
     public AiMigrationService(AiMigrationRepository repository, KbScanRepository kbScanRepository,
             SourceRepository sourceRepository, ProjectAccessService projectAccessService, TaskService taskService,
             ModelProfileService models, AuditLogService auditLogService,
             StoredArtifactRepository storedArtifactRepository, StoredArtifactService storedArtifactService,
-            AiMigrationReportSource reportSource) {
+            AiMigrationReportSource reportSource, AiMigrationVerifyRepository verifyRepository,
+            AiMigrationWorkspaceGateway workspaceGateway) {
         this.repository = repository;
         this.kbScanRepository = kbScanRepository;
         this.sourceRepository = sourceRepository;
@@ -59,6 +62,8 @@ public class AiMigrationService {
         this.storedArtifactRepository = storedArtifactRepository;
         this.storedArtifactService = storedArtifactService;
         this.reportSource = reportSource;
+        this.verifyRepository = verifyRepository;
+        this.workspaceGateway = workspaceGateway;
     }
 
     @Transactional
@@ -260,6 +265,160 @@ public class AiMigrationService {
                         ?storedArtifactRepository.findByOwner(StoredArtifactOwnerType.AI_MIGRATION,run.id(),kind.artifactType()):java.util.Optional.empty())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
                         "迁移产物不存在 / Migration artifact not found"));
+        return new DownloadableArtifact(kind.filename(), kind.contentType(),
+                storedArtifactService.download(artifact.id()).resource());
+    }
+
+    /**
+     * 发起构建验证（change add-ai-migration-verification）：仅对 SUCCEEDED 且有 git 工作区的
+     * 迁移运行放行；verifyRunId 先于任务创建生成并写入任务输入（TaskMetadataResolver 据此填
+     * tasks.resource_id），同源写入 ai_migration_verify_runs。
+     *
+     * <p>修订 1（谱系化资格链）：verify 移出 SourceTaskGate 冻结组后，资格由 run 仓库自身
+     * 谱系判定——ai-finish 产物提交存在 + migration_result.json 含 DONE 条目；人工编辑不再
+     * 锁死发起。零改动迁移（无产物提交或全 NO_WORK_NEEDED）在发起时以
+     * AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY 拒绝（重跑结果相同，不可重试）。
+     * inputSnapshot 保留 sourceRevisionId 键（历史兼容），gate 已不再消费。
+     */
+    @Transactional
+    public TaskResponse createVerification(UUID projectId, UUID migrationRunId, UUID actorUserId, boolean superAdmin,
+            HttpServletRequest httpRequest) {
+        projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        AiMigrationRunView run = repository.findRun(migrationRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                        "迁移运行不存在 / Migration run not found"));
+        if (!run.projectId().equals(projectId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                    "迁移运行不存在 / Migration run not found");
+        }
+        if (!"SUCCEEDED".equals(run.status())) {
+            throw badRequest("AI_MIGRATION_VERIFY_RUN_NOT_SUCCEEDED",
+                    "仅对已成功的迁移运行发起构建验证 / Verification requires a succeeded migration run");
+        }
+        if (!workspaceGateway.gitRepoAvailable(migrationRunId)) {
+            throw badRequest("AI_MIGRATION_VERIFY_WORKSPACE_UNAVAILABLE",
+                    "该迁移运行无可用工作区（仅支持 git 模式运行）/ Migration workspace unavailable");
+        }
+        // 谱系资格链（修订 1）：ai-finish 提交是迁移真实产出过改动的锚点；缺失与"全 NO_WORK_NEEDED"
+        // 同码合并——用户视角同为"该迁移无实际改动，无需验证"（计划预飞 Ruling）。
+        if (!workspaceGateway.migrationArtifactCommitExists(migrationRunId)) {
+            throw badRequest("AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY",
+                    "该迁移没有可验证的产物改动（无迁移提交）/ Nothing to verify for this migration");
+        }
+        List<String> entryStatuses = workspaceGateway.readMigrationEntryStatuses(migrationRunId);
+        if (entryStatuses != null && entryStatuses.stream().noneMatch("DONE"::equals)) {
+            throw badRequest("AI_MIGRATION_VERIFY_NOTHING_TO_VERIFY",
+                    "该迁移没有可验证的产物改动（无 DONE 条目）/ Nothing to verify for this migration");
+        }
+        if (verifyRepository.hasActiveByMigrationRun(migrationRunId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "AI_MIGRATION_VERIFY_ALREADY_RUNNING",
+                    "该迁移运行已有进行中的构建验证 / Verification already in progress");
+        }
+        UUID verifyRunId = UUID.randomUUID();
+        Map<String, Object> inputSnapshot = new LinkedHashMap<>();
+        inputSnapshot.put("projectId", projectId);
+        inputSnapshot.put("verifyRunId", verifyRunId.toString());
+        inputSnapshot.put("migrationRunId", migrationRunId.toString());
+        // 谱系锚点：发起时的 run 仓库 HEAD 指纹（修订 1），供 Runtime summary 与修复通道定位新提交；
+        // git 读失败（历史/损坏仓库）允许 null，不阻塞发起。
+        inputSnapshot.put("verifiedHead", workspaceGateway.headHash(migrationRunId));
+        // sourceRevisionId 键保留（历史兼容）；verify 已移出 SourceTaskGate.TYPES，gate 不再消费它做
+        // baseline 锁定——资格由上方谱系链判定。
+        inputSnapshot.put("sourceRevisionId",
+                run.sourceRevisionId() == null ? null : run.sourceRevisionId().toString());
+        TaskResponse task = taskService.create(new TaskCreateCommand(
+                projectId, RvPortTaskTypes.AI_MIGRATION_VERIFY, inputSnapshot, actorUserId, null,
+                "构建验证任务已创建"));
+        verifyRepository.createRun(verifyRunId, projectId, migrationRunId, task.id());
+        auditLogService.record(projectId, actorUserId, "ai.migration.verify.create", "ai_migration_verify_run",
+                verifyRunId, Map.of("taskId", task.id(), "migrationRunId", migrationRunId), httpRequest);
+        return task;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AiMigrationVerifyResponse> listVerifications(UUID projectId, UUID migrationRunId, UUID actorUserId,
+            boolean superAdmin) {
+        projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
+        // migrationRunId 归属校验（Task 2 审查挂账 minor）：跨项目 run 一律 404，不泄露存在性
+        AiMigrationRunView migrationRun = repository.findRun(migrationRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                        "迁移运行不存在 / Migration run not found"));
+        if (!migrationRun.projectId().equals(projectId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_RUN_NOT_FOUND",
+                    "迁移运行不存在 / Migration run not found");
+        }
+        return verifyRepository.listByMigrationRun(migrationRunId).stream()
+                .map(run -> AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
+                        StoredArtifactOwnerType.AI_MIGRATION, run.id())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AiMigrationVerifyResponse getVerification(UUID verifyRunId, UUID actorUserId, boolean superAdmin) {
+        AiMigrationVerifyRunView run = verifyRepository.findRun(verifyRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_VERIFY_RUN_NOT_FOUND",
+                        "构建验证运行不存在 / Verification run not found"));
+        projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
+        return AiMigrationVerifyResponse.from(run, storedArtifactRepository.listByOwner(
+                StoredArtifactOwnerType.AI_MIGRATION, run.id()));
+    }
+
+    /** 构建验证产物类型：verify_result.json / scan_result.json 副本 / 验证报告包（Task 5 三产物）。 */
+    public enum VerifyArtifactKind {
+        VERIFY_RESULT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_RESULT, "verify-result.json", "application/json"),
+        VERIFY_SCAN_RESULT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_SCAN_RESULT, "verify-scan-result.json", "application/json"),
+        VERIFY_REPORT(AiMigrationVerifyArtifacts.ARTIFACT_TYPE_VERIFY_REPORT, "verify-report.tar.gz", "application/gzip");
+
+        private final String artifactType;
+        private final String filename;
+        private final String contentType;
+
+        VerifyArtifactKind(String artifactType, String filename, String contentType) {
+            this.artifactType = artifactType;
+            this.filename = filename;
+            this.contentType = contentType;
+        }
+
+        public String artifactType() {
+            return artifactType;
+        }
+
+        public String filename() {
+            return filename;
+        }
+
+        public String contentType() {
+            return contentType;
+        }
+
+        /** 路由 kind 字符串 → 枚举；未知值 404（与迁移 requireArtifactKind 形态一致）。 */
+        public static VerifyArtifactKind of(String kind) {
+            for (VerifyArtifactKind value : values()) {
+                if (value.name().equalsIgnoreCase(kind)) {
+                    return value;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * 按类型下载某次构建验证运行的产物（review fix round 2：计划 Task 6 承诺的 VERIFY_REPORT
+     * 下载链接落到后端）。归属校验与 getVerification 一致（verifyRunId 反查项目后
+     * requireProjectAccess）；owner=AI_MIGRATION、owner_id=verifyRunId、artifactType 带 _V1
+     * 版本后缀（AiMigrationVerifyArtifacts.store 的入库形态），未知类型或产物缺失返回 404。
+     */
+    @Transactional(readOnly = true)
+    public DownloadableArtifact downloadVerificationArtifact(
+            UUID verifyRunId, VerifyArtifactKind kind, UUID actorUserId, boolean superAdmin) {
+        AiMigrationVerifyRunView run = verifyRepository.findRun(verifyRunId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_VERIFY_RUN_NOT_FOUND",
+                        "构建验证运行不存在 / Verification run not found"));
+        projectAccessService.requireProjectAccess(run.projectId(), actorUserId, superAdmin);
+        StoredArtifactView artifact = storedArtifactRepository.findByOwner(
+                        StoredArtifactOwnerType.AI_MIGRATION, run.id(), kind.artifactType() + "_V1")
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI_MIGRATION_ARTIFACT_NOT_FOUND",
+                        "构建验证产物不存在 / Verification artifact not found"));
         return new DownloadableArtifact(kind.filename(), kind.contentType(),
                 storedArtifactService.download(artifact.id()).resource());
     }

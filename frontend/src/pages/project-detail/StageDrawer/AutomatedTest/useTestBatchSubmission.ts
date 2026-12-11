@@ -4,6 +4,7 @@ import { createProjectAutomatedTest } from '@/api/project/automated-test'
 import { useSubmissionSession } from '@/hooks/useSubmissionSession'
 import type { CreateProjectAutomatedTestRequest } from '@/types/project'
 import { feedback } from '@/utils/feedback'
+import { generateUuid } from '@/utils/uuid'
 
 import type { TestBuildContext } from './types'
 
@@ -69,7 +70,7 @@ export function useTestBatchSubmission(
           feedback.error('两侧构建前置条件不满足')
           return
         }
-        const id = crypto.randomUUID()
+        const id = generateUuid()
         const plan: Batch = {
           id,
           created: {},

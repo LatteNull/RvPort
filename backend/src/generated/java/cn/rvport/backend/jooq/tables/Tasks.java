@@ -8,6 +8,7 @@ import cn.rvport.backend.jooq.Indexes;
 import cn.rvport.backend.jooq.Keys;
 import cn.rvport.backend.jooq.Public;
 import cn.rvport.backend.jooq.tables.AiMigrationRuns.AiMigrationRunsPath;
+import cn.rvport.backend.jooq.tables.AiMigrationVerifyRuns.AiMigrationVerifyRunsPath;
 import cn.rvport.backend.jooq.tables.Archives.ArchivesPath;
 import cn.rvport.backend.jooq.tables.BuildRuns.BuildRunsPath;
 import cn.rvport.backend.jooq.tables.DependencyAnalysisResultItems.DependencyAnalysisResultItemsPath;
@@ -18,11 +19,16 @@ import cn.rvport.backend.jooq.tables.KbScanArtifacts.KbScanArtifactsPath;
 import cn.rvport.backend.jooq.tables.KbScanRuns.KbScanRunsPath;
 import cn.rvport.backend.jooq.tables.Projects.ProjectsPath;
 import cn.rvport.backend.jooq.tables.RecheckRuns.RecheckRunsPath;
+import cn.rvport.backend.jooq.tables.ReportAiExecutionBudgets.ReportAiExecutionBudgetsPath;
 import cn.rvport.backend.jooq.tables.ReportAiReviewCheckpoints.ReportAiReviewCheckpointsPath;
 import cn.rvport.backend.jooq.tables.ReportComparisonRuns.ReportComparisonRunsPath;
 import cn.rvport.backend.jooq.tables.Reports.ReportsPath;
+import cn.rvport.backend.jooq.tables.SourceAiValidatedResults.SourceAiValidatedResultsPath;
+import cn.rvport.backend.jooq.tables.SourceBaselineChainSteps.SourceBaselineChainStepsPath;
+import cn.rvport.backend.jooq.tables.SourceCommitRecords.SourceCommitRecordsPath;
 import cn.rvport.backend.jooq.tables.SourceDeployRuns.SourceDeployRunsPath;
 import cn.rvport.backend.jooq.tables.SourceImports.SourceImportsPath;
+import cn.rvport.backend.jooq.tables.SourceRepairSessions.SourceRepairSessionsPath;
 import cn.rvport.backend.jooq.tables.SpecializedAnalysisRuns.SpecializedAnalysisRunsPath;
 import cn.rvport.backend.jooq.tables.StoredArtifacts.StoredArtifactsPath;
 import cn.rvport.backend.jooq.tables.TaskEvents.TaskEventsPath;
@@ -343,6 +349,19 @@ public class Tasks extends TableImpl<TasksRecord> {
         return _aiMigrationRuns;
     }
 
+    private transient AiMigrationVerifyRunsPath _aiMigrationVerifyRuns;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.ai_migration_verify_runs</code> table
+     */
+    public AiMigrationVerifyRunsPath aiMigrationVerifyRuns() {
+        if (_aiMigrationVerifyRuns == null)
+            _aiMigrationVerifyRuns = new AiMigrationVerifyRunsPath(this, null, Keys.AI_MIGRATION_VERIFY_RUNS__AI_MIGRATION_VERIFY_RUNS_TASK_ID_FKEY.getInverseKey());
+
+        return _aiMigrationVerifyRuns;
+    }
+
     private transient ArchivesPath _archives;
 
     /**
@@ -476,6 +495,19 @@ public class Tasks extends TableImpl<TasksRecord> {
         return _recheckRuns;
     }
 
+    private transient ReportAiExecutionBudgetsPath _reportAiExecutionBudgets;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.report_ai_execution_budgets</code> table
+     */
+    public ReportAiExecutionBudgetsPath reportAiExecutionBudgets() {
+        if (_reportAiExecutionBudgets == null)
+            _reportAiExecutionBudgets = new ReportAiExecutionBudgetsPath(this, null, Keys.REPORT_AI_EXECUTION_BUDGETS__REPORT_AI_EXECUTION_BUDGETS_TASK_ID_FKEY.getInverseKey());
+
+        return _reportAiExecutionBudgets;
+    }
+
     private transient ReportAiReviewCheckpointsPath _reportAiReviewCheckpoints;
 
     /**
@@ -515,6 +547,45 @@ public class Tasks extends TableImpl<TasksRecord> {
         return _reports;
     }
 
+    private transient SourceAiValidatedResultsPath _sourceAiValidatedResults;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_ai_validated_results</code> table
+     */
+    public SourceAiValidatedResultsPath sourceAiValidatedResults() {
+        if (_sourceAiValidatedResults == null)
+            _sourceAiValidatedResults = new SourceAiValidatedResultsPath(this, null, Keys.SOURCE_AI_VALIDATED_RESULTS__SOURCE_AI_VALIDATED_RESULTS_TASK_ID_FKEY.getInverseKey());
+
+        return _sourceAiValidatedResults;
+    }
+
+    private transient SourceBaselineChainStepsPath _sourceBaselineChainSteps;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_baseline_chain_steps</code> table
+     */
+    public SourceBaselineChainStepsPath sourceBaselineChainSteps() {
+        if (_sourceBaselineChainSteps == null)
+            _sourceBaselineChainSteps = new SourceBaselineChainStepsPath(this, null, Keys.SOURCE_BASELINE_CHAIN_STEPS__SOURCE_BASELINE_CHAIN_STEPS_TASK_ID_FKEY.getInverseKey());
+
+        return _sourceBaselineChainSteps;
+    }
+
+    private transient SourceCommitRecordsPath _sourceCommitRecords;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_commit_records</code> table
+     */
+    public SourceCommitRecordsPath sourceCommitRecords() {
+        if (_sourceCommitRecords == null)
+            _sourceCommitRecords = new SourceCommitRecordsPath(this, null, Keys.SOURCE_COMMIT_RECORDS__SOURCE_COMMIT_RECORDS_TASK_ID_FKEY.getInverseKey());
+
+        return _sourceCommitRecords;
+    }
+
     private transient SourceDeployRunsPath _sourceDeployRuns;
 
     /**
@@ -539,6 +610,19 @@ public class Tasks extends TableImpl<TasksRecord> {
             _sourceImports = new SourceImportsPath(this, null, Keys.SOURCE_IMPORTS__SOURCE_IMPORTS_TASK_FK.getInverseKey());
 
         return _sourceImports;
+    }
+
+    private transient SourceRepairSessionsPath _sourceRepairSessions;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.source_repair_sessions</code> table
+     */
+    public SourceRepairSessionsPath sourceRepairSessions() {
+        if (_sourceRepairSessions == null)
+            _sourceRepairSessions = new SourceRepairSessionsPath(this, null, Keys.SOURCE_REPAIR_SESSIONS__SOURCE_REPAIR_SESSIONS_TASK_ID_FKEY.getInverseKey());
+
+        return _sourceRepairSessions;
     }
 
     private transient SpecializedAnalysisRunsPath _specializedAnalysisRuns;
@@ -691,7 +775,7 @@ public class Tasks extends TableImpl<TasksRecord> {
             Internal.createCheck(this, DSL.name("tasks_retry_count_chk"), "((retry_count >= 0))", true),
             Internal.createCheck(this, DSL.name("tasks_status_chk"), "((status = ANY (ARRAY['PENDING'::text, 'QUEUED'::text, 'RUNNING'::text, 'SUCCEEDED'::text, 'FAILED'::text, 'CANCELLED'::text, 'TIMEOUT'::text])))", true),
             Internal.createCheck(this, DSL.name("tasks_timeout_seconds_chk"), "(((timeout_seconds IS NULL) OR (timeout_seconds > 0)))", true),
-            Internal.createCheck(this, DSL.name("tasks_type_chk"), "((type = ANY (ARRAY['SOURCE_GIT_SYNC'::text, 'SOURCE_DEPLOY'::text, 'ENV_TEST_CONNECTION'::text, 'ENV_COLLECT'::text, 'ENV_RUN_SCRIPT'::text, 'DEPENDENCY_ANALYSIS'::text, 'DEPENDENCY_AUTO_FIX'::text, 'KB_SCAN'::text, 'REPORT_GENERATE'::text, 'REPORT_COMPARE'::text, 'RECHECK_DIFF'::text, 'BUILD_VALIDATION'::text, 'AUTOMATED_TEST'::text, 'TEST_LOG_COMPARE'::text, 'ARCHIVE_PROJECT'::text, 'FLOATING_POINT_ANALYSIS'::text, 'MEMORY_ORDER_ANALYSIS'::text, 'AI_MIGRATION'::text])))", true)
+            Internal.createCheck(this, DSL.name("tasks_type_chk"), "((type = ANY (ARRAY['SOURCE_GIT_SYNC'::text, 'SOURCE_DEPLOY'::text, 'ENV_TEST_CONNECTION'::text, 'ENV_COLLECT'::text, 'ENV_RUN_SCRIPT'::text, 'DEPENDENCY_ANALYSIS'::text, 'DEPENDENCY_AUTO_FIX'::text, 'KB_SCAN'::text, 'REPORT_GENERATE'::text, 'REPORT_COMPARE'::text, 'RECHECK_DIFF'::text, 'BUILD_VALIDATION'::text, 'AUTOMATED_TEST'::text, 'TEST_LOG_COMPARE'::text, 'ARCHIVE_PROJECT'::text, 'FLOATING_POINT_ANALYSIS'::text, 'MEMORY_ORDER_ANALYSIS'::text, 'AI_MIGRATION'::text, 'AI_MIGRATION_VERIFY'::text])))", true)
         );
     }
 

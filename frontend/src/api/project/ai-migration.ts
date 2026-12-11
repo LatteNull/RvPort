@@ -5,11 +5,14 @@ import type {
   AiMigrationDownloadKind,
   AiMigrationEdit,
   AiMigrationEditorWorkspace,
+  AiMigrationFixDiff,
+  AiMigrationFixPublishResult,
   AiMigrationHistoryEntry,
   AiMigrationRollbackRequest,
   AiMigrationRollbackResponse,
   AiMigrationRun,
-  AiMigrationSavedCommit
+  AiMigrationSavedCommit,
+  AiMigrationVerification
 } from '@/types/project/ai-migration'
 import type { ProjectTask } from '@/types/project/task'
 
@@ -35,6 +38,32 @@ export function getAiMigrationRun(runId: string) {
   return request.get<AiMigrationRun>(`/ai-migrations/${runId}`, { suppressErrorToast: true })
 }
 
+export function createMigrationVerification(projectId: string, migrationRunId: string) {
+  return request.post<ProjectTask>(
+    `/projects/${projectId}/ai-migrations/${migrationRunId}/verification`,
+    {},
+    { suppressErrorToast: true }
+  )
+}
+
+export function getMigrationVerifications(
+  projectId: string,
+  migrationRunId: string,
+  signal?: AbortSignal
+) {
+  return request.get<AiMigrationVerification[]>(
+    `/projects/${projectId}/ai-migrations/${migrationRunId}/verifications`,
+    { signal, suppressErrorToast: true }
+  )
+}
+
+export function getMigrationVerification(verifyRunId: string, signal?: AbortSignal) {
+  return request.get<AiMigrationVerification>(`/ai-migrations/verifications/${verifyRunId}`, {
+    signal,
+    suppressErrorToast: true
+  })
+}
+
 export function getAiMigrationArtifactContent(
   runId: string,
   kind: AiMigrationArtifactKind,
@@ -52,6 +81,31 @@ export function getAiMigrationArtifactDownloadUrl(
   artifactVersion: number
 ) {
   return `/api/ai-migrations/${runId}/artifacts/${kind}/download?artifactVersion=${artifactVersion}`
+}
+
+/** 构建验证产物下载地址（VERIFY_RESULT/VERIFY_SCAN_RESULT/VERIFY_REPORT；kind 对齐后端路由）。 */
+export function getMigrationVerificationArtifactDownloadUrl(
+  verifyRunId: string,
+  kind: 'verify_result' | 'verify_scan_result' | 'verify_report'
+) {
+  return `/api/ai-migrations/verifications/${verifyRunId}/artifacts/${kind}/download`
+}
+
+/** 构建验证修复 diff 预览（verifiedHead..HEAD 区间补丁；hasFixes=false 时后四项为 null）。 */
+export function getVerificationFixDiff(verifyRunId: string, signal?: AbortSignal) {
+  return request.get<AiMigrationFixDiff>(`/ai-migrations/verifications/${verifyRunId}/fix-diff`, {
+    signal,
+    suppressErrorToast: true
+  })
+}
+
+/** 发布验证修复到项目源码（快进守卫：分叉/无可发布修复均为 409，错误码见 body）。 */
+export function publishVerificationFix(verifyRunId: string) {
+  return request.post<AiMigrationFixPublishResult>(
+    `/ai-migrations/verifications/${verifyRunId}/publish-fix`,
+    {},
+    { suppressErrorToast: true }
+  )
 }
 
 export function getAiMigrationHistory(runId: string, signal?: AbortSignal) {
