@@ -1,5 +1,6 @@
 import { safeLocalStorage } from '@/utils/localStorage'
 
+export const tourAutoplayEnabled = false
 export const demoPauseMs = 5000
 
 export const tourSteps = [
@@ -17,44 +18,26 @@ export function isWorkspaceStep(screen: TourScreen | null) {
   return tourSteps.some((step) => step.id !== 'create' && step.id === screen)
 }
 
-const reminderDelay = 7 * 24 * 60 * 60 * 1000
-const fallback = new Map<string, string>()
-const storageKey = (userId: string) => `rvport.project-onboarding.v1.${userId}`
+const fallback = new Map<string, boolean>()
 const preferenceKey = (userId: string) => `rvport.project-onboarding.opt-out.${userId}`
 
-function read(key: string) {
-  return fallback.get(key) ?? safeLocalStorage.getItem(key)
-}
+export function isTourHidden(userId: string) {
+  const key = preferenceKey(userId)
+  const preference = fallback.get(key) ?? safeLocalStorage.getItem(key)
+  if (preference !== null) return preference === true || preference === 'true'
 
-function save(key: string, value: string) {
-  safeLocalStorage.setItem(key, value)
-  if (safeLocalStorage.getItem(key) === value) fallback.delete(key)
-  else fallback.set(key, value)
-}
-
-function readReminder(userId: string): number | 'legacy' | undefined {
-  const stored = read(storageKey(userId))
-  if (!stored) return read(preferenceKey(userId)) === 'true' ? 'legacy' : undefined
-  if (stored === 'completed' || stored === 'dismissed') return 'legacy'
+  // 旧版只有主动静音才代表选择不再显示；看过导览或七天提醒都不算。
+  const legacy = safeLocalStorage.getItem(`rvport.project-onboarding.v1.${userId}`)
   try {
-    const record = JSON.parse(stored)
-    if (typeof record?.nextShowAt === 'number') return record.nextShowAt
-    if (record?.muted === true) return 'legacy'
+    return legacy !== null && JSON.parse(legacy)?.muted === true
   } catch {
-    return undefined
+    return false
   }
 }
 
-export function hasSeenProjectOnboarding(userId: string) {
-  const reminder = readReminder(userId)
-  return reminder === 'legacy' || (typeof reminder === 'number' && reminder > Date.now())
-}
-
-export function rememberProjectOnboarding(userId: string) {
-  save(storageKey(userId), JSON.stringify({ nextShowAt: Date.now() + reminderDelay }))
-}
-
-export function migrateOnboardingReminder(userId: string) {
-  if (readReminder(userId) === 'legacy') rememberProjectOnboarding(userId)
-  safeLocalStorage.removeItem(preferenceKey(userId))
+export function setTourHidden(userId: string, hidden: boolean) {
+  const key = preferenceKey(userId)
+  safeLocalStorage.setItem(key, String(hidden))
+  if (safeLocalStorage.getItem(key) === String(hidden)) fallback.delete(key)
+  else fallback.set(key, hidden)
 }

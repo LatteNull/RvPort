@@ -100,7 +100,7 @@ describe('HomePage', () => {
     })
   })
 
-  it('首次改密和会话验证期间保留首次提醒，重新登录后才开始七天计时', async () => {
+  it('首次改密和会话验证期间隐藏导览，正常登录后默认展示', async () => {
     const user: User = {
       id: 'password-first',
       username: 'demo',
@@ -113,7 +113,7 @@ describe('HomePage', () => {
       updatedAt: null,
       lastLoginAt: null
     }
-    const key = 'rvport.project-onboarding.v1.password-first'
+    const key = 'rvport.project-onboarding.opt-out.password-first'
     useAuthStore.setState({ user, sessionCheckedAt: null })
     const view = renderPage()
     try {
@@ -124,7 +124,7 @@ describe('HomePage', () => {
       act(() => useAuthStore.getState().logout())
       act(() => useAuthStore.getState().setUser(user))
       await waitFor(() => expect(screen.getByRole('button', { name: '开始导览' })).toBeVisible())
-      expect(localStorage.getItem(key)).toBeTruthy()
+      expect(localStorage.getItem(key)).toBeNull()
     } finally {
       view.unmount()
       resetAuthStoreForTests()
