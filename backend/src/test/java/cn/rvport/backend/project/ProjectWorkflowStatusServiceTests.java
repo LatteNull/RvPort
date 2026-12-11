@@ -435,6 +435,41 @@ class ProjectWorkflowStatusServiceTests {
             }
         }
     }
+    @Test void repairValidationProjectionUsesFrozenIdentityWhileAnalysisRemainsOnBaseline() {
+        var instance=service();UUID project=UUID.randomUUID(),baseline=UUID.randomUUID(),repair=UUID.randomUUID();
+        var left=environment(EnvironmentRole.SOURCE_X86,1L);var right=environment(EnvironmentRole.TARGET_RISCV,1L);
+        var runtime=runtime(project,left,right,true);var context=new ProjectContextSnapshot(repair,1L);
+        var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        ReflectionTestUtils.setField(instance,"validationSources",resolver);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,repair,"commit","tree","MANUAL_REPAIR",UUID.randomUUID(),null,null,"a".repeat(64),
+                cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of());
+        var target=new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,true,"READY","可验证","Ready");
+        when(resolver.current(project)).thenReturn(target);
+        var source=new SourceRevisionResponse(baseline,project,SourceRevisionType.GIT,"main",null,null,null,null,null,true,null,null);
+        var aggregate=instance.aggregate(project,source,runtime,new ProjectContextSnapshot(baseline,1L));
+        assertThat(aggregate.validationContext()).isEqualTo(target);
+        org.mockito.Mockito.verify(buildValidationRepository).findLatest(project,baseline,left.id(),1L,BuildValidationScope.SOURCE_ONLY);
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var facts=Map.<String,Object>of("buildBatchId",UUID.randomUUID().toString(),"validationSource",mapper.convertValue(snapshot,Map.class));
+        for(TaskStatus state:List.of(TaskStatus.SUCCEEDED,TaskStatus.RUNNING,TaskStatus.FAILED)) {
+            var a=buildRun(project,repair,left.id(),TaskStatus.SUCCEEDED);var b=buildRun(project,repair,right.id(),state);
+            a=withValidationFacts(a,facts);b=withValidationFacts(b,facts);
+            when(buildValidationRepository.findLatest(project,repair,left.id(),1L,BuildValidationScope.BOTH)).thenReturn(Optional.of(a));
+            when(buildValidationRepository.findLatest(project,repair,right.id(),1L,BuildValidationScope.BOTH)).thenReturn(Optional.of(b));
+            WorkflowStageResponse stage=ReflectionTestUtils.invokeMethod(instance,"build",project,runtime,context);
+            assertThat(stage.status()).isEqualTo(state==TaskStatus.SUCCEEDED?WorkflowStageStatus.DONE:state==TaskStatus.RUNNING?WorkflowStageStatus.RUNNING:WorkflowStageStatus.BLOCKED);
+        }
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,false,false,"MISSING","缺失","Missing"));
+        assertBuild(instance,project,runtime,context,WorkflowStageStatus.PENDING,"BUILD_VALIDATION_MISSING");
+        assertThat(instance.aggregate(project,source,runtime,new ProjectContextSnapshot(baseline,1L)).validationContext().source()).isNull();
+    }
+
+    private BuildValidationRunView withValidationFacts(BuildValidationRunView b,Map<String,Object> facts) {
+        return new BuildValidationRunView(b.id(),b.projectId(),b.taskId(),b.sourceRevisionId(),b.environmentId(),b.buildScope(),b.sourceDeployRunId(),b.environmentConfigVersion(),
+                b.scriptPayloadId(),b.scriptSha256(),b.command(),b.workingDirectory(),b.timeoutSeconds(),b.exitCode(),b.status(),b.failureCategory(),b.mergedLogId(),b.stdoutLogId(),b.stderrLogId(),
+                b.startedAt(),b.finishedAt(),b.createdAt(),b.environmentVariables(),facts);
+    }
+
     private void assertBuild(ProjectWorkflowStatusService service, UUID projectId,
                              ProjectRuntimeEnvironmentResponse runtime, ProjectContextSnapshot context,
                              WorkflowStageStatus status, String reason) {
@@ -444,8 +479,9 @@ class ProjectWorkflowStatusServiceTests {
 
     private BuildValidationRunView buildRun(UUID projectId, UUID revisionId, UUID environmentId, TaskStatus status) {
         return new BuildValidationRunView(UUID.randomUUID(), projectId, UUID.randomUUID(), revisionId, environmentId,
-                BuildValidationScope.BOTH, UUID.randomUUID(), 1L, null, null, "make", null, 60, null, status,
-                null, null, null, null, null, null, OffsetDateTime.now(), Map.of(), Map.of());
+                BuildValidationScope.BOTH, UUID.randomUUID(), 1L, null, "script", "make", null, 60, null, status,
+                null, null, null, null, null, null, OffsetDateTime.now(), Map.of(), Map.of("buildBatchId",revisionId.toString(),
+                        "validationSource",Map.of("mode","CURRENT","sourceIdentity","identity")));
     }
 
     private void assertBlockedReason(ProjectWorkflowStatusService service, TaskStatus status, String reason) {

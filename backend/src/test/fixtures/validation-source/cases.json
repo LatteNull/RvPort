@@ -1,0 +1,30 @@
+{
+  "说明": "匿名静态联调场景，不是实际验收结果；A/B/C 必须替换为独立实例真实 ID。",
+  "requests": {
+    "currentBuild": {"buildScope":"BOTH","sourceSelectionMode":"CURRENT","script":"cc main.c -o app && ./app","timeoutSeconds":120},
+    "sourceBuild": {"buildScope":"SOURCE_ONLY","script":"cc main.c -o app && ./app","timeoutSeconds":120},
+    "historyBuild": {"buildScope":"BOTH","sourceSelectionMode":"HISTORY","sourceRevisionId":"A","script":"cc main.c -o app && ./app","timeoutSeconds":120},
+    "currentTest": {"buildRunId":"B_SOURCE_BUILD","testBatchId":"PAIRED_TEST_UUID","command":"./app","sourceSelectionMode":"CURRENT","timeoutSeconds":120},
+    "historyTest": {"buildRunId":"HISTORY_A_SOURCE_BUILD","testBatchId":"HISTORY_TEST_UUID","command":"./app","sourceSelectionMode":"HISTORY","timeoutSeconds":120}
+  },
+  "scenarios": [
+    {"name":"AI 或人工完整发布 B 未确认","analysis":"A","validation":"B","baselineConfirmationRequired":true,"currentBuildOutput":"AFTER","sourceBuildOutput":"BEFORE"},
+    {"name":"编辑中","validation":"上一次完整发布","canBuild":false,"reasonCode":"SOURCE_WORKSPACE_EDITING"},
+    {"name":"无变化或发布前失败/取消","validation":"不变","newIdentity":false},
+    {"name":"完整发布后收尾失败","validation":"B","canBuild":true},
+    {"name":"发布未闭合","canBuild":false,"reasonCode":"SOURCE_VALIDATION_PUBLICATION_INCOMPLETE"},
+    {"name":"确认同一个 B","analysis":"B","validation":"B","sourceIdentity":"保持不变","baselineConfirmationRequired":false},
+    {"name":"回滚或再次修复发布 C","validation":"C","oldBResult":"STALE","reuseOldIdentity":false},
+    {"name":"只回滚运行视图","validation":"不变"},
+    {"name":"CURRENT 显式请求旧 A","httpStatus":409,"reasonCode":"SOURCE_VALIDATION_SOURCE_MISMATCH","newTasks":0},
+    {"name":"HISTORY A","mode":"HISTORY","output":"BEFORE","affectsCurrent":false},
+    {"name":"排队后被替代","reasonCode":"SOURCE_VALIDATION_SUPERSEDED","silentlySelectNewHead":false},
+    {"name":"原幂等键同请求重投","taskIds":"原任务","newTasks":0},
+    {"name":"原幂等键不同请求","httpStatus":409,"reasonCode":"SOURCE_IDEMPOTENCY_CONFLICT"},
+    {"name":"测试目录逃逸","httpStatus":400,"reasonCode":"TEST_WORKING_DIRECTORY_INVALID"},
+    {"name":"同 testBatch 角色不同请求或不同操作者","httpStatus":409,"reasonCode":"TEST_BUILD_IDENTITY_MISMATCH"},
+    {"name":"最新一端失败","buildLatestStatus":"FAILED","testCanStart":false,"fallbackToOldSuccess":false},
+    {"name":"缺少比较模型","testFacts":"保留","comparison":"UNAVAILABLE","optimizationDone":false},
+    {"name":"重复/晚到 SSE","action":"重新读取 overview、readiness、latest","regressToOldValidation":false}
+  ]
+}

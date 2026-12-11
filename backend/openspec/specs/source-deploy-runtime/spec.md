@@ -7,9 +7,11 @@
 ### Requirement: 源码部署任务必须绑定项目源码版本和环境
 后端 SHALL 将源码部署作为构建验证任务内部准备能力，将指定项目的指定源码版本部署到项目当前运行环境配置中的源环境和目标环境。正式前端业务流程 MUST NOT 依赖单独的源码部署创建接口来启动构建。
 
+新 BOTH 构建内部部署 SHALL 使用已冻结的可信修复验证身份，不要求候选已确认基线；复用必须属于同 buildRun/身份。公共独立部署与 SOURCE_ONLY 保留已确认版本边界，不能提交任意待确认 revision 绕过门禁。
+
 #### Scenario: 构建任务执行时准备源码部署
 - **WHEN** `BUILD_VALIDATION` worker 开始处理构建任务
-- **AND** 当前源码版本在所需运行环境中缺少同环境配置版本的成功源码部署记录
+- **AND** 当前源码版本在所需运行环境中缺少同环境配置版本及当前构建运行身份的成功源码部署记录
 - **THEN** 后端 SHALL 校验任务中的源码版本属于任务项目
 - **AND** 后端 SHALL 读取任务绑定的环境和环境配置版本
 - **AND** 后端 SHALL 校验所需源环境或目标环境已配置且已启用
@@ -48,11 +50,13 @@
 ### Requirement: 源码部署路径必须由后端生成
 后端 SHALL 使用环境工作目录生成远端源码部署路径，并 MUST NOT 接受客户端提交的任意远端部署路径。
 
+新 BOTH 部署记录 SHALL 保存 buildRunId、sourceIdentity 和环境身份，构建重试只复用本运行目录；不得改写旧部署路径或暴露后端固定快照绝对路径。普通部署与 SOURCE_ONLY 的复用查询 SHALL 排除绑定验证构建的专用部署，即使源码 revision 和环境相同，也不能借用其隔离目录。
+
 #### Scenario: 生成远端部署路径
 - **WHEN** 后端创建源码部署记录
-- **THEN** `remote_path` SHALL 使用 `<environment.working_directory>/rvport-sources/<sourceRevisionId>` 生成
+- **THEN** 新 BOTH 构建的 `remote_path` SHALL 使用 `<environment.working_directory>/rvport-validations/<sourceRevisionId>/<buildRunId>` 生成；SOURCE_ONLY 和非构建部署继续使用 `<environment.working_directory>/rvport-sources/<sourceRevisionId>`
 - **AND** 后端 SHALL 将该路径保存到 `source_deploy_runs.remote_path`
-- **AND** 任务输入快照 SHALL 只保存部署记录 ID、项目 ID、源码版本 ID、环境 ID、force 和 timeout 配置
+- **AND** 任务输入快照 SHALL 保存部署记录 ID、项目 ID、源码版本 ID、环境 ID、force 和 timeout 配置；新 BOTH 内部部署额外保存固定 sourceIdentity、buildRunId 和环境配置版本，不传内部快照绝对路径
 
 #### Scenario: 拒绝缺少工作目录的环境
 - **WHEN** 用户创建源码部署任务
@@ -176,3 +180,22 @@
 
 - **WHEN** 请求携带 force
 - **THEN** SHALL 沿既有强制新建路径执行
+
+### Requirement: 修复验证部署必须隔离构建产物并校验固定内容
+新 BOTH 构建 SHALL 绑定独立部署目录和验证身份；后端 SHALL 从固定 revision 快照校验并打包，不读取可变工作树或原始上传包。待确认修复部署只接受合法构建内部调用。
+
+#### Scenario: 同一源码不同构建
+- **WHEN** 同一 revision 先后创建两个 BOTH 构建
+- **THEN** SHALL 使用不同 buildRun 隔离目录，不复用前一个运行的可变产物；各测试只能引用对应成功构建目录
+
+#### Scenario: 重试原部署
+- **WHEN** 同一构建 attempt 恢复并复用部署
+- **THEN** SHALL 在副作用前检查项目、源码身份、buildRun、环境及 marker，未成功部署可受控重建，已成功终态不可重复覆盖产物
+
+#### Scenario: 源码或 marker 不符
+- **WHEN** 固定快照摘要、远端 marker 或实际目录归属不符
+- **THEN** SHALL 明确失败或在原构建授权范围内安全重新部署，不能按路径存在或旧成功状态跳过验证
+
+#### Scenario: 使用中目录
+- **WHEN** 关联测试持有有效产物使用租约
+- **THEN** SHALL 拒绝清理或重写该构建目录，租约恢复遵守 attempt fencing，不误删用户其他路径

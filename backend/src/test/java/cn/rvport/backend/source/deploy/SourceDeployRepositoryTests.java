@@ -58,8 +58,8 @@ class SourceDeployRepositoryTests {
             assertThat(repository.findReusable(PROJECT_ID, REVISION_ID, ENVIRONMENT_ID)).isPresent();
             assertThat(repository.findLatestSucceeded(PROJECT_ID, REVISION_ID, ENVIRONMENT_ID, 3L)).isPresent();
             assertThat(repository.findById(UUID.randomUUID())).isEmpty();
-            assertThat(database.executions().getFirst().normalizedSql()).contains("status in", "environment_config_version = ?");
-            assertThat(database.executions().get(2).normalizedSql()).contains("status = ?", "finished_at desc nulls last");
+            assertThat(database.executions().getFirst().normalizedSql()).contains("status in", "environment_config_version = ?", "validation_build_run_id is null");
+            assertThat(database.executions().get(2).normalizedSql()).contains("status = ?", "finished_at desc nulls last", "validation_build_run_id is null");
             database.verifyComplete();
         }
     }

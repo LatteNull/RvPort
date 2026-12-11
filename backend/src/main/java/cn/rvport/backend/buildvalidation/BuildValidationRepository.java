@@ -175,6 +175,8 @@ public class BuildValidationRepository {
         if (buildScope != null) {
             condition = condition.and(BUILD_SCOPE.eq(buildScope.name()));
         }
+        if(buildScope==BuildValidationScope.BOTH && sourceRevisionId!=null)
+            condition=condition.and(DSL.condition("tasks.input_snapshot->'validationSource'->>'mode'='CURRENT'"));
         return dsl.select(BUILD_RUNS.fields())
                 .select(TASKS.INPUT_SNAPSHOT)
                 .from(BUILD_RUNS)
@@ -220,6 +222,27 @@ public class BuildValidationRepository {
                 .from(BUILD_RUNS)
                 .where(filter(projectId, request))
                 .fetchOne(0, long.class);
+    }
+    public long countCurrent(UUID project,BuildValidationListRequest request,UUID baseline,cn.rvport.backend.source.validation.ValidationSourceSnapshot validation,long version) {
+        return dsl.selectCount().from(BUILD_RUNS).leftJoin(TASKS).on(TASKS.ID.eq(BUILD_RUNS.TASK_ID))
+                .where(filter(project,request).and(currentScope(baseline,validation,version))).fetchOne(0,long.class);
+    }
+    public List<BuildValidationRunView> listCurrent(UUID project,BuildValidationListRequest request,UUID baseline,
+            cn.rvport.backend.source.validation.ValidationSourceSnapshot validation,long version) {
+        return dsl.select(BUILD_RUNS.fields()).select(TASKS.INPUT_SNAPSHOT).from(BUILD_RUNS)
+                .leftJoin(TASKS).on(TASKS.ID.eq(BUILD_RUNS.TASK_ID))
+                .where(filter(project,request).and(currentScope(baseline,validation,version)))
+                .orderBy(sort(request),BUILD_RUNS.ID.desc()).limit(request.normalizedPageSize())
+                .offset((request.normalizedPage()-1)*request.normalizedPageSize()).fetch(this::view);
+    }
+    private Condition currentScope(UUID baseline,cn.rvport.backend.source.validation.ValidationSourceSnapshot validation,long version) {
+        Condition source=baseline==null?DSL.falseCondition():BUILD_SCOPE.eq("SOURCE_ONLY").and(BUILD_RUNS.SOURCE_REVISION_ID.eq(baseline));
+        Condition both=validation==null?DSL.falseCondition():BUILD_SCOPE.eq("BOTH")
+                .and(BUILD_RUNS.SOURCE_REVISION_ID.eq(validation.sourceRevisionId()))
+                .and(DSL.condition("tasks.input_snapshot->'validationSource'->>'mode'='CURRENT'"))
+                .and(DSL.condition("tasks.input_snapshot->'validationSource'=?::jsonb",
+                        toJsonb(objectMapper.convertValue(validation,new TypeReference<Map<String,Object>>(){}))));
+        return source.or(both).and(BUILD_RUNS.ENVIRONMENT_CONFIG_VERSION.eq(version));
     }
 
     public List<BuildValidationRunView> list(UUID projectId, BuildValidationListRequest request) {
@@ -326,6 +349,9 @@ public class BuildValidationRepository {
         Map<String, Object> facts = new java.util.LinkedHashMap<>(jsonbToMap(record.get(BUILD_FACTS)));
         // 批次身份由服务端入队时固定，不从可变工具输出推断。
         facts.remove("buildBatchId");
+        facts.remove("validationSource");
+        Object validation=jsonbToMap(record.get(TASKS.INPUT_SNAPSHOT)).get("validationSource");
+        if(validation instanceof Map<?,?>) facts.put("validationSource",validation);
         Object batch = jsonbToMap(record.get(TASKS.INPUT_SNAPSHOT)).get("buildBatchId");
         if (batch instanceof String value && value.matches("[0-9a-fA-F-]{36}")) facts.put("buildBatchId", value);
         return BuildValidationRunView.from(

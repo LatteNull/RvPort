@@ -32,8 +32,18 @@ public record AutomatedTestRunView(
         String outputSummary,
         List<Map<String, Object>> reportArtifacts,
         OffsetDateTime startedAt,
-        OffsetDateTime finishedAt
+        OffsetDateTime finishedAt,
+        Map<String,Object> validationFacts
 ) {
+    public AutomatedTestRunView(UUID id,UUID projectId,UUID taskId,UUID buildRunId,UUID sourceRevisionId,UUID environmentId,
+            Long environmentConfigVersion,UUID testBatchId,TestBatchRole testBatchRole,String environmentName,String command,String workingDirectory,
+            Integer timeoutSeconds,Integer exitCode,Integer passedCount,Integer failedCount,Integer skippedCount,TaskStatus status,
+            UUID stdoutLogId,UUID stderrLogId,UUID combinedLogId,String outputSummary,List<Map<String,Object>> reportArtifacts,
+            OffsetDateTime startedAt,OffsetDateTime finishedAt) {
+        this(id,projectId,taskId,buildRunId,sourceRevisionId,environmentId,environmentConfigVersion,testBatchId,testBatchRole,environmentName,
+                command,workingDirectory,timeoutSeconds,exitCode,passedCount,failedCount,skippedCount,status,stdoutLogId,stderrLogId,combinedLogId,
+                outputSummary,reportArtifacts,startedAt,finishedAt,Map.of());
+    }
     public static AutomatedTestRunView from(TestRunsRecord record) {
         return new AutomatedTestRunView(
                 record.getId(),

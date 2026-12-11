@@ -88,6 +88,51 @@ class AutomatedTestHandlerTests {
         when(sshRuntimeService.temporaryScriptCommand(any())).thenReturn("sh /tmp/test.sh");
     }
 
+    @Test void validationRuntimeGuardsExecutionAndAlwaysReleasesItsAttemptLease() {
+        var runtime=mock(cn.rvport.backend.source.validation.ValidationTestRuntime.class);
+        ReflectionTestUtils.setField(handler,"validationRuntime",runtime);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(PROJECT_ID,REVISION_ID,"commit","tree","BASELINE",null,null,null,
+                "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of(
+                    new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(UUID.randomUUID(),"TARGET_RISCV",3),
+                    new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(ENVIRONMENT_ID,"SOURCE_X86",7)));
+        var input=new AutomatedTestInput(PROJECT_ID,RUN_ID,UUID.randomUUID(),REVISION_ID,ENVIRONMENT_ID,1L,UUID.randomUUID(),TestBatchRole.SOURCE,
+                "./app","/build",300,Map.of(),List.of(),UUID.randomUUID(),"/build",snapshot,UUID.randomUUID(),UUID.randomUUID());
+        when(context.input(AutomatedTestInput.class)).thenReturn(input);
+        when(runtime.guard(input,"/build")).thenReturn("guard\n");
+        when(sshRuntimeService.executeRemote(any(),anyString(),anyString(),anyBoolean(),anyInt(),eq(context))).thenReturn(result(0,"ok",""));
+        assertThat(handler.handle(context).message()).isEqualTo("自动化测试完成");
+        verify(runtime).acquire(input,context);verify(runtime).release(input,context);
+        verify(sshRuntimeService).executeRemote(any(),eq("guard\nsh /tmp/test.sh"),anyString(),eq(true),eq(300),eq(context));
+        var environmentInput = ArgumentCaptor.forClass(cn.rvport.backend.environment.runtime.EnvironmentTaskInput.class);
+        verify(sshRuntimeService).executeRemote(environmentInput.capture(),anyString(),anyString(),eq(true),eq(300),eq(context));
+        assertThat(environmentInput.getValue().environmentId()).isEqualTo(ENVIRONMENT_ID);
+        assertThat(environmentInput.getValue().environmentConfigVersion()).isEqualTo(7L);
+        doThrow(cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable()).when(runtime).acquire(input,context);
+        assertThatThrownBy(()->handler.handle(context)).extracting("errorCode").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        verify(runtime,times(2)).release(input,context);
+        org.mockito.Mockito.doNothing().when(runtime).acquire(input,context);
+        for(String code:List.of("TEST_WORKING_DIRECTORY_INVALID","BUILD_VALIDATION_IDENTITY_UNAVAILABLE")) {
+            when(sshRuntimeService.executeRemote(any(),anyString(),anyString(),anyBoolean(),anyInt(),eq(context))).thenReturn(result(126,"",code));
+            assertThatThrownBy(()->handler.handle(context)).extracting("errorCode").isEqualTo(code);
+        }
+        verify(runtime,times(4)).release(input,context);
+        when(sshRuntimeService.executeRemote(any(),anyString(),anyString(),anyBoolean(),anyInt(),eq(context))).thenThrow(new TaskCancelledException("cancelled"));
+        assertThatThrownBy(()->handler.handle(context)).isInstanceOf(TaskCancelledException.class);
+        verify(runtime,times(5)).release(input,context);
+        when(repository.findById(RUN_ID)).thenReturn(Optional.of(run(TaskStatus.SUCCEEDED,TestBatchRole.SOURCE)));
+        handler.handle(context);verify(runtime,times(5)).acquire(input,context);
+    }
+
+    @Test void refusesSshExecutionWhenFrozenEnvironmentIsMissing() {
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(PROJECT_ID,REVISION_ID,"commit","tree","BASELINE",null,null,null,
+                "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of());
+        var input=new AutomatedTestInput(PROJECT_ID,RUN_ID,UUID.randomUUID(),REVISION_ID,ENVIRONMENT_ID,1L,UUID.randomUUID(),TestBatchRole.SOURCE,
+                "./app","/build",300,Map.of(),List.of(),UUID.randomUUID(),"/build",snapshot,UUID.randomUUID(),UUID.randomUUID());
+        assertThatThrownBy(()->ReflectionTestUtils.invokeMethod(handler,"environmentTaskInput",input))
+                .extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        verify(sshRuntimeService,never()).executeRemote(any(),any(),any(),anyBoolean(),anyInt(),any());
+    }
+
     @Test
     void rejectsLateSshResultWithoutFinishingOrStartingComparison() {
         when(context.input(AutomatedTestInput.class)).thenReturn(input(RUN_ID, Map.of(), null, List.of()));
@@ -111,7 +156,7 @@ class AutomatedTestHandlerTests {
         when(context.input(AutomatedTestInput.class)).thenReturn(input);
         when(sshRuntimeService.executeRemote(any(), any(), anyString(), eq(true), eq(300), eq(context)))
                 .thenReturn(result(0, "ok", ""));
-        when(repository.findById(RUN_ID)).thenReturn(Optional.of(run(TaskStatus.SUCCEEDED, TestBatchRole.SOURCE)));
+        when(repository.findById(RUN_ID)).thenReturn(Optional.of(run(TaskStatus.PENDING, TestBatchRole.SOURCE)),Optional.of(run(TaskStatus.SUCCEEDED, TestBatchRole.SOURCE)));
 
         assertThat(handler.taskType()).isEqualTo(RvPortTaskTypes.AUTOMATED_TEST);
         assertThat(handler.handle(context).message()).isEqualTo("自动化测试完成");
@@ -167,7 +212,7 @@ class AutomatedTestHandlerTests {
         StoredArtifactView artifact = artifact();
         when(storedArtifactService.store(any(), eq(context))).thenReturn(artifact);
         when(storedArtifactRepository.findById(ARTIFACT_ID)).thenReturn(Optional.of(artifact));
-        when(repository.findById(RUN_ID)).thenReturn(Optional.of(run(TaskStatus.SUCCEEDED, TestBatchRole.TARGET)));
+        when(repository.findById(RUN_ID)).thenReturn(Optional.of(run(TaskStatus.PENDING, TestBatchRole.TARGET)),Optional.of(run(TaskStatus.SUCCEEDED, TestBatchRole.TARGET)));
 
         handler.handle(context);
 

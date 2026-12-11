@@ -14,8 +14,14 @@ public record BuildValidationCreateRequest(
         BuildValidationScope buildScope,
         @NotBlank @Size(max = 12000) String script,
         @Min(10) @Max(86400) Integer timeoutSeconds,
-        Map<String, String> environmentVariables
+        Map<String, String> environmentVariables,
+        cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode sourceSelectionMode,
+        String expectedValidationSourceIdentity
 ) {
+    public BuildValidationCreateRequest(UUID sourceRevisionId,List<UUID> sourceDeploymentIds,BuildValidationScope buildScope,
+            String script,Integer timeoutSeconds,Map<String,String> environmentVariables) {
+        this(sourceRevisionId,sourceDeploymentIds,buildScope,script,timeoutSeconds,environmentVariables,null,null);
+    }
     public BuildValidationCreateRequest(
             UUID sourceRevisionId,
             List<UUID> sourceDeploymentIds,

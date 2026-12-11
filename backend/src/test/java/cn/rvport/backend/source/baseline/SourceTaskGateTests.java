@@ -10,6 +10,34 @@ import org.jooq.JSONB;
 import org.junit.jupiter.api.Test;
 
 class SourceTaskGateTests {
+    @Test void validationFreezesCandidateButKeepsStandaloneAndSourceOnlyConfirmedGate()throws Exception {
+        var resolver=mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        var batches=mock(cn.rvport.backend.source.validation.ValidationBatchRepository.class);
+        var wired=new SourceTaskGate(new SourceBaselineEligibility(repository),mapper,mock(SourceAiResultRepository.class),mock(SourceRepairRepository.class),repository);
+        wired.configureValidation(resolver,batches);
+        var batch=UUID.randomUUID();
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(PROJECT,HEAD,B,B,"MANUAL_REPAIR",UUID.randomUUID(),null,null,
+                "c".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,2,List.of());
+        when(batches.matches(PROJECT,batch,snapshot)).thenReturn(true);
+        var valid=Map.<String,Object>of("sourceRevisionId",HEAD,"environmentConfigVersion",2,"validationSource",snapshot,"buildBatchId",batch,"buildScope","BOTH");
+        for(String type:List.of("BUILD_VALIDATION","AUTOMATED_TEST")) {
+            var input=command(type,valid);assertThat(wired.freeze(input)).isSameAs(input);
+            wired.requireExecution(PROJECT,type,JSONB.valueOf(mapper.writeValueAsString(valid)));
+            for(String field:List.of("validationSource","buildBatchId","sourceRevisionId","environmentConfigVersion")) {
+                var broken=new LinkedHashMap<>(valid);broken.remove(field);
+                assertThatThrownBy(()->wired.freeze(command(type,broken))).as(field).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+            }
+            var foreign=mapper.convertValue(snapshot,new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
+            foreign.put("projectId",UUID.randomUUID());var broken=new LinkedHashMap<>(valid);broken.put("validationSource",foreign);
+            assertThatThrownBy(()->wired.freeze(command(type,broken))).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        }
+        when(batches.matches(PROJECT,batch,snapshot)).thenReturn(false);
+        assertThatThrownBy(()->wired.freeze(command("BUILD_VALIDATION",valid))).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        assertThatThrownBy(()->wired.freeze(command("SOURCE_DEPLOY",valid))).extracting("code").isEqualTo("SOURCE_VALIDATION_BASELINE_REQUIRED");
+        var sourceOnly=new LinkedHashMap<>(valid);sourceOnly.put("buildScope","SOURCE_ONLY");
+        assertThatThrownBy(()->wired.freeze(command("BUILD_VALIDATION",sourceOnly))).extracting("code").isEqualTo("SOURCE_VALIDATION_BASELINE_REQUIRED");
+        verify(resolver,times(4)).requireUnchanged(snapshot);
+    }
     @Test void validationUsesConfirmedHistoricalIdentityWithoutPendingWorkspaceReadinessGate()throws Exception {
         var wired=new SourceTaskGate(new SourceBaselineEligibility(repository),mapper,mock(SourceAiResultRepository.class),mock(SourceRepairRepository.class),repository);
         when(repository.confirmedForValidation(PROJECT,BASE)).thenReturn(true);
@@ -106,7 +134,7 @@ class SourceTaskGateTests {
         verifyNoInteractions(repository);
         var retry=new cn.rvport.backend.worker.TaskRetryPolicy();
         for(String code:List.of("SOURCE_INPUT_SUPERSEDED","SOURCE_BASELINE_PENDING","SOURCE_WORKSPACE_UNINITIALIZED"))assertThat(retry.shouldRetry(code)).isFalse();
-        assertThat(retry.shouldRetry("SOURCE_WORKSPACE_EDITING")).isTrue();
+        assertThat(retry.shouldRetry("SOURCE_WORKSPACE_EDITING")).isFalse();
     }
     @Test void handlerDtosIgnoreOnlyTheSharedEnvelopeField() throws Exception {
         for(Class<?> type:List.of(cn.rvport.backend.kb.KbScanInput.class,cn.rvport.backend.analysis.SpecializedAnalysisTaskInput.class,

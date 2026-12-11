@@ -17,8 +17,15 @@ public record BuildValidationTaskInput(
         String scriptSha256,
         Integer scriptLength,
         Integer timeoutSeconds,
-        Map<String, String> environmentVariables
+        Map<String, String> environmentVariables,
+        cn.rvport.backend.source.validation.ValidationSourceSnapshot validationSource
 ) {
+    public BuildValidationTaskInput(UUID projectId,UUID buildRunId,BuildValidationScope buildScope,
+            UUID sourceDeploymentId,UUID sourceRevisionId,UUID environmentId,Long environmentConfigVersion,
+            UUID scriptPayloadId,String scriptSha256,Integer scriptLength,Integer timeoutSeconds,Map<String,String> environmentVariables) {
+        this(projectId,buildRunId,buildScope,sourceDeploymentId,sourceRevisionId,environmentId,environmentConfigVersion,
+                scriptPayloadId,scriptSha256,scriptLength,timeoutSeconds,environmentVariables,null);
+    }
     public BuildValidationTaskInput(
             UUID projectId,
             UUID buildRunId,

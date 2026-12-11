@@ -40,6 +40,13 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class SourceDeployExecutor {
+    private cn.rvport.backend.source.validation.ValidationSnapshotVerifier validationVerifier;
+    private cn.rvport.backend.source.validation.ValidationDeploymentRepository validationDeployments;
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureValidation(cn.rvport.backend.source.validation.ValidationSnapshotVerifier verifier,
+            cn.rvport.backend.source.validation.ValidationDeploymentRepository deployments) {
+        validationVerifier=verifier; validationDeployments=deployments;
+    }
 
     private static final String TOOL_NAME = "rvport-source-deploy";
     private static final String TOOL_VERSION = "1";
@@ -93,7 +100,7 @@ public class SourceDeployExecutor {
             var byTask = sourceDeployRepository.findByTaskId(request.taskId());
             if (byTask.isPresent()) {
                 validateReuse(byTask.get(), request, context, true);
-                if (byTask.get().status() == TaskStatus.SUCCEEDED) return byTask.get();
+                if (byTask.get().status() == TaskStatus.SUCCEEDED) { verifyMarker(byTask.get(),request,context);return byTask.get(); }
                 context.log(TaskLogType.TOOL, "复用本任务既有部署记录（重试）：" + byTask.get().id());
                 return deployRun(byTask.get(), request, context);
             }
@@ -101,13 +108,14 @@ public class SourceDeployExecutor {
         if (request.sourceDeploymentId() != null) {
             SourceDeployRunView run = sourceDeployRepository.findById(request.sourceDeploymentId())
                     .orElseThrow(() -> new TaskExecutionException(TaskErrorCode.RESOURCE_NOT_FOUND, "源码部署记录不存在", null));
-            validateReuse(run, request, context, run.status() != TaskStatus.SUCCEEDED);
+            validateReuse(run, request, context, request.validationSource()!=null || run.status() != TaskStatus.SUCCEEDED);
             if (!request.force() && run.status() == TaskStatus.SUCCEEDED) {
                 context.log(TaskLogType.TOOL, "复用源码部署记录：" + run.id());
+                verifyMarker(run,request,context);
                 return run;
             }
         }
-        if (!request.force()) {
+        if (!request.force() && request.validationSource()==null) {
             var reusable = sourceDeployRepository.findLatestSucceeded(
                     request.projectId(),
                     request.sourceRevisionId(),
@@ -134,14 +142,18 @@ public class SourceDeployExecutor {
                 remotePath,
                 request.force()
         ));
+        if(request.validationSource()!=null) context.publish(()->{
+            validationDeployments.bind(run.id(),request.validationBuildRunId(),request.validationSource().sourceIdentity());return null;
+        });
         return deployRun(run, new SourceDeployExecutionRequest(request.projectId(), request.taskId(), run.id(),
                 request.sourceRevisionId(), request.environmentId(), request.environmentConfigVersion(),
-                remotePath, request.force(), request.timeoutSeconds()), context);
+                remotePath, request.force(), request.timeoutSeconds(),request.validationBuildRunId(),request.validationSource()), context);
     }
 
     private SourceDeployRunView deployRun(SourceDeployRunView run, SourceDeployExecutionRequest request, TaskExecutionContext context) {
         // 在标记运行、创建工具记录、打包或 SSH 前校验；错误引用不能改写另一条记录。
         validateReuse(run, request, context, true);
+        if(request.validationSource()!=null) context.publish(()->{validationDeployments.requireUnused(request.validationBuildRunId());return null;});
         UUID toolRunId = context.publish(() -> {
         sourceDeployRepository.markRunning(run.id());
         return toolRunRepository.create(
@@ -162,6 +174,7 @@ public class SourceDeployExecutor {
             EnvironmentView environment = requireEnvironment(request);
             EnvironmentView jumpHost = requireJumpHost(environment);
             Path sourceRoot = validateWorkingCopy(sourceRevision);
+            if(request.validationSource()!=null) validationVerifier.verify(request.validationSource(),sourceRoot);
 
             context.progress(25, "正在打包源码");
             SourceArchive archiveInfo = createArchive(sourceRoot);
@@ -174,7 +187,7 @@ public class SourceDeployExecutor {
                 result = sshClientAdapter.execute(new SshCommandRequest(
                         target(environment),
                         jumpHost == null ? null : target(jumpHost),
-                        deployCommand(run.remotePath()),
+                        deployCommand(run.remotePath(),request),
                         null,
                         inputStream,
                         false,
@@ -197,6 +210,9 @@ public class SourceDeployExecutor {
             });
             context.progress(60, "源码部署完成");
             return sourceDeployRepository.findById(run.id()).orElse(run);
+        } catch (cn.rvport.backend.common.error.ApiException ex) {
+            finishFailed(context, run.id(), toolRunId, TaskStatus.FAILED, Map.of("error", ex.getMessage(), "errorCode", ex.code()));
+            throw new TaskExecutionException(ex.code(), ex.getMessage(), ex);
         } catch (TaskCancelledException ex) {
             finishFailed(context, run.id(), toolRunId, TaskStatus.CANCELLED, Map.of("error", "任务已取消"));
             throw ex;
@@ -231,6 +247,10 @@ public class SourceDeployExecutor {
             throw new TaskExecutionException(TaskErrorCode.PROJECT_MISMATCH,
                     "源码部署请求与当前执行任务不一致 / Deployment request does not match the executing task", null);
         }
+        if(request.validationSource()!=null && (!"BUILD_VALIDATION".equals(task.type())
+                || request.validationBuildRunId()==null || !request.projectId().equals(request.validationSource().projectId())
+                || !request.sourceRevisionId().equals(request.validationSource().sourceRevisionId())))
+            throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
     }
 
     private void validateReuse(SourceDeployRunView run, SourceDeployExecutionRequest request,
@@ -250,6 +270,7 @@ public class SourceDeployExecutor {
         }
         // 复用成功缓存也需经过现有租约守卫；不把外部操作放入 publish 事务。
         context.publish(() -> null);
+        if(request.validationSource()!=null) validationDeployments.requireBinding(run.id(),request.validationBuildRunId(),request.validationSource().sourceIdentity());
     }
 
     private SourceRevisionView requireSourceRevision(SourceDeployExecutionRequest request) {
@@ -270,6 +291,9 @@ public class SourceDeployExecutor {
         if (!environment.enabled()) {
             throw new TaskExecutionException(TaskErrorCode.RESOURCE_DISABLED, "环境已禁用", null);
         }
+        if(request.validationSource()!=null && request.validationSource().environments().stream().noneMatch(e->
+                e.id().equals(environment.id()) && e.configVersion()==environment.configVersion()))
+            throw cn.rvport.backend.source.validation.ValidationSourceErrors.superseded();
         if (environment.workingDirectory() == null || environment.workingDirectory().isBlank()) {
             throw new TaskExecutionException("ENVIRONMENT_WORKING_DIRECTORY_REQUIRED", "环境工作目录不能为空", null);
         }
@@ -314,7 +338,8 @@ public class SourceDeployExecutor {
             throw new TaskExecutionException("SOURCE_DEPLOY_PATH_INVALID",
                     "环境部署根目录无效 / Invalid environment deployment root", null);
         }
-        String expected = root + "/rvport-sources/" + sourceRevisionId;
+        String expected = request.validationSource()==null?root + "/rvport-sources/" + sourceRevisionId
+                :root+"/rvport-validations/"+sourceRevisionId+"/"+request.validationBuildRunId();
         if (request.remotePath() != null && !request.remotePath().isBlank()
                 && !request.remotePath().equals(expected)) {
             throw new TaskExecutionException("SOURCE_DEPLOY_PATH_MISMATCH",
@@ -405,6 +430,27 @@ public class SourceDeployExecutor {
                 trap - EXIT INT TERM
                 printf 'SOURCE_DEPLOY=ok\\n'
                 """.replace("__DEPLOY_PATH__", deployPath);
+    }
+
+    private String marker(SourceDeployExecutionRequest request) {
+        return request.projectId()+"/"+request.validationBuildRunId()+"/"+request.validationSource().sourceIdentity()
+                +"/"+request.environmentId()+"/"+request.environmentConfigVersionValue();
+    }
+    private String deployCommand(String remotePath,SourceDeployExecutionRequest request) {
+        String command=deployCommand(remotePath);
+        if(request.validationSource()==null) return command;
+        return "set -eu\n"+command.replace("mv \"$TMP_PATH\" \"$DEPLOY_PATH\"",
+                "printf '%s' "+shellQuote(marker(request))+" > \"$TMP_PATH/.rvport-validation-marker\"\n"
+                +"mv \"$TMP_PATH\" \"$DEPLOY_PATH\"");
+    }
+    private void verifyMarker(SourceDeployRunView run,SourceDeployExecutionRequest request,TaskExecutionContext context) {
+        if(request.validationSource()==null) return;
+        var environment=requireEnvironment(request);var jump=requireJumpHost(environment);
+        var result=sshClientAdapter.execute(new SshCommandRequest(target(environment),jump==null?null:target(jump),
+                "test ! -L "+shellQuote(run.remotePath())+" && test \"$(cat -- "
+                    +shellQuote(run.remotePath()+"/.rvport-validation-marker")+")\" = "+shellQuote(marker(request)),
+                null,true,Duration.ofSeconds(30),Duration.ofSeconds(30),context));
+        if(result.exitCode()!=0) throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
     }
 
     private void fail(

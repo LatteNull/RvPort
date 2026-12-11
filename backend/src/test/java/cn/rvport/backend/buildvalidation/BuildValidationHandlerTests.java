@@ -112,6 +112,29 @@ class BuildValidationHandlerTests {
         verify(toolRunRepository).finish(any(), eq(TaskStatus.SUCCEEDED), eq(0), any());
     }
 
+    @Test void rechecksFrozenEnvironmentAfterDeploymentBeforeBuildSsh() {
+        UUID project=UUID.randomUUID(),environmentId=UUID.randomUUID();
+        var environment=new EnvironmentView(environmentId,project,"source",EnvironmentRole.SOURCE_X86,"x86_64","localhost",22,"root",null,null,"/work",
+                EnvironmentStatus.AVAILABLE,true,null,null,null,OffsetDateTime.now(),null);
+        when(environmentRepository.findById(environmentId)).thenReturn(Optional.of(environment));
+        for(var frozen:java.util.List.of(
+                new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(UUID.randomUUID(),"SOURCE_X86",1),
+                new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(environmentId,"SOURCE_X86",2),
+                new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(environmentId,"SOURCE_X86",1))) {
+            var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,UUID.randomUUID(),"commit","tree","BASELINE",null,null,null,
+                    "identity",cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,9,java.util.List.of(frozen));
+            var input=new BuildValidationTaskInput(project,UUID.randomUUID(),BuildValidationScope.BOTH,null,snapshot.sourceRevisionId(),environmentId,
+                    9L,null,"sha",1,60,Map.of(),snapshot);
+            if(frozen.id().equals(environmentId) && frozen.configVersion()==1) {
+                assertThat((EnvironmentView)org.springframework.test.util.ReflectionTestUtils.invokeMethod(handler(),"requireEnvironment",input)).isEqualTo(environment);
+            } else {
+                assertThatThrownBy(()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(handler(),"requireEnvironment",input))
+                        .extracting("code").isEqualTo("SOURCE_VALIDATION_SUPERSEDED");
+            }
+        }
+        org.mockito.Mockito.verifyNoInteractions(sshClientAdapter,credentialService);
+    }
+
     @Test
     void injectsEnvironmentVariablesIntoRemoteWrapperWithoutChangingScriptStdin() {
         Fixtures fixtures = fixtures(TaskStatus.SUCCEEDED, true, Map.of(

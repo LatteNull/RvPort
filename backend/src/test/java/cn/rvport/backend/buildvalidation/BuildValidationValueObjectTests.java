@@ -54,7 +54,7 @@ class BuildValidationValueObjectTests {
         BuildValidationResponse current = BuildValidationResponse.from(currentRun, active, null, 4L);
         assertThat(current.currentSourceRevision()).isTrue();
         assertThat(current.currentRuntimeEnvironment()).isTrue();
-        assertThat(current.staleReasons()).isEmpty();
+        assertThat(current.staleReasons()).containsExactly("LEGACY_IDENTITY_UNVERIFIED");
         assertThat(current.compileDatabase()).containsEntry("available", true).containsEntry("commandCount", 2);
         assertThat(current.bitcode()).containsEntry("status", "NOT_ATTEMPTED")
                 .containsEntry("reasonCode", "LEGACY_RECORD");
@@ -74,7 +74,7 @@ class BuildValidationValueObjectTests {
                 run(projectId, null, null), revision(currentRun.sourceRevisionId(), projectId, false), null, 4L,
                 "full script", "summary");
         assertThat(bothStale.staleReasons()).containsExactly(
-                "SOURCE_REVISION_CHANGED", "RUNTIME_ENVIRONMENT_CHANGED");
+                "SOURCE_REVISION_CHANGED", "RUNTIME_ENVIRONMENT_CHANGED", "LEGACY_IDENTITY_UNVERIFIED");
         assertThat(bothStale.compileDatabase()).containsEntry("available", false);
         assertThat(bothStale.command()).isEqualTo("full script");
 
@@ -82,12 +82,12 @@ class BuildValidationValueObjectTests {
         invalidFacts.put("compileDatabase", "not-a-map");
         BuildValidationResponse onlyRuntimeStale = BuildValidationResponse.from(
                 run(projectId, 3L, invalidFacts), active, null, 4L);
-        assertThat(onlyRuntimeStale.staleReasons()).containsExactly("RUNTIME_ENVIRONMENT_CHANGED");
+        assertThat(onlyRuntimeStale.staleReasons()).containsExactly("RUNTIME_ENVIRONMENT_CHANGED", "LEGACY_IDENTITY_UNVERIFIED");
         assertThat(onlyRuntimeStale.compileDatabase()).containsEntry("available", false);
 
         BuildValidationResponse onlySourceStale = BuildValidationResponse.from(
                 currentRun, null, null, 4L);
-        assertThat(onlySourceStale.staleReasons()).containsExactly("SOURCE_REVISION_CHANGED");
+        assertThat(onlySourceStale.staleReasons()).containsExactly("SOURCE_REVISION_CHANGED", "LEGACY_IDENTITY_UNVERIFIED");
     }
 
     @Test

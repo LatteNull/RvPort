@@ -388,6 +388,103 @@ class AutomatedTestServiceTests {
         }
     }
 
+    @Test void publishedRepairTestsInheritTheExactBuildDirectoryAndReplayTheSameBatchRole() {
+        var service=service(); var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        var deployments=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationDeploymentRepository.class);
+        var batches=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationBatchRepository.class);
+        var workspaces=org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceWorkspaceRepository.class);
+        service.configureValidation(resolver,deployments,batches,workspaces,mapper);
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),buildId=UUID.randomUUID(),revision=UUID.randomUUID(),
+                env=UUID.randomUUID(),buildBatch=UUID.randomUUID(),testBatch=UUID.randomUUID(),deployment=UUID.randomUUID();
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,revision,"commit","tree","MANUAL_REPAIR",
+                UUID.randomUUID(),null,null,"a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,7,
+                List.of(new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(env,"SOURCE",1)));
+        String root="/workspace/rvport-validations/"+revision+"/"+buildId;
+        var build=new BuildValidationRunView(buildId,project,UUID.randomUUID(),revision,env,cn.rvport.backend.buildvalidation.BuildValidationScope.BOTH,
+                deployment,7L,null,"hash","make",root,60,0,TaskStatus.SUCCEEDED,null,null,null,null,null,null,OffsetDateTime.now(),Map.of(),
+                Map.of("buildBatchId",buildBatch.toString(),"validationSource",mapper.convertValue(snapshot,Map.class)));
+        when(buildValidationRepository.findById(buildId)).thenReturn(Optional.of(build));
+        var returned=task(project,UUID.randomUUID());when(taskService.create(any())).thenReturn(returned);
+        var request=new AutomatedTestRequest(buildId,null,null,testBatch,null,"./test",null,60,Map.of(),List.of());
+        assertThat(service.create(project,request,actor,false,null)).isSameAs(returned);
+        var input=ArgumentCaptor.forClass(cn.rvport.backend.task.TaskCreateCommand.class);verify(taskService).create(input.capture());
+        assertThat(new java.util.LinkedHashMap<String,Object>(input.getValue().inputSnapshot())).containsEntry("workingDirectory",root).containsEntry("buildRoot",root)
+                .containsEntry("sourceRevisionId",revision).containsEntry("validationSource",snapshot)
+                .containsEntry("sourceDeploymentId",deployment).containsEntry("buildBatchId",buildBatch).containsEntry("testBatchRole","SOURCE");
+        verify(resolver).requireUnchanged(snapshot);verify(deployments).requireBinding(deployment,buildId,snapshot.sourceIdentity());
+        var hash=ArgumentCaptor.forClass(String.class);
+        verify(batches).registerTest(org.mockito.ArgumentMatchers.eq(testBatch),org.mockito.ArgumentMatchers.eq("SOURCE"),hash.capture(),org.mockito.ArgumentMatchers.eq(returned.id()));
+        when(batches.replayTest(project,testBatch,actor,"SOURCE",hash.getValue())).thenReturn(Optional.of(returned.id()));
+        when(taskService.get(returned.id(),actor,false)).thenReturn(returned);
+        assertThat(service.create(project,request,actor,false,null)).isSameAs(returned);
+        verify(taskService).create(any());verify(resolver).requireUnchanged(snapshot);
+        assertThatThrownBy(()->service.create(project,new AutomatedTestRequest(buildId,null,null,null,null,"./test","../other",60,Map.of(),List.of()),actor,false,null))
+                .extracting("code").isEqualTo("TEST_WORKING_DIRECTORY_INVALID");
+        assertThatThrownBy(()->service.create(project,new AutomatedTestRequest(buildId,null,null,null,TestBatchRole.TARGET,"./test",null,60,Map.of(),List.of()),actor,false,null))
+                .extracting("code").isEqualTo("TEST_BUILD_IDENTITY_MISMATCH");
+    }
+
+    @Test void historicalTestsRequireTheirOwnCompletePublishedPairAndNeverBorrowCurrentBuilds() {
+        var service=service();var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        var deployments=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationDeploymentRepository.class);
+        var batches=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationBatchRepository.class);
+        service.configureValidation(resolver,deployments,batches,org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceWorkspaceRepository.class),mapper);
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),revision=UUID.randomUUID(),left=UUID.randomUUID(),right=UUID.randomUUID(),batch=UUID.randomUUID();
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,revision,"commit","tree","BASELINE",null,null,null,"b".repeat(64),
+                cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.HISTORY,7,
+                List.of(new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(left,"SOURCE",1),new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(right,"TARGET",1)));
+        var facts=Map.<String,Object>of("validationSource",mapper.convertValue(snapshot,Map.class),"buildBatchId",batch.toString());
+        var a=validationBuild(project,revision,left,facts);var b=validationBuild(project,revision,right,facts);
+        when(buildValidationRepository.findById(a.id())).thenReturn(Optional.of(a));when(buildValidationRepository.findById(b.id())).thenReturn(Optional.of(b));
+        when(batches.runs(project,batch)).thenReturn(List.of(a.id(),b.id()));
+        var returned=task(project,UUID.randomUUID());when(taskService.create(any())).thenReturn(returned);
+        var request=new AutomatedTestRequest(a.id(),revision,null,null,TestBatchRole.SOURCE,"./app","sub",null,null,null,snapshot.mode());
+        assertThat(service.create(project,request,actor,false,null)).isSameAs(returned);
+        var input=ArgumentCaptor.forClass(cn.rvport.backend.task.TaskCreateCommand.class);verify(taskService).create(input.capture());
+        assertThat(input.getValue().inputSnapshot().get("workingDirectory")).isEqualTo(a.workingDirectory()+"/sub");
+        verify(deployments).requireBinding(b.sourceDeployRunId(),b.id(),snapshot.sourceIdentity());
+        for(List<UUID> pair:List.of(List.<UUID>of(),List.of(a.id()),List.of(a.id(),a.id()),List.of(a.id(),UUID.randomUUID()))) {
+            when(batches.runs(project,batch)).thenReturn(pair);
+            assertThatThrownBy(()->service.create(project,request,actor,false,null)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        }
+        when(batches.runs(project,batch)).thenReturn(List.of(a.id(),b.id()));when(buildValidationRepository.findById(b.id())).thenReturn(Optional.of(withStatus(b,TaskStatus.FAILED)));
+        assertThatThrownBy(()->service.create(project,request,actor,false,null)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        var wrongMode=new AutomatedTestRequest(a.id(),revision,null,null,TestBatchRole.SOURCE,"./app",null,60,null,null);
+        assertThatThrownBy(()->service.create(project,wrongMode,actor,false,null)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        verify(taskService).create(any());
+    }
+
+    @Test void latestTestUsesValidationContextAndRejectsLegacyIdentityWithoutBorrowingSuccess() {
+        var service=fullService();var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        service.configureValidation(resolver,org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationDeploymentRepository.class),
+                org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationBatchRepository.class),org.mockito.Mockito.mock(cn.rvport.backend.source.baseline.SourceWorkspaceRepository.class),mapper);
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),baseline=UUID.randomUUID();var base=testRun(project,TaskStatus.FAILED);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,base.sourceRevisionId(),"commit","tree","BASELINE",null,null,null,"c".repeat(64),
+                cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,4,List.of());
+        var facts=Map.<String,Object>of("validationSource",mapper.convertValue(snapshot,Map.class));
+        var run=new AutomatedTestRunView(base.id(),base.projectId(),base.taskId(),base.buildRunId(),base.sourceRevisionId(),base.environmentId(),base.environmentConfigVersion(),
+                base.testBatchId(),base.testBatchRole(),base.environmentName(),base.command(),base.workingDirectory(),base.timeoutSeconds(),base.exitCode(),base.passedCount(),base.failedCount(),base.skippedCount(),
+                base.status(),base.stdoutLogId(),base.stderrLogId(),base.combinedLogId(),base.outputSummary(),base.reportArtifacts(),base.startedAt(),base.finishedAt(),facts);
+        when(projectContextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(baseline,4L));
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,true,"READY","就绪","Ready"));
+        when(repository.findLatest(project,base.sourceRevisionId(),4L)).thenReturn(Optional.of(run));
+        var result=service.latest(project,actor,false);assertThat(result.freshness()).isEqualTo(DomainLatestFreshness.CURRENT);
+        assertThat(result.result().status()).isEqualTo("FAILED");assertThat(result.analysisContext().sourceRevisionId()).isEqualTo(baseline);
+        when(repository.findLatest(project,base.sourceRevisionId(),4L)).thenReturn(Optional.of(base));
+        assertThat(service.latest(project,actor,false).freshness()).isEqualTo(DomainLatestFreshness.EMPTY);
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,false,false,"MISSING","缺少","Missing"));
+        assertThat(service.latest(project,actor,false).context().sourceRevisionId()).isNull();
+    }
+
+    private BuildValidationRunView validationBuild(UUID project,UUID revision,UUID env,Map<String,Object> facts) {
+        UUID id=UUID.randomUUID();
+        return new BuildValidationRunView(id,project,UUID.randomUUID(),revision,env,cn.rvport.backend.buildvalidation.BuildValidationScope.BOTH,UUID.randomUUID(),7L,null,"script","make","/build/"+id,
+                60,0,TaskStatus.SUCCEEDED,null,null,null,null,null,null,OffsetDateTime.now(),Map.of(),facts);
+    }
+
     private TestBatchRole inferBatchRole(AutomatedTestService service, UUID projectId, UUID environmentId) {
         return ReflectionTestUtils.invokeMethod(service, "inferBatchRole", projectId, environmentId);
     }

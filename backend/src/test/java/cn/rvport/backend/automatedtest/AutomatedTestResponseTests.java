@@ -81,6 +81,24 @@ class AutomatedTestResponseTests {
         assertThat(stale.testBatchRole()).isNull();
     }
 
+    @Test void exposesFixedValidationMetadataWithoutMakingLegacyOrHistoryCurrent() {
+        var base=view(7L,TestBatchRole.SOURCE);
+        for(String mode:List.of("CURRENT","HISTORY")) {
+            var metadata=Map.<String,Object>of("validationSource",Map.of("mode",mode,"sourceIdentity","identity"),
+                    "buildBatchId","batch","sourceDeploymentId","deployment","buildRoot","/build");
+            var run=new AutomatedTestRunView(base.id(),base.projectId(),base.taskId(),base.buildRunId(),base.sourceRevisionId(),
+                    base.environmentId(),base.environmentConfigVersion(),base.testBatchId(),base.testBatchRole(),base.environmentName(),
+                    base.command(),base.workingDirectory(),base.timeoutSeconds(),base.exitCode(),base.passedCount(),base.failedCount(),base.skippedCount(),
+                    base.status(),base.stdoutLogId(),base.stderrLogId(),base.combinedLogId(),base.outputSummary(),base.reportArtifacts(),base.startedAt(),base.finishedAt(),metadata);
+            var response=AutomatedTestResponse.from(run,7L);
+            assertThat(response.sourceSelectionMode()).isEqualTo(mode);
+            assertThat(response.buildBatchId()).isEqualTo("batch");assertThat(response.buildRoot()).isEqualTo("/build");
+            assertThat(response.sourceDeploymentId()).isEqualTo("deployment");
+            assertThat(response.identityWarnings()).hasSize(mode.equals("CURRENT")?0:1);
+        }
+        assertThat(AutomatedTestResponse.from(base).identityWarnings()).hasSize(1);
+    }
+
     private AutomatedTestRunView view(Long environmentVersion, TestBatchRole role) {
         return new AutomatedTestRunView(
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),

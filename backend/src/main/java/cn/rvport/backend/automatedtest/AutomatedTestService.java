@@ -32,6 +32,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AutomatedTestService {
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
+    private cn.rvport.backend.source.validation.ValidationDeploymentRepository validationDeployments;
+    private cn.rvport.backend.source.validation.ValidationBatchRepository validationBatches;
+    private cn.rvport.backend.source.baseline.SourceWorkspaceRepository validationWorkspaces;
+    private com.fasterxml.jackson.databind.ObjectMapper validationMapper;
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureValidation(cn.rvport.backend.source.validation.ValidationSourceResolver sources,
+            cn.rvport.backend.source.validation.ValidationDeploymentRepository deployments,
+            cn.rvport.backend.source.validation.ValidationBatchRepository batches,
+            cn.rvport.backend.source.baseline.SourceWorkspaceRepository workspaces,com.fasterxml.jackson.databind.ObjectMapper mapper) {
+        validationSources=sources;validationDeployments=deployments;validationBatches=batches;validationWorkspaces=workspaces;validationMapper=mapper;
+    }
 
     private static final int DEFAULT_TIMEOUT_SECONDS = 1800;
 
@@ -100,15 +112,8 @@ public class AutomatedTestService {
         if (request.buildRunId() == null) {
             throw badRequest("BUILD_RUN_REQUIRED", "自动化测试必须关联构建记录");
         }
-        if (stageReadinessService != null) {
-            stageReadinessService.requireSatisfied(
-                    projectId,
-                    StageIds.TEST,
-                    List.of(StagePrerequisiteKeys.BUILD_VALIDATION),
-                    actorUserId,
-                    superAdmin
-            );
-        }
+        boolean history=request.sourceSelectionMode()==cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.HISTORY;
+        if(validationWorkspaces!=null) validationWorkspaces.lockProject(projectId);
         BuildValidationRunView buildRun = buildValidationRepository.findById(request.buildRunId())
                 .orElseThrow(() -> notFound("BUILD_RUN_NOT_FOUND", "构建记录不存在"));
         if (!buildRun.projectId().equals(projectId)) {
@@ -120,11 +125,26 @@ public class AutomatedTestService {
         if (buildRun.status() != cn.rvport.backend.task.TaskStatus.SUCCEEDED) {
             throw badRequest("BUILD_RUN_NOT_SUCCEEDED", "自动化测试必须关联成功的构建记录");
         }
+        TestBatchRole requestedRole=request.testBatchRole();
+        if(validationSources!=null) {
+            var frozen=cn.rvport.backend.source.validation.ValidationRunIdentity.require(buildRun,validationMapper);
+            String role=frozen.environments().stream().filter(e->e.id().equals(buildRun.environmentId())).findFirst()
+                    .orElseThrow(cn.rvport.backend.source.validation.ValidationSourceErrors::unavailable).role();
+            if(requestedRole==null) requestedRole=TestBatchRole.valueOf(role);
+            if(request.testBatchId()!=null) {
+                var replay=validationBatches.replayTest(projectId,request.testBatchId(),actorUserId,requestedRole.name(),testRequestHash(request,buildRun));
+                if(replay.isPresent()) return taskService.get(replay.get(),actorUserId,superAdmin);
+            }
+        }
+        if (stageReadinessService != null && !history) {
+            stageReadinessService.requireSatisfied(projectId,StageIds.TEST,
+                    List.of(StagePrerequisiteKeys.BUILD_VALIDATION),actorUserId,superAdmin);
+        }
         long currentEnvironmentVersion = projectRuntimeEnvironmentService.currentVersion(projectId);
         if (stageReadinessService != null && (buildRun.environmentConfigVersion() == null || buildRun.environmentConfigVersion() != currentEnvironmentVersion)) {
             throw badRequest("BUILD_RUN_STALE", "构建记录已不属于当前运行环境配置");
         }
-        if (stageReadinessService != null) {
+        if (stageReadinessService != null && !history) {
             var prerequisite = stageReadinessService.readiness(projectId, StageIds.TEST, actorUserId, superAdmin)
                     .prerequisites().stream().filter(item -> StagePrerequisiteKeys.BUILD_VALIDATION.equals(item.key()))
                     .findFirst().orElseThrow(() -> badRequest("BUILD_RUN_STALE", "当前双端构建验证不可用"));
@@ -137,6 +157,29 @@ public class AutomatedTestService {
         var reportTargets = validator.validateReportTargets(request.reportTargets());
         int timeout = request.timeoutSeconds() == null ? DEFAULT_TIMEOUT_SECONDS : request.timeoutSeconds();
         String workingDirectory = blankToNull(request.workingDirectory());
+        cn.rvport.backend.source.validation.ValidationSourceSnapshot validation=null;
+        if(validationSources!=null) {
+            validation=cn.rvport.backend.source.validation.ValidationRunIdentity.require(buildRun,validationMapper);
+            var mode=history?cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.HISTORY
+                    :cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT;
+            if(validation.mode()!=mode || buildRun.sourceDeployRunId()==null)
+                throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
+            validationSources.requireUnchanged(validation);
+            validationDeployments.requireBinding(buildRun.sourceDeployRunId(),buildRun.id(),validation.sourceIdentity());
+            if(history) {
+                var paired=validationBatches.runs(projectId,UUID.fromString(buildRun.buildFacts().get("buildBatchId").toString())).stream()
+                        .map(id->buildValidationRepository.findById(id).orElseThrow(cn.rvport.backend.source.validation.ValidationSourceErrors::unavailable)).toList();
+                var expected=validation;
+                if(paired.size()!=2 || !cn.rvport.backend.buildvalidation.BuildValidationPair.succeeded(paired.get(0),paired.get(1),mode)
+                        || paired.stream().noneMatch(b->b.id().equals(buildRun.id()))
+                        || paired.stream().anyMatch(b->!expected.equals(cn.rvport.backend.source.validation.ValidationRunIdentity.require(b,validationMapper))))
+                    throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
+                for(var pairedBuild:paired)
+                    validationDeployments.requireBinding(pairedBuild.sourceDeployRunId(),pairedBuild.id(),expected.sourceIdentity());
+            }
+            String relative=cn.rvport.backend.source.validation.ValidationPaths.relative(buildRun.workingDirectory(),request.workingDirectory());
+            workingDirectory=buildRun.workingDirectory()+(relative.equals(".")?"":"/"+relative);
+        }
 
         Map<String, Object> inputSnapshot = new LinkedHashMap<>();
         inputSnapshot.put("projectId", projectId);
@@ -145,9 +188,20 @@ public class AutomatedTestService {
         inputSnapshot.put("environmentId", buildRun.environmentId());
         inputSnapshot.put("environmentConfigVersion", buildRun.environmentConfigVersion());
         UUID testBatchId = request.testBatchId() == null ? UUID.randomUUID() : request.testBatchId();
-        TestBatchRole testBatchRole = request.testBatchRole() == null
+        TestBatchRole testBatchRole = requestedRole == null
                 ? inferBatchRole(projectId, buildRun.environmentId())
-                : request.testBatchRole();
+                : requestedRole;
+        if(validation!=null) {
+            var role=validation.environments().stream().filter(e->e.id().equals(buildRun.environmentId())).findFirst()
+                    .orElseThrow(cn.rvport.backend.source.validation.ValidationSourceErrors::unavailable).role();
+            if(!role.equals(testBatchRole==null?null:testBatchRole.name()))
+                throw cn.rvport.backend.source.validation.ValidationSourceErrors.error("TEST_BUILD_IDENTITY_MISMATCH",
+                        "测试角色与构建环境不一致","Test role does not match the build environment");
+            UUID buildBatch=UUID.fromString(buildRun.buildFacts().get("buildBatchId").toString());
+            validationBatches.bindTest(projectId,testBatchId,buildBatch,actorUserId);
+            inputSnapshot.put("validationSource",validation);inputSnapshot.put("buildBatchId",buildBatch);
+            inputSnapshot.put("sourceDeploymentId",buildRun.sourceDeployRunId());inputSnapshot.put("buildRoot",buildRun.workingDirectory());
+        }
         inputSnapshot.put("testBatchId", testBatchId);
         inputSnapshot.put("configurationUserId", actorUserId);
         inputSnapshot.put("testBatchRole", testBatchRole == null ? null : testBatchRole.name());
@@ -165,6 +219,7 @@ public class AutomatedTestService {
                 timeout,
                 "自动化测试任务已创建"
         ));
+        if(validation!=null) validationBatches.registerTest(testBatchId,testBatchRole.name(),testRequestHash(request,buildRun),task.id());
         AutomatedTestInput runInput = new AutomatedTestInput(
                 projectId,
                 null,
@@ -193,6 +248,20 @@ public class AutomatedTestService {
                         "environmentVariables", validator.maskedEnvironmentVariables(envVars)
                 ), httpRequest);
         return task;
+    }
+
+    private String testRequestHash(AutomatedTestRequest request,BuildValidationRunView build) {
+        var value=new java.util.TreeMap<String,Object>();
+        value.put("buildRunId",build.id());value.put("command",request.command());
+        value.put("workingDirectory",cn.rvport.backend.source.validation.ValidationPaths.relative(build.workingDirectory(),request.workingDirectory()));
+        value.put("timeout",request.timeoutSeconds()==null?DEFAULT_TIMEOUT_SECONDS:request.timeoutSeconds());
+        value.put("environmentVariables",new java.util.TreeMap<>(validator.validateEnvironmentVariables(request.environmentVariables())));
+        value.put("reportTargets",validator.validateReportTargets(request.reportTargets()));
+        value.put("mode",request.sourceSelectionMode()==null?"CURRENT":request.sourceSelectionMode().name());
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(validationMapper.writeValueAsBytes(value)));
+        } catch(java.io.IOException|java.security.NoSuchAlgorithmException e) { throw new IllegalStateException("Cannot freeze test request",e); }
     }
 
     private TestBatchRole inferBatchRole(UUID projectId, UUID environmentId) {
@@ -243,8 +312,14 @@ public class AutomatedTestService {
     @Transactional(readOnly = true)
     public DomainLatestResponse<AutomatedTestResponse> latest(UUID projectId, UUID actorUserId, boolean superAdmin) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
-        ProjectContextSnapshot context = projectContextService.snapshot(projectId);
-        return repository.findLatest(projectId, context.sourceRevisionId(), context.runtimeEnvironmentVersion())
+        ProjectContextSnapshot analysis=projectContextService.snapshot(projectId);
+        var validation=validationSources==null?null:validationSources.current(projectId);
+        ProjectContextSnapshot context=validation==null?analysis:validation.source()==null
+                ?new ProjectContextSnapshot(null,analysis.runtimeEnvironmentVersion()):validation.source().context();
+        var current=context.sourceRevisionId()==null?java.util.Optional.<AutomatedTestRunView>empty()
+                :repository.findLatest(projectId, context.sourceRevisionId(), context.runtimeEnvironmentVersion())
+                    .filter(run -> validation==null || cn.rvport.backend.source.validation.ValidationRunIdentity.currentFacts(run.validationFacts(),validation.source()));
+        return current
                 .map(run -> DomainLatestResponse.current(
                         context,
                         DomainLatestExecutionResponse.from(run.id(), taskRepository.findById(run.taskId()).orElse(null)),
@@ -254,7 +329,7 @@ public class AutomatedTestService {
                                 context,
                                 DomainLatestExecutionResponse.from(run.id(), taskRepository.findById(run.taskId()).orElse(null)),
                                 AutomatedTestResponse.from(run, context.runtimeEnvironmentVersion(), testComparisonRepository.findByTestRunId(run.id()).orElse(null))))
-                        .orElseGet(() -> DomainLatestResponse.empty(context)));
+                        .orElseGet(() -> DomainLatestResponse.empty(context))).withValidation(validation==null?null:analysis,validation);
     }
 
     @Transactional

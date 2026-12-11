@@ -31,6 +31,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class ProjectWorkflowStatusService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
 
     public static final String PROJECT = "project";
     public static final String ENV = "env";
@@ -139,15 +141,18 @@ public class ProjectWorkflowStatusService {
         // AI 迁移与人工修复并列：都是读完评估报告后处理代码的方式，顺序与前端流水线拓扑一致。
         stages.add(migrationWorkflow.current(projectId,actor));
         stages.add(manual(report, activeSource,currentList));
-        stages.add(build(projectId, runtime, context));
-        stages.add(test(projectId, context));
-        stages.add(optimize(projectId, context, runtime));
+        var validation=validationSources==null?null:validationSources.current(projectId);
+        var validationContext=validation==null?context:validation.source()==null
+                ?new ProjectContextSnapshot(null,context.runtimeEnvironmentVersion()):validation.source().context();
+        stages.add(build(projectId, runtime, validationContext));
+        stages.add(test(projectId, validationContext));
+        stages.add(optimize(projectId, validationContext, runtime));
         stages.add(archive(projectId, context));
         if (readiness != null) {
             stages = stages.stream().map(stage -> withReadiness(projectId, stage)).toList();
         }
         return new WorkflowResponse(new WorkflowRecommendationPolicy().recommend(stages,currentList,reportSnapshot.reportReview()),
-                stages,currentList,reportSnapshot.reportReview());
+                stages,currentList,reportSnapshot.reportReview(),validation);
     }
 
     private WorkflowStageResponse withReadiness(UUID project, WorkflowStageResponse stage) {
@@ -317,17 +322,17 @@ public class ProjectWorkflowStatusService {
         }
         Optional<BuildValidationRunView> source = buildValidationRepository.findLatest(
                 projectId, context.sourceRevisionId(), runtime.sourceEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH);
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(projectId).source()));
         Optional<BuildValidationRunView> target = buildValidationRepository.findLatest(
                 projectId, context.sourceRevisionId(), runtime.targetEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH);
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(projectId).source()));
         if (source.map(BuildValidationRunView::status).filter(this::active).isPresent()
                 || target.map(BuildValidationRunView::status).filter(this::active).isPresent()) {
             return running(BUILD, "BUILD_VALIDATION_RUNNING");
         }
-        if (source.isPresent() && target.isPresent()
-                && source.get().status() == TaskStatus.SUCCEEDED
-                && target.get().status() == TaskStatus.SUCCEEDED) {
+        if (cn.rvport.backend.buildvalidation.BuildValidationPair.succeeded(source.orElse(null),target.orElse(null))) {
             return done(BUILD, "BUILD_VALIDATION_READY");
         }
         if (source.map(BuildValidationRunView::status).filter(this::terminalFailure).isPresent()
@@ -342,6 +347,7 @@ public class ProjectWorkflowStatusService {
             return pending(TEST, "ACTIVE_SOURCE_MISSING");
         }
         return automatedTestRepository.findLatest(projectId, context.sourceRevisionId(), context.runtimeEnvironmentVersion())
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.currentFacts(run.validationFacts(),validationSources.current(projectId).source()))
                 .map(run -> fromStatus(TEST, run.status(), "AUTOMATED_TEST"))
                 .orElseGet(() -> pending(TEST, "AUTOMATED_TEST_MISSING"));
     }

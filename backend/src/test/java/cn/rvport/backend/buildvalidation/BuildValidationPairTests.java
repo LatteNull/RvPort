@@ -24,6 +24,7 @@ class BuildValidationPairTests {
 
     @Test void requiresTwoSuccessfulDistinctSidesOfTheSameKnownBatchAndScript() {
         Fixture left = new Fixture(), right = new Fixture();
+        right.project=left.project;right.source=left.source;
         right.facts = left.facts;
         assertThat(BuildValidationPair.succeeded(left.view(), right.view())).isTrue();
         assertThat(BuildValidationPair.succeeded(null, right.view())).isFalse();
@@ -48,15 +49,39 @@ class BuildValidationPairTests {
         assertThat(BuildValidationPair.succeeded(left.view(), right.view())).isFalse();
     }
 
+    @Test void rejectsCrossIdentityAndIncompletePublicationMetadata() {
+        for(String field:java.util.List.of("project","source","version","leftScope","rightScope","mode","identity","targetIdentity","leftDeployment","rightDeployment","batchType","batchFormat","batchMismatch")) {
+            var left=new Fixture();var right=new Fixture();right.project=left.project;right.source=left.source;right.facts=left.facts;
+            var facts=new java.util.HashMap<>(left.facts);
+            switch(field) {
+                case "project"->right.project=UUID.randomUUID();case "source"->right.source=UUID.randomUUID();case "version"->right.version=8L;
+                case "leftScope"->left.scope=BuildValidationScope.SOURCE_ONLY;case "rightScope"->right.scope=BuildValidationScope.SOURCE_ONLY;
+                case "mode"->facts.put("validationSource",Map.of("mode","HISTORY","sourceIdentity","fixed-published-identity"));
+                case "identity"->facts.put("validationSource",Map.of("mode","CURRENT"));
+                case "targetIdentity"->right.facts=Map.of("validationSource",Map.of("mode","CURRENT","sourceIdentity","other"));
+                case "leftDeployment"->left.deployment=null;case "rightDeployment"->right.deployment=null;
+                case "batchType"->facts.put("buildBatchId",1);case "batchFormat"->facts.put("buildBatchId","unknown");
+                case "batchMismatch"->facts.put("buildBatchId",UUID.randomUUID().toString());
+            }
+            left.facts=facts;
+            assertThat(BuildValidationPair.succeeded(left.view(),right.view())).as(field).isFalse();
+        }
+        var left=new Fixture();var right=new Fixture();right.project=left.project;right.source=left.source;
+        left.facts=Map.of("buildBatchId",UUID.randomUUID().toString(),"validationSource",Map.of("mode","HISTORY","sourceIdentity","history"));right.facts=left.facts;
+        assertThat(BuildValidationPair.succeeded(left.view(),right.view(),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.HISTORY)).isTrue();
+    }
+
     private static class Fixture {
-        UUID id = UUID.randomUUID(), project = UUID.randomUUID(), source = UUID.randomUUID(), environment = UUID.randomUUID();
+        UUID id = UUID.randomUUID(), project = UUID.randomUUID(), source = UUID.randomUUID(), environment = UUID.randomUUID(),deployment=UUID.randomUUID();
+        Long version=7L;
         BuildValidationScope scope = BuildValidationScope.BOTH;
         TaskStatus status = TaskStatus.SUCCEEDED;
         String sha = "digest";
-        Map<String, Object> facts = Map.of("buildBatchId", UUID.randomUUID().toString());
+        Map<String, Object> facts = Map.of("buildBatchId", UUID.randomUUID().toString(),
+                "validationSource",Map.of("mode","CURRENT","sourceIdentity","fixed-published-identity"));
         BuildValidationRunView view() {
             return new BuildValidationRunView(id, project, UUID.randomUUID(), source, environment, scope,
-                    null, 7L, null, sha, "make", "/source", 60, 0, status,
+                    deployment, version, null, sha, "make", "/source", 60, 0, status,
                     null, null, null, null, null, null, null, Map.of(), facts);
         }
     }

@@ -64,11 +64,11 @@ public class TaskEventRepository {
         catch(JsonProcessingException ex) { throw new IllegalArgumentException("SOURCE_EVENT_PAYLOAD_INVALID",ex); }
         var row=dsl.fetchOne("""
                 insert into task_events(event_id,project_id,task_id,event_type,message,message_en,stage_id,resource,changed_fields,source,occurred_at)
-                values(?,?,?,?,?,?,'assets',?::jsonb,'["sourceWorkspace","readiness"]',?::jsonb,now()) returning *
+                values(?,?,?,?,?,?,'assets',?::jsonb,'["sourceWorkspace","readiness","validationContext","overview","latest"]',?::jsonb,now()) returning *
                 ""","evt_"+UUID.randomUUID(),projectId,taskId,type.value(),message,messageEn,toJson(TaskEventResource.of("source_workspace",projectId).toMap()),payload);
         var event=row.into(TASK_EVENTS);
         var metadata=taskId==null?TaskEventMetadata.empty():metadataForTask(taskId);
-        return TaskEventView.from(event,metadata.taskType(),"assets",TaskEventResource.of("source_workspace",projectId),List.of("sourceWorkspace","readiness"))
+        return TaskEventView.from(event,metadata.taskType(),"assets",TaskEventResource.of("source_workspace",projectId),List.of("sourceWorkspace","readiness","validationContext","overview","latest"))
                 .withSource(source,messageEn);
     }
 

@@ -143,6 +143,11 @@ class OptimizationCycleControllerTests {
     static class TestSecurityConfig {
 
         @Bean
+        cn.rvport.backend.source.validation.ValidationSourceResolver validationSourceResolver() {
+            return mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        }
+
+        @Bean
         OptimizationCycleController optimizationCycleController(OptimizationCycleService optimizationCycleService) {
             return new OptimizationCycleController(optimizationCycleService);
         }

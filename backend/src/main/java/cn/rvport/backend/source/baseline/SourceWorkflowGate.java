@@ -34,7 +34,7 @@ public final class SourceWorkflowGate {
                     error.getMessage(),(String)error.details().get("messageEn"),stage.optional(),assets?null:false);
         }).toList();
         var unavailable=cn.rvport.backend.report.review.CurrentFixListResolver.forWorkspace(workflow.currentFixList(),source);
-        return new ProjectOverviewResponse.WorkflowResponse("assets",stages,unavailable,null);
+        return new ProjectOverviewResponse.WorkflowResponse("assets",stages,unavailable,null,workflow.validationContext());
     }
 
     private static boolean ownEditing(ProjectOverviewResponse.WorkflowStageResponse stage) {
@@ -60,6 +60,6 @@ public final class SourceWorkflowGate {
                     stage.analysisStatus(),stage.analysisComplete(),message,english,stage.optional(),false);
         }).toList();
         return new ProjectOverviewResponse.WorkflowResponse(migrating?ProjectWorkflowStatusService.AI_MIGRATION:ProjectWorkflowStatusService.MANUAL,
-                stages,workflow.currentFixList(),workflow.reportReview());
+                stages,workflow.currentFixList(),workflow.reportReview(),workflow.validationContext());
     }
 }
