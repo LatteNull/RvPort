@@ -48,6 +48,32 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class StageReadinessServiceTests {
+    @Test void validationReadinessUsesRepairSnapshotWithoutChangingAnalysisContext() {
+        UUID project=UUID.randomUUID(),baseline=UUID.randomUUID(),repair=UUID.randomUUID();
+        var analysis=new ProjectContextSnapshot(baseline,1L);when(contextService.snapshot(project)).thenReturn(analysis);
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project,1));
+        when(sourceRepository.findActive(project)).thenReturn(Optional.of(source(project,baseline)));
+        var resolver=mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);var service=service();
+        ReflectionTestUtils.setField(service,"validationSources",resolver);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,repair,"commit","tree","MANUAL_REPAIR",UUID.randomUUID(),null,null,
+                "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of());
+        for(boolean ready:List.of(true,false)) {
+            when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,ready,
+                    ready?"VALIDATION_SOURCE_READY":"SOURCE_WORKSPACE_EDITING",ready?"可验证":"编辑中",ready?"Ready":"Editing"));
+            for(String stage:List.of(StageIds.BUILD,StageIds.TEST,StageIds.OPTIMIZE)) {
+                var response=service.resolve(project,stage);
+                assertThat(response.context().sourceRevisionId()).isEqualTo(repair);assertThat(response.analysisContext()).isEqualTo(analysis);
+                assertThat(response.validationContext().baselineConfirmationRequired()).isTrue();
+                assertThat(response.prerequisites()).anySatisfy(p->{assertThat(p.key()).isEqualTo(StagePrerequisiteKeys.ACTIVE_SOURCE);
+                    assertThat(p.referenceId()).isEqualTo(repair);assertThat(p.status()).isEqualTo(ready?StagePrerequisiteStatus.SATISFIED:StagePrerequisiteStatus.UNAVAILABLE);});
+            }
+        }
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,true,false,
+                "SOURCE_VALIDATION_PUBLICATION_INCOMPLETE","待恢复","Recovery required"));
+        assertThat(service.resolve(project,StageIds.BUILD).context().sourceRevisionId()).isNull();
+        var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,true,"READY","可验证","Ready"));
+        assertThat(json.path("sourceRevisionId").asText()).isEqualTo(repair.toString());assertThat(json.has("source")).isFalse();
+    }
     @Test void specializedReadinessUsesTheSameArchitectureProfileGuardWithoutCapturingSource() {
         UUID project=UUID.randomUUID(), revision=UUID.randomUUID();
         when(contextService.snapshot(project)).thenReturn(new ProjectContextSnapshot(revision,1L));
@@ -758,13 +784,33 @@ class StageReadinessServiceTests {
                 null, null, null, null, List.of(), null, null);
     }
 
+    @Test void testReadinessRequiresExactCurrentValidationPairEvenWhenRevisionMatches() {
+        UUID project=UUID.randomUUID(),revision=UUID.randomUUID(),left=UUID.randomUUID(),right=UUID.randomUUID();
+        var service=service();var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        ReflectionTestUtils.setField(service,"validationSources",resolver);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,revision,"commit","tree","MANUAL_REPAIR",UUID.randomUUID(),null,null,"a".repeat(64),
+                cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,4,List.of());
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,true,"READY","就绪","Ready"));
+        when(runtimeEnvironmentService.summary(project)).thenReturn(runtime(project,4L,left,true,right,true));
+        var a=cn.rvport.backend.testfixture.ValidationFixtures.withSnapshot(buildRun(project,revision,left,TaskStatus.SUCCEEDED,OffsetDateTime.now()),snapshot);
+        var b=cn.rvport.backend.testfixture.ValidationFixtures.withSnapshot(buildRun(project,revision,right,TaskStatus.SUCCEEDED,OffsetDateTime.now()),snapshot);
+        when(buildValidationRepository.findLatest(project,revision,left,4L,BuildValidationScope.BOTH)).thenReturn(Optional.of(a));
+        when(buildValidationRepository.findLatest(project,revision,right,4L,BuildValidationScope.BOTH)).thenReturn(Optional.of(b));
+        List<StagePrerequisiteResponse> ready=ReflectionTestUtils.invokeMethod(service,"test",project,new ProjectContextSnapshot(revision,4L));
+        assertThat(ready.getFirst().status()).isEqualTo(StagePrerequisiteStatus.SATISFIED);
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,false,false,"MISSING","缺失","Missing"));
+        List<StagePrerequisiteResponse> stale=ReflectionTestUtils.invokeMethod(service,"test",project,new ProjectContextSnapshot(revision,4L));
+        assertThat(stale.getFirst().reasonCode()).isEqualTo("BUILD_VALIDATION_MISSING");
+    }
+
     private BuildValidationRunView buildRun(UUID projectId, UUID revisionId, UUID environmentId,
                                              TaskStatus status, OffsetDateTime createdAt) {
         return new BuildValidationRunView(
                 UUID.randomUUID(), projectId, UUID.randomUUID(), revisionId, environmentId,
-                BuildValidationScope.BOTH, null, 4L, UUID.randomUUID(), "hash", "make", "/tmp/source",
+                BuildValidationScope.BOTH, UUID.randomUUID(), 4L, UUID.randomUUID(), "hash", "make", "/tmp/source",
                 60, status == TaskStatus.SUCCEEDED ? 0 : null, status, null, null, null, null,
-                null, null, createdAt, java.util.Map.of(), java.util.Map.of("buildBatchId", revisionId.toString())
+                null, null, createdAt, java.util.Map.of(), java.util.Map.of("buildBatchId", revisionId.toString(),
+                        "validationSource",java.util.Map.of("mode","CURRENT","sourceIdentity",revisionId.toString()))
         );
     }
 

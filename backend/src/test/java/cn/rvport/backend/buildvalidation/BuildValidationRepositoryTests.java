@@ -226,6 +226,27 @@ class BuildValidationRepositoryTests {
         }
     }
 
+    @Test void currentListMergesBaselineSourceBuildsWithExactValidationSnapshotUsingSqlPaging() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            var repository=new BuildValidationRepository(database.dsl(),new ObjectMapper());
+            var validation=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(PROJECT_ID,REVISION_ID,"commit","tree","AI_REPAIR",UUID.randomUUID(),UUID.randomUUID(),1L,
+                    "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,4,java.util.List.of());
+            var query=new BuildValidationListRequest(2,10,null,null,null,null,null,null,null);
+            for(boolean missing:java.util.List.of(false,true)) {
+                database.enqueueResult(database.result(new Field<?>[]{DSL.count()},new Object[]{2L}));
+                database.enqueueResult(database.result(fieldsWithInputSnapshot()));
+                assertThat(repository.countCurrent(PROJECT_ID,query,missing?null:UUID.randomUUID(),missing?null:validation,4)).isEqualTo(2);
+                assertThat(repository.listCurrent(PROJECT_ID,query,missing?null:UUID.randomUUID(),missing?null:validation,4)).isEmpty();
+                assertThat(database.lastExecution().normalizedSql()).contains("offset","fetch next","environment_config_version");
+                if(!missing)assertThat(database.lastExecution().normalizedSql()).contains("validationSource","jsonb"," or ");
+            }
+            var input=JSONB.valueOf("{\"validationSource\":{\"mode\":\"CURRENT\"},\"buildBatchId\":\""+UUID.randomUUID()+"\"}");
+            database.enqueueResult(joined(database,record("BOTH",JSONB.valueOf("{\"validationSource\":\"forged\"}")),input));
+            assertThat(repository.findById(ID).orElseThrow().buildFacts().get("validationSource")).isEqualTo(java.util.Map.of("mode","CURRENT"));
+            database.verifyComplete();
+        }
+    }
+
     private static BuildRunsRecord record(String scope, JSONB facts) {
         BuildRunsRecord record = new BuildRunsRecord();
         record.setId(ID);

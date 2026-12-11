@@ -491,6 +491,63 @@ class SourceDeployExecutorTests {
         verify(sourceDeployRepository, never()).markRunning(any());
     }
 
+    @Test void repairDeploymentUsesIsolatedDirectoryAndOnlyReusesItsOwnVerifiedMarker() throws Exception {
+        var f=prepareDeployment();var r=f.request();UUID build=UUID.randomUUID();
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(r.projectId(),r.sourceRevisionId(),"commit","tree","MANUAL_REPAIR",UUID.randomUUID(),null,null,
+                "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,3,
+                java.util.List.of(new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(r.environmentId(),"TARGET",f.environment().configVersion())));
+        String path="/workspace/rvport-validations/"+r.sourceRevisionId()+"/"+build;
+        var request=new SourceDeployExecutionRequest(r.projectId(),r.taskId(),null,r.sourceRevisionId(),r.environmentId(),3L,null,false,60,build,snapshot);
+        var pending=copyRun(f.run(),r.projectId(),r.taskId(),r.sourceRevisionId(),r.environmentId(),3L,path,TaskStatus.PENDING);
+        when(sourceDeployRepository.createPending(any(),eq(r.projectId()),eq(r.taskId()),eq(r.sourceRevisionId()),eq(r.environmentId()),eq(3L),eq(path),eq(false))).thenReturn(pending);
+        when(sourceDeployRepository.findById(pending.id())).thenReturn(Optional.of(pending));
+        var deployments=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationDeploymentRepository.class);
+        var verifier=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSnapshotVerifier.class);
+        var executor=executor();ReflectionTestUtils.setField(executor,"validationDeployments",deployments);
+        ReflectionTestUtils.setField(executor,"validationVerifier",verifier);
+        when(sshClientAdapter.execute(any())).thenReturn(new SshCommandResult(0,"ok","",Duration.ZERO));
+        assertThat(executor.ensureDeployed(request,context).remotePath()).isEqualTo(path);
+        verify(deployments).bind(pending.id(),build,snapshot.sourceIdentity());verify(deployments).requireUnused(build);
+        verify(verifier).verify(snapshot,tempDir);
+        var command=org.mockito.ArgumentCaptor.forClass(SshCommandRequest.class);verify(sshClientAdapter).execute(command.capture());
+        assertThat(command.getValue().command()).contains(path,".rvport-validation-marker",snapshot.sourceIdentity());
+        verify(sourceDeployRepository,never()).findLatestSucceeded(any(),any(),any(),org.mockito.ArgumentMatchers.anyLong());
+        var succeeded=copyRun(pending,r.projectId(),r.taskId(),r.sourceRevisionId(),r.environmentId(),3L,path,TaskStatus.SUCCEEDED);
+        when(sourceDeployRepository.findByTaskId(r.taskId())).thenReturn(Optional.of(succeeded));
+        assertThat(executor.ensureDeployed(request,context)).isEqualTo(succeeded);
+        verify(deployments,org.mockito.Mockito.times(2)).requireBinding(pending.id(),build,snapshot.sourceIdentity());
+        when(sshClientAdapter.execute(any())).thenReturn(new SshCommandResult(1,"","bad marker",Duration.ZERO));
+        assertThatThrownBy(()->executor.ensureDeployed(request,context)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        verify(sourceDeployRepository).markRunning(pending.id());
+        when(sourceDeployRepository.findByTaskId(r.taskId())).thenReturn(Optional.of(pending));
+        org.mockito.Mockito.doThrow(cn.rvport.backend.source.validation.ValidationSourceErrors.incomplete()).when(verifier).verify(snapshot,tempDir);
+        assertThatThrownBy(()->executor.ensureDeployed(request,context)).isInstanceOf(TaskExecutionException.class);
+        verify(sourceDeployRepository).markFinished(eq(pending.id()),eq(TaskStatus.FAILED),eq(null),eq(null),eq(null),any());
+    }
+
+    @Test void candidateRejectsWrongTaskSourceAndEnvironmentAndRecordsContentFailure() throws Exception {
+        var f=prepareDeployment();var r=f.request();UUID build=UUID.randomUUID();
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(r.projectId(),r.sourceRevisionId(),"commit","tree","MANUAL_REPAIR",UUID.randomUUID(),null,null,
+                "a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,3,
+                java.util.List.of(new cn.rvport.backend.source.validation.ValidationSourceSnapshot.Environment(r.environmentId(),"TARGET",f.environment().configVersion())));
+        var executor=executor();
+        for(String field:java.util.List.of("projectId","sourceRevisionId","environments")) {
+            var data=mapper.convertValue(snapshot,new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
+            data.put(field,field.equals("environments")?java.util.List.of():UUID.randomUUID());
+            var bad=mapper.convertValue(data,cn.rvport.backend.source.validation.ValidationSourceSnapshot.class);
+            var request=new SourceDeployExecutionRequest(r.projectId(),r.taskId(),null,r.sourceRevisionId(),r.environmentId(),3L,null,false,60,build,bad);
+            assertThatThrownBy(()->executor.ensureDeployed(request,context)).isInstanceOf(cn.rvport.backend.common.error.ApiException.class);
+        }
+        var missingBuild=new SourceDeployExecutionRequest(r.projectId(),r.taskId(),null,r.sourceRevisionId(),r.environmentId(),3L,null,false,60,null,snapshot);
+        assertThatThrownBy(()->executor.ensureDeployed(missingBuild,context)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        var wrongTask=new TaskView(r.taskId(),r.projectId(),"SOURCE_DEPLOY",TaskStatus.RUNNING,0,null,null,null,null,null,null,60,null,null,0);
+        when(context.task()).thenReturn(wrongTask);
+        var request=new SourceDeployExecutionRequest(r.projectId(),r.taskId(),null,r.sourceRevisionId(),r.environmentId(),3L,null,false,60,build,snapshot);
+        assertThatThrownBy(()->executor.ensureDeployed(request,context)).extracting("code").isEqualTo("BUILD_VALIDATION_IDENTITY_UNAVAILABLE");
+        verifyNoInteractions(sshClientAdapter);
+    }
+
     private SourceDeployRunView copyRun(SourceDeployRunView original, UUID project, UUID task, UUID source,
             UUID environment, Long version, String path, TaskStatus status) {
         return new SourceDeployRunView(original.id(), project, task, source, environment, version, path,

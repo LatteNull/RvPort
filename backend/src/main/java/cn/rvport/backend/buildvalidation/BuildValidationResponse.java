@@ -41,7 +41,10 @@ public record BuildValidationResponse(
         Map<String, Object> compileDatabase,
         Map<String, Object> bitcode,
         SourceRevisionResponse sourceRevision,
-        SourceDeployEnvironmentSummary environment
+        SourceDeployEnvironmentSummary environment,
+        Map<String,Object> validationContext,
+        String sourceSelectionMode,
+        String buildBatchId
 ) {
     public static BuildValidationResponse from(
             BuildValidationRunView view,
@@ -68,9 +71,16 @@ public record BuildValidationResponse(
             String command,
             String commandSummary
     ) {
+        return from(view,sourceRevision,environment,currentEnvironmentConfigVersion,command,commandSummary,sourceRevision!=null && sourceRevision.active());
+    }
+    public static BuildValidationResponse from(BuildValidationRunView view,SourceRevisionResponse sourceRevision,
+            SourceDeployEnvironmentSummary environment,long currentEnvironmentConfigVersion,String command,String commandSummary,boolean currentSourceRevision) {
         boolean isCurrent = view.environmentConfigVersion() != null
                 && Objects.equals(view.environmentConfigVersion(), currentEnvironmentConfigVersion);
-        boolean currentSourceRevision = sourceRevision != null && sourceRevision.active();
+        var validation=view.buildFacts()!=null && view.buildFacts().get("validationSource") instanceof Map<?,?> map?stringKeyMap(map):Map.<String,Object>of();
+        var stale=new ArrayList<>(staleReasons(currentSourceRevision,isCurrent));
+        if(view.buildScope()==BuildValidationScope.BOTH && validation.isEmpty()) stale.add("LEGACY_IDENTITY_UNVERIFIED");
+        if("HISTORY".equals(validation.get("mode"))) stale.add("HISTORY_MODE");
         return new BuildValidationResponse(
                 view.id(),
                 view.projectId(),
@@ -83,7 +93,7 @@ public record BuildValidationResponse(
                 currentEnvironmentConfigVersion,
                 currentSourceRevision,
                 isCurrent,
-                staleReasons(currentSourceRevision, isCurrent),
+                List.copyOf(stale),
                 command,
                 commandSummary,
                 view.workingDirectory(),
@@ -101,7 +111,8 @@ public record BuildValidationResponse(
                 compileDatabase(view.buildFacts()),
                 bitcode(view.buildFacts()),
                 sourceRevision,
-                environment
+                environment,validation,Objects.toString(validation.get("mode"),null),
+                view.buildFacts()==null?null:Objects.toString(view.buildFacts().get("buildBatchId"),null)
         );
     }
 

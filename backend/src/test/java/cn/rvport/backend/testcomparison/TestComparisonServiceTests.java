@@ -57,6 +57,44 @@ class TestComparisonServiceTests {
                 storedArtifactService, archiveCandidateRegistrar);
     }
 
+    @Test void repairedTestPairsRejectMixedSourceBatchDeploymentAndHistoryModes() {
+        UUID project=UUID.randomUUID(),batch=UUID.randomUUID();
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var a=testRun(project,batch,TestBatchRole.SOURCE,TaskStatus.SUCCEEDED);
+        var b=testRun(project,batch,TestBatchRole.TARGET,TaskStatus.SUCCEEDED);
+        var left=mapper.convertValue(a,new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
+        var right=mapper.convertValue(b,new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
+        right.put("sourceRevisionId",a.sourceRevisionId());
+        var identity=Map.of("sourceIdentity","same","mode","CURRENT");
+        var facts=Map.<String,Object>of("validationSource",identity,"buildBatchId",UUID.randomUUID().toString(),"sourceDeploymentId",UUID.randomUUID().toString());
+        left.put("validationFacts",facts);right.put("validationFacts",facts);
+        var source=mapper.convertValue(left,AutomatedTestRunView.class);var target=mapper.convertValue(right,AutomatedTestRunView.class);
+        assertThat((Boolean)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"compatibleValidation",source,target)).isTrue();
+        for(String field:List.of("projectId","sourceRevisionId","environmentId","buildRunId")) {
+            var broken=new java.util.LinkedHashMap<>(right);
+            broken.put(field,field.equals("environmentId")?source.environmentId():field.equals("buildRunId")?source.buildRunId():UUID.randomUUID());
+            assertThat((Boolean)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"compatibleValidation",source,mapper.convertValue(broken,AutomatedTestRunView.class))).as(field).isFalse();
+        }
+        for(String field:List.of("validationSource","buildBatchId","sourceDeploymentId")) {
+            var incomplete=new java.util.LinkedHashMap<>(facts);incomplete.remove(field);
+            for(boolean breakLeft:List.of(false,true)) {
+                var broken=new java.util.LinkedHashMap<>(breakLeft?left:right);broken.put("validationFacts",incomplete);
+                assertThat((Boolean)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"compatibleValidation",
+                        breakLeft?mapper.convertValue(broken,AutomatedTestRunView.class):source,
+                        breakLeft?target:mapper.convertValue(broken,AutomatedTestRunView.class))).as(field).isFalse();
+            }
+        }
+        for(Map<String,Object> mixed:List.of(Map.<String,Object>of("validationSource",Map.of("sourceIdentity","same","mode","HISTORY"),"buildBatchId",facts.get("buildBatchId")),
+                Map.<String,Object>of("validationSource",identity,"buildBatchId","different"),Map.<String,Object>of())) {
+            right.put("validationFacts",mixed);var invalid=mapper.convertValue(right,AutomatedTestRunView.class);
+            assertThat((Boolean)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"compatibleValidation",source,invalid)).isFalse();
+            when(automatedTestRepository.findById(source.id())).thenReturn(Optional.of(source));
+            when(automatedTestRepository.findBatchPeer(source,TestBatchRole.TARGET)).thenReturn(Optional.of(invalid));
+            service.onAutomatedTestFinished(source.id());
+        }
+        org.mockito.Mockito.verifyNoInteractions(repository,agentRuntime,taskService);
+    }
+
     @Test
     void finishedBatchDispatchesComparisonWhenBothSidesAreTerminal() {
         UUID projectId = UUID.randomUUID();

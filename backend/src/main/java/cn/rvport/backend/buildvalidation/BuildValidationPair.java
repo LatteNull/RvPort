@@ -16,10 +16,22 @@ public final class BuildValidationPair {
     }
 
     public static boolean succeeded(BuildValidationRunView source, BuildValidationRunView target) {
+        return succeeded(source,target,cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT);
+    }
+
+    public static boolean succeeded(BuildValidationRunView source, BuildValidationRunView target,
+            cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode mode) {
         if (source == null || target == null || source.id().equals(target.id())
                 || Objects.equals(source.environmentId(), target.environmentId())
+                || !Objects.equals(source.projectId(),target.projectId()) || !Objects.equals(source.sourceRevisionId(),target.sourceRevisionId())
+                || !Objects.equals(source.environmentConfigVersion(),target.environmentConfigVersion())
+                || source.buildScope()!=BuildValidationScope.BOTH || target.buildScope()!=BuildValidationScope.BOTH
                 || source.status() != TaskStatus.SUCCEEDED || target.status() != TaskStatus.SUCCEEDED) return false;
         Object batch = source.buildFacts().get("buildBatchId");
+        Object identity=source.buildFacts().get("validationSource");
+        if(!(identity instanceof java.util.Map<?,?> snapshot) || !mode.name().equals(snapshot.get("mode"))
+                || snapshot.get("sourceIdentity")==null || !identity.equals(target.buildFacts().get("validationSource"))
+                || source.sourceDeployRunId()==null || target.sourceDeployRunId()==null) return false;
         return batch instanceof String id && id.matches("[0-9a-fA-F-]{36}")
                 && batch.equals(target.buildFacts().get("buildBatchId"))
                 && Objects.equals(source.scriptSha256(), target.scriptSha256()) && source.scriptSha256() != null;

@@ -60,7 +60,8 @@ public class OptimizationEvidenceRepository {
     private Condition context(UUID project, UUID source, long version, UUID sourceEnv, UUID targetEnv) {
         return TEST_RUNS.PROJECT_ID.eq(project).and(TEST_RUNS.SOURCE_REVISION_ID.eq(source))
                 .and(TEST_RUNS.ENVIRONMENT_CONFIG_VERSION.eq(version))
-                .and(TEST_RUNS.ENVIRONMENT_ID.in(sourceEnv, targetEnv));
+                .and(TEST_RUNS.ENVIRONMENT_ID.in(sourceEnv, targetEnv))
+                .and(DSL.condition("tasks.input_snapshot->'validationSource'->>'mode'='CURRENT'"));
     }
 
     private Field<Integer> activeFirst(Field<String> status) {

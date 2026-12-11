@@ -37,7 +37,13 @@ public record AutomatedTestResponse(
         String comparisonUnavailableCode,
         String comparisonUnavailableMessage,
         OffsetDateTime startedAt,
-        OffsetDateTime finishedAt
+        OffsetDateTime finishedAt,
+        Map<String,Object> validationContext,
+        String sourceSelectionMode,
+        String buildBatchId,
+        String sourceDeploymentId,
+        String buildRoot,
+        List<String> identityWarnings
 ) {
     public static AutomatedTestResponse from(AutomatedTestRunView view) {
         return from(view, 0L);
@@ -81,7 +87,16 @@ public record AutomatedTestResponse(
                 comparison == null ? null : comparison.unavailableCode(),
                 comparison == null ? null : comparison.unavailableMessage(),
                 view.startedAt(),
-                view.finishedAt()
+                view.finishedAt(),validation(view),java.util.Objects.toString(validation(view).get("mode"),null),
+                java.util.Objects.toString(view.validationFacts().get("buildBatchId"),null),
+                java.util.Objects.toString(view.validationFacts().get("sourceDeploymentId"),null),
+                java.util.Objects.toString(view.validationFacts().get("buildRoot"),null),
+                validation(view).isEmpty()?List.of("LEGACY_IDENTITY_UNVERIFIED"):
+                    "HISTORY".equals(validation(view).get("mode"))?List.of("HISTORY_MODE"):List.of()
         );
+    }
+    private static Map<String,Object> validation(AutomatedTestRunView view) {
+        if(!(view.validationFacts().get("validationSource") instanceof Map<?,?> values)) return Map.of();
+        var result=new java.util.LinkedHashMap<String,Object>();values.forEach((key,value)->result.put(String.valueOf(key),value));return result;
     }
 }

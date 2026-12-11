@@ -19,13 +19,16 @@ class TaskEventRepositoryTests {
     @Test void sourceEventsPersistBilingualPayloadAndReplaySameSourceIdentity() throws Exception {
         try(var database=new JooqMockDatabase()) {
             var repository=new TaskEventRepository(database.dsl(),new ObjectMapper());
-            var record=eventRecord(JSONB.valueOf("{\"type\":\"source_workspace\",\"id\":\""+TestDataFixtures.PROJECT_ID+"\"}"),JSONB.valueOf("[\"sourceWorkspace\",\"readiness\"]"));
+            var record=eventRecord(JSONB.valueOf("{\"type\":\"source_workspace\",\"id\":\""+TestDataFixtures.PROJECT_ID+"\"}"),JSONB.valueOf("[\"sourceWorkspace\",\"readiness\",\"validationContext\",\"overview\",\"latest\"]"));
             record.setTaskId(null);record.setStatus(null);record.setStageId("assets");record.setEventType(TaskEventType.SOURCE_COMMIT_UPDATED.value());
             var source=java.util.Map.<String,Object>of("workspaceVersion",2,"headCommit","a".repeat(40));
             database.enqueueRecord(record);
             var appended=repository.appendSource(TestDataFixtures.PROJECT_ID,null,TaskEventType.SOURCE_COMMIT_UPDATED,source,"源码已更新","Source updated");
             assertThat(appended.source()).isEqualTo(source);assertThat(appended.messageEn()).isEqualTo("Source updated");
             assertThat(appended.taskId()).isNull();assertThat(database.lastExecution().bindings()).contains("Source updated");
+            assertThat(appended.changedFields()).containsExactly("sourceWorkspace","readiness","validationContext","overview","latest");
+            assertThat(database.lastExecution().sql())
+                    .contains("'[\"sourceWorkspace\",\"readiness\",\"validationContext\",\"overview\",\"latest\"]'");
             var joined=joinedEvent(database,record,new Object[]{null,null,null,null,null,null});
             var fields=joined.fields();
             var values=joined.getFirst().intoArray();
@@ -34,6 +37,7 @@ class TaskEventRepositoryTests {
             var replay=repository.listAfter(TestDataFixtures.PROJECT_ID,0,10).getFirst();
             assertThat(replay.source()).isEqualTo(appended.source());assertThat(replay.messageEn()).isEqualTo(appended.messageEn());
             assertThat(replay.resource()).isEqualTo(appended.resource());
+            assertThat(replay.changedFields()).isEqualTo(appended.changedFields());
             org.assertj.core.api.Assertions.assertThatThrownBy(()->repository.appendSource(TestDataFixtures.PROJECT_ID,null,TaskEventType.PROGRESS,source,"x","x"))
                     .hasMessage("SOURCE_EVENT_TYPE_INVALID");
             database.verifyComplete();

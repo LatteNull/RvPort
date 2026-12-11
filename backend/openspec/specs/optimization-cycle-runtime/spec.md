@@ -7,6 +7,8 @@
 ### Requirement: 优化轮次必须按源码版本落库
 系统 SHALL 使用优化轮次记录表达项目多轮优化边界，每个优化轮次 SHALL 绑定一个项目和一个源码版本。
 
+完整发布但未确认的修复源码 SHALL 在首次接受 BOTH 构建的写事务中创建或复用所属 revision 轮次；后续确认同 revision 继续复用，读取不得创建轮次。
+
 #### Scenario: 首次源码版本创建优化轮次
 - **WHEN** 项目首次成功激活源码版本
 - **THEN** 后端 SHALL 创建该项目的第一个优化轮次
@@ -27,9 +29,11 @@
 ### Requirement: 优化轮次只做数据聚合展示
 优化轮次运行时 SHALL 聚合前序节点事实并计算当前验证链是否满足，MUST NOT 将验证链满足等同于业务优化收敛，也 MUST NOT 自动触发下游任务。
 
+验证上下文与分析基线不同时 SHALL 分别表达来源；旧基线报告和确认清单不得伪装为候选当前报告。候选没有对应报告时保留空值和来源事实，不复制旧输入。
+
 #### Scenario: 聚合当前轮次结果
 - **WHEN** 用户查询当前优化概览
-- **THEN** 后端 SHALL 返回当前 active 源码版本对应的优化轮次
+- **THEN** 后端 SHALL 返回当前 validationContext 源码版本对应的优化轮次
 - **AND** 响应 SHALL 聚合该轮次相关迁移输入、报告、复检、源码部署、构建、测试和测试结果比较摘要
 - **AND** 构建、测试和比较的当前有效摘要 SHALL 基于同一 Context 和关联链计算，并区分原始历史事实
 - **AND** 响应 MUST NOT 返回完整日志、完整报告正文、完整 agent 输入、明文凭据或服务器真实路径
@@ -87,10 +91,12 @@
 ### Requirement: 优化闭环必须提供 latest
 优化闭环领域 SHALL 提供当前 Context 下的 latest 接口，用于展示当前优化轮次、有效验证事实和后续动作摘要。轮次的新鲜度 SHALL 表达源码归属，子执行有效性 SHALL 单独表达，`CURRENT` MUST NOT 表示验证已经完成。
 
+领域 context SHALL 使用验证目标并额外返回 analysisContext、validationContext。新候选尚无轮次时 SHALL 返回 EMPTY 和目标上下文，不能将旧基线轮次标为 CURRENT。
+
 #### Scenario: 查询优化闭环 latest
 - **WHEN** 已登录用户调用 `GET /api/projects/{projectId}/optimization-cycles/latest`
 - **THEN** 后端 SHALL 返回统一 latest 外壳
-- **AND** `result` SHALL 包含当前源码版本下最新优化轮次、各节点结果聚合、验证事实和 `nextAction`
+- **AND** `result` SHALL 包含当前 validationContext 源码版本下最新优化轮次、各节点结果聚合、验证事实和 `nextAction`
 - **AND** 优化轮次没有独立执行任务时 `execution` SHALL 为 `null`
 - **AND** 当前轮次未完成构建或测试时 SHALL 仍可为 `CURRENT`，但 MUST NOT 推荐归档
 
@@ -100,8 +106,8 @@
 - **AND** latest SHALL 返回 `freshness=STALE` 并保留历史轮次只读事实
 - **AND** 历史结果 MUST NOT 驱动当前 workflow 完成或当前归档建议
 
-#### Scenario: 无 active 源码时读取历史
-- **WHEN** 项目没有 active 源码但存在历史轮次
+#### Scenario: 无验证目标时读取历史
+- **WHEN** 项目没有可用验证目标但存在历史轮次
 - **THEN** latest SHALL 显式进入历史查询并返回 `STALE`
 - **AND** 后端 MUST NOT 因源码参数为空而省略当前查询过滤并返回 `CURRENT`
 
@@ -117,7 +123,9 @@
 - **AND** 当前有效摘要 MUST NOT 展示旧验证链为已通过
 
 ### Requirement: 优化闭环完成必须由完整当前验证链证明
-系统 SHALL 仅在当前源码和环境的双端 `BOTH` 构建、绑定这些构建的同批次双端测试均成功，且精确绑定这两条测试的比较执行成功并得出 `EQUIVALENT` 时将优化闭环标为 `DONE`。
+系统 SHALL 仅在当前 validationContext 源码身份和环境的双端 `BOTH` 构建、绑定这些构建的同批次双端测试均成功，且精确绑定这两条测试的比较执行成功并得出 `EQUIVALENT` 时将优化闭环标为 `DONE`。
+
+修复候选验证完成不等于分析基线已确认或已有报告有效，MUST NOT 自动确认或归档。所选链 SHALL 排除 HISTORY 和身份未验证旧运行，且按 sourceIdentity/buildBatch/精确部署与测试引用一致判断。
 
 #### Scenario: 上传源码后轮次已经存在
 - **WHEN** 环境和源码已准备且轮次已创建，但未完成当前双端构建
@@ -132,7 +140,7 @@
 #### Scenario: 全部当前证据通过
 - **WHEN** 两侧选中 BOTH 构建成功，两侧测试正确关联各自构建且属于同一批次并成功，精确输入比较成功且为 EQUIVALENT
 - **THEN** 优化闭环 SHALL 为 `DONE`
-- **AND** 当前兼容摘要 SHALL 满足已有前端的构建成功、测试成功、比较 EQUIVALENT 判定，后续动作为归档入口
+- **AND** 当前兼容摘要 SHALL 满足已有前端的构建成功、测试成功、比较 EQUIVALENT 判定，后续动作在基线已确认时为既有归档入口，基线未确认时为 assets 确认入口
 - **AND** 后端 MUST NOT 因该读取写入收敛结论或改变轮次生命周期
 
 #### Scenario: 比较尚未完成或不通过
@@ -148,6 +156,8 @@
 
 ### Requirement: 有效验证记录必须按关联和活动优先规则选择
 后端 SHALL 使用统一的确定性选择规则，校验项目、源码、环境 ID/配置版本、构建范围、构建引用、测试批次与角色、比较两侧测试引用；MUST NOT 通过先筛选成功记录或跨批次拼接制造完整验证链。
+
+关联校验 SHALL 额外包含验证 sourceIdentity、模式、双端 buildBatch 和实际部署归属；同 revision 但不同构建产物不能拼成当前成功链。
 
 #### Scenario: 活动执行优先
 - **WHEN** 同一当前候选范围内同时存在活动执行和历史终态
@@ -241,3 +251,18 @@
 #### Scenario: 仅单侧或历史成功
 - **WHEN** 只有一侧构建成功，或测试/比较不匹配当前有效双端构建
 - **THEN** SHALL 阻止以这些结果认定闭环完成，readiness、overview、latest 与执行使用同一判定。
+
+### Requirement: 修复验证聚合必须保持发布与构建产物关联
+优化验证链 SHALL 使用统一 validationContext，并校验模式、sourceIdentity、buildBatch、部署、测试批次和精确比较引用。仅相同源码或相同 tree 不足以复用其他发布或构建的成功结果。
+
+#### Scenario: 候选尚未有轮次
+- **WHEN** 当前修复候选 B 尚未触发构建
+- **THEN** latest SHALL 返回 EMPTY 或明确空的候选结果并携带 B 上下文，不创建轮次、不把基线 A 轮次当当前
+
+#### Scenario: 基线确认不重复创建
+- **WHEN** B 已通过构建写事务建立轮次，随后确认 B
+- **THEN** SHALL 复用同 revision 轮次和验证身份，不重复计数、不重写旧报告或迁移输入
+
+#### Scenario: 历史或不同构建混合
+- **WHEN** 候选验证聚合中存在 HISTORY 记录、混合 buildBatch 或错误测试引用
+- **THEN** SHALL 判为不满足当前链，不能拼出 EQUIVALENT/DONE

@@ -33,6 +33,7 @@ class TaskRetryPolicyTests {
     @Test
     void analysisProtocolAndBudgetFailuresAreNotRetried() {
         assertThat(policy.shouldRetry(TaskErrorCode.ANALYSIS_NON_RETRYABLE)).isFalse();
+        assertThat(policy.shouldRetry(TaskErrorCode.RESOURCE_STALE)).isFalse();
     }
 
     @Test

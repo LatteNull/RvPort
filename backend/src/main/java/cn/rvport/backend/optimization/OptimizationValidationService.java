@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class OptimizationValidationService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
     private final BuildValidationRepository builds;
     private final OptimizationEvidenceRepository evidence;
 
@@ -38,9 +40,11 @@ public class OptimizationValidationService {
             return OptimizationValidation.unavailable("OPTIMIZATION_ENVIRONMENT_MISSING", "当前运行环境未准备", "Current runtime environments are missing");
         }
         var source = builds.findLatest(project, context.sourceRevisionId(), runtime.sourceEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH).orElse(null);
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(project).source())).orElse(null);
         var target = builds.findLatest(project, context.sourceRevisionId(), runtime.targetEnvironment().id(),
-                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH).orElse(null);
+                context.runtimeEnvironmentVersion(), BuildValidationScope.BOTH)
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(project).source())).orElse(null);
         var build = pair(run(source), run(target));
         var empty = StageRunSummary.empty();
         if (!"SUCCEEDED".equals(build.latestStatus())) {
@@ -114,6 +118,10 @@ public class OptimizationValidationService {
                 zh = "当前双端验证已通过";
                 en = "Current paired validation passed";
                 action = "archive";
+                if(validationSources!=null && source!=null && validationSources.current(source.projectId()).baselineConfirmationRequired()) {
+                    action="assets";zh="当前修复验证已通过，请手动确认分析基线";
+                    en="Repair validation passed; manually confirm the analysis baseline";
+                }
             } else {
                 status = WorkflowStageStatus.BLOCKED;
                 reason += "_NOT_PASSED";

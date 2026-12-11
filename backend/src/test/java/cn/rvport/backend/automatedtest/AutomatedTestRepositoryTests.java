@@ -164,6 +164,24 @@ class AutomatedTestRepositoryTests {
         }
     }
 
+    @Test void validationMetadataIsWhitelistedAndCorruptLegacyInputRemainsReadable() throws Exception {
+        try(var database=new JooqMockDatabase()) {
+            var repository=new AutomatedTestRepository(database.dsl(),new ObjectMapper());
+            var fields=fieldsWithEnvironmentName();var record=record(TestBatchRole.SOURCE,null);
+            for(String json:List.of("{\"validationSource\":{\"mode\":\"CURRENT\"},\"buildBatchId\":\"batch\",\"buildRoot\":\"/build\",\"sourceDeploymentId\":\"deploy\",\"environmentVariables\":{\"SECRET\":\"hidden\"}}","{}","{","null")) {
+                Object[] values=new Object[fields.length];
+                for(int index=0;index<TEST_RUNS.fields().length;index++)values[index]=record.get(TEST_RUNS.fields()[index]);
+                values[fields.length-2]="source";values[fields.length-1]=JSONB.valueOf(json);
+                database.enqueueResult(database.result(fields,values));
+                var result=repository.findById(ID).orElseThrow();
+                assertThat(result.validationFacts()).doesNotContainKeys("environmentVariables","SECRET");
+                if(json.contains("buildRoot"))assertThat(result.validationFacts()).containsEntry("buildRoot","/build").hasSize(4);
+                else assertThat(result.validationFacts()).isEmpty();
+            }
+            database.verifyComplete();
+        }
+    }
+
     private static TestRunsRecord record(TestBatchRole role, JSONB artifacts) {
         TestRunsRecord record = new TestRunsRecord();
         record.setId(ID); record.setProjectId(PROJECT_ID); record.setTaskId(TASK_ID); record.setBuildRunId(BUILD_ID);
@@ -184,13 +202,14 @@ class AutomatedTestRepositoryTests {
         Field<?>[] fields = fieldsWithEnvironmentName();
         Object[] values = new Object[fields.length];
         for (int index = 0; index < TEST_RUNS.fields().length; index++) values[index] = record.get(TEST_RUNS.fields()[index]);
-        values[values.length - 1] = environmentName;
+        values[values.length - 2] = environmentName;
         return database.result(fields, values);
     }
 
     private static Field<?>[] fieldsWithEnvironmentName() {
-        Field<?>[] fields = Arrays.copyOf(TEST_RUNS.fields(), TEST_RUNS.fields().length + 1);
-        fields[fields.length - 1] = ENVIRONMENTS.NAME;
+        Field<?>[] fields = Arrays.copyOf(TEST_RUNS.fields(), TEST_RUNS.fields().length + 2);
+        fields[fields.length - 2] = ENVIRONMENTS.NAME;
+        fields[fields.length - 1] = cn.rvport.backend.jooq.tables.Tasks.TASKS.INPUT_SNAPSHOT;
         return fields;
     }
 }
