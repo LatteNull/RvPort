@@ -30,8 +30,15 @@ public record ProjectOverviewResponse(
             String recommendedStageId,
             List<WorkflowStageResponse> stages,
             cn.rvport.backend.report.review.CurrentFixListResolver.Current currentFixList,
-            cn.rvport.backend.report.review.ReportWorkflowSummary reportReview
+            cn.rvport.backend.report.review.ReportWorkflowSummary reportReview,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            cn.rvport.backend.source.validation.ValidationSourceContext validationContext
     ) {
+        public WorkflowResponse(String recommendedStageId,List<WorkflowStageResponse> stages,
+                cn.rvport.backend.report.review.CurrentFixListResolver.Current currentFixList,
+                cn.rvport.backend.report.review.ReportWorkflowSummary reportReview) {
+            this(recommendedStageId,stages,currentFixList,reportReview,null);
+        }
         public WorkflowResponse(String recommendedStageId,List<WorkflowStageResponse> stages) { this(recommendedStageId,stages,null); }
         public WorkflowResponse(String recommendedStageId,List<WorkflowStageResponse> stages,
                 cn.rvport.backend.report.review.CurrentFixListResolver.Current currentFixList) {

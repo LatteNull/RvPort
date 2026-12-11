@@ -18,6 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** AI 校验与项目发布之间的持久边界；私有结果一旦登记，后续 attempt 只重放发布。 */
 @Service
 public class SourceAiPublicationService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private SourceWorkspaceEvents validationEvents;
     private static final long MAX_PAYLOAD=512L*1024*1024;
     private final SourceWorkspaceRepository workspaces;
     private final SourceRepairRepository sessions;
@@ -153,6 +155,9 @@ public class SourceAiPublicationService {
                         finalResult.projectBaseCommit(),finalResponse.get("commit").toString(),finalResult.runBaseCommit(),finalResult.runResultCommit(),finalResult.sourceTreeHash(),1);
             try {results.complete(fresh,JSONB.valueOf(mapper.writeValueAsString(finalResponse)));}
             catch(IOException ex){throw new java.io.UncheckedIOException(ex);}
+            if(validationEvents!=null && "PUBLISHED".equals(finalResponse.get("status")))
+                validationEvents.workspace(workspace(input.projectId()),context.task().id(),null,
+                        "AI 修复发布关联已完成，可验证修复源码","AI repair publication is linked; repaired source can be validated");
             return null;
         }));
         return response;

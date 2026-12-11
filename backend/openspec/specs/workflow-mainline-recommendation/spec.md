@@ -125,6 +125,8 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 ### Requirement: 推荐接口必须兼容现有阶段事实并提供明确联调依据
 系统 SHALL 保留 stage ID、展示顺序、status 枚举、canStart、optional 和 currentFixList 的字段结构，继续提供 reportReview 摘要。status SHALL 表达当前输入下的阶段事实，历史任务成功 SHALL 在任务和历史详情中保留，不能覆盖源码门禁。对接文档 SHALL 要求消费服务端推荐，不以旧 KB/x86 覆盖规则重算，并明确源码状态原因与前端迁移合并展示的边界。
 
+overview SHALL 新增 workflow.validationContext；原 currentContext 与源码工作区仍表达分析基线。当前输入对分析节点指分析基线，对 build/test/optimize 指修复验证身份，不能统一用 active revision 覆盖后续验证。
+
 #### Scenario: DONE 报告仍被推荐
 - **WHEN** 当前有效 report.status 为 DONE 但报告尚未确认
 - **THEN** recommendedStageId SHALL 为 report，reportReview SHALL 提供未确认或待复核事实
@@ -154,6 +156,8 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 ### Requirement: 当前源码状态必须一致投影到受影响节点
 后端 SHALL 在同一事实快照内计算 assets、kb、rv-dependency-analysis、memory-order-analysis、floating-point-analysis、report、ai-migration 和 manual 的状态、执行资格、原因码和中英文说明，保留现有阶段 ID 与状态枚举。原任务和历史产物 SHALL 不被派生状态更新改写。
 
+本要求对基线门禁的覆盖 SHALL 限于源码、分析、报告和修复输入节点；build/test/optimize SHALL 单独按 validationContext 投影。BASELINE_PENDING 的完整修复可验证，导入或不完整发布不可验证；编辑/恢复可以禁止新验证，但不得把原有真实验证结果改为任务失败。
+
 #### Scenario: 新提交待确认
 - **WHEN** 新 Git/压缩包导入、AI 或人工修复发布使工作区进入 BASELINE_PENDING
 - **THEN** assets 和四类分析、report、ai-migration、manual SHALL 为 PENDING，源码相关原因 SHALL 为 SOURCE_BASELINE_PENDING；分析、报告及新修复 canStart SHALL 为 false
@@ -178,7 +182,7 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 
 #### Scenario: 尚未初始化与导入运行
 - **WHEN** 受管理工作区未初始化
-- **THEN** 下游节点 SHALL 为 PENDING 且不可开始，提示 SOURCE_WORKSPACE_UNINITIALIZED；assets SHALL 为 PENDING，匹配当前导入的真实活动任务可使 assets 为 RUNNING
+- **THEN** 依赖分析基线的下游节点 SHALL 为 PENDING 且不可开始，提示 SOURCE_WORKSPACE_UNINITIALIZED；assets SHALL 为 PENDING，匹配当前导入的真实活动任务可使 assets 为 RUNNING
 - **AND** 旧导入成功或历史 active revision MUST NOT 使未初始化节点为 DONE
 
 #### Scenario: 历史运行仍在收尾
@@ -187,6 +191,8 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 
 ### Requirement: 基线确认后必须重新判定各域有效性
 后端 SHALL 在确认后的源码 revision、提交和域 Context 下查询当前结果，并复用各域 readiness/latest 资格；不得依据同项目存在旧成功结果判定 DONE，也不得为当前缺少输入返回异常 500。
+
+确认与当前验证目标相同的修复提交 SHALL 保持该验证 sourceIdentity 和匹配的构建/测试/比较有效，不因 baselineGeneration 变化判陈旧；分析域继续原刷新规则。不同实际 revision 或环境变化才按各域身份失效。
 
 #### Scenario: 确认新基线但尚未重新分析
 - **WHEN** baseline 切换到最新 head 且没有匹配的新分析结果
@@ -256,3 +262,23 @@ overview SHALL 提供当前报告复核摘要并复用当前清单资格判断�
 - **WHEN** 并发发布/释放/确认或查询至少 800 复核项的大报告项目
 - **THEN** 单个响应 SHALL 是完整旧快照或完整新快照，仅查询有界身份和摘要，不加载报告全文、完整条目或 diff
 - **AND** 验收 SHALL 保存查询数量和耗时，沿用已有大快照性能约束
+
+### Requirement: 工作流必须分别投影分析与修复验证上下文
+overview SHALL 保留分析 currentContext 与 sourceWorkspace，提供独立 workflow.validationContext。build、test 和 optimize SHALL 按验证身份判定状态、canStart 及原因；KB、专项、报告及迁移输入 SHALL 保持既有基线语义。
+
+#### Scenario: 推荐基线确认但允许验证候选
+- **WHEN** 存在完整发布但尚未确认的修复 B
+- **THEN** SHALL 可继续推荐 assets，同时 build 在环境满足时可执行并说明验证 B；不得把基线待确认作为后续构建硬阻塞
+- **AND** 扫描与报告不能因为 B 可验证而解除基线门禁
+
+#### Scenario: 验证已成功但源码更新
+- **WHEN** B 的构建/测试成功后又发布 C
+- **THEN** build/test/optimize SHALL 按 C 的真实结果计算，不能借 B 显示 DONE；历史记录继续可读
+
+#### Scenario: 编辑期间与恢复
+- **WHEN** EDITING 或 RECOVERY_REQUIRED
+- **THEN** SHALL 分离已有结果有效性与新建动作资格，不能把租约当新提交；未闭合发布禁止新建验证并给出双语原因
+
+#### Scenario: 未确认修复完成验证
+- **WHEN** B 的完整验证链已通过但分析基线尚未确认 B
+- **THEN** SHALL 保留真实验证成功并继续提示确认基线，不自动确认、归档或把旧基线归档当 B 的归档

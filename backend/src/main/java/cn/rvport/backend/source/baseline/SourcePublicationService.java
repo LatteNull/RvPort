@@ -183,6 +183,8 @@ public class SourcePublicationService {
                 events.workspace(workspace(expected.projectId()),null,null,"源码提交引用已恢复","Source commit references have been restored");
             }
             if(!operations.transition(latest,SourcePublicationRepository.State.COMPLETED,null,null))throw SourceWorkspace.conflict("SOURCE_WORKSPACE_CHANGED");
+            events.workspace(workspace(expected.projectId()),null,expected.sessionId(),"源码发布已完成，请刷新验证上下文",
+                    "Source publication completed; refresh the validation context");
             return response(latest);
         }));
     }

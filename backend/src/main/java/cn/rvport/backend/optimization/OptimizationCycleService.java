@@ -21,6 +21,14 @@ import cn.rvport.backend.project.runtime.ProjectRuntimeEnvironmentService;
 
 @Service
 public class OptimizationCycleService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
+    private ProjectContextSnapshot validationContext(UUID project) {
+        var analysis=projectContextService.snapshot(project);
+        if(validationSources==null) return analysis;
+        var validation=validationSources.current(project);
+        return validation.source()==null?new ProjectContextSnapshot(null,analysis.runtimeEnvironmentVersion()):validation.source().context();
+    }
 
     private final OptimizationCycleRepository optimizationCycleRepository;
     private final SourceRepository sourceRepository;
@@ -55,7 +63,7 @@ public class OptimizationCycleService {
             throw new ApiException(HttpStatus.NOT_FOUND, "SOURCE_REVISION_NOT_FOUND", "源码版本不存在");
         }
         OptimizationCycleView cycle = optimizationCycleRepository.createOrReactivate(projectId, sourceRevisionId);
-        return response(cycle, sourceRevision, projectContextService.snapshot(projectId));
+        return response(cycle, sourceRevision, validationContext(projectId));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -64,7 +72,7 @@ public class OptimizationCycleService {
         long total = optimizationCycleRepository.count(projectId, new OptimizationCycleListRequest(
                 1, 1, null, null, null, null, null, null
         ));
-        ProjectContextSnapshot context = projectContextService.snapshot(projectId);
+        ProjectContextSnapshot context = validationContext(projectId);
         OptimizationCycleResponse current = current(projectId, context)
                 .map(cycle -> response(cycle, requireSource(cycle.sourceRevisionId()), context))
                 .orElse(null);
@@ -81,7 +89,7 @@ public class OptimizationCycleService {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
         int page = request.normalizedPage();
         int pageSize = request.normalizedPageSize();
-        ProjectContextSnapshot context = projectContextService.snapshot(projectId);
+        ProjectContextSnapshot context = validationContext(projectId);
         try {
             long total = optimizationCycleRepository.count(projectId, request);
             List<OptimizationCycleResponse> items = optimizationCycleRepository.list(projectId, request)
@@ -102,18 +110,23 @@ public class OptimizationCycleService {
         if (!Objects.equals(cycle.projectId(), projectId)) {
             throw notFound();
         }
-        return response(cycle, requireSource(cycle.sourceRevisionId()), projectContextService.snapshot(projectId));
+        return response(cycle, requireSource(cycle.sourceRevisionId()), validationContext(projectId));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public DomainLatestResponse<OptimizationCycleResponse> latest(UUID projectId, UUID actorUserId, boolean superAdmin) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
-        ProjectContextSnapshot context = projectContextService.snapshot(projectId);
+        ProjectContextSnapshot context = validationContext(projectId);
+        if(validationSources!=null && current(projectId,context).isEmpty()
+                && !Objects.equals(context.sourceRevisionId(),projectContextService.snapshot(projectId).sourceRevisionId()))
+            return DomainLatestResponse.<OptimizationCycleResponse>empty(context)
+                    .withValidation(projectContextService.snapshot(projectId),validationSources.current(projectId));
         return current(projectId, context)
                 .map(cycle -> DomainLatestResponse.current(context, null, response(cycle, requireSource(cycle.sourceRevisionId()), context)))
                 .orElseGet(() -> optimizationCycleRepository.findLatest(projectId, null)
                         .map(cycle -> DomainLatestResponse.stale(context, null, response(cycle, requireSource(cycle.sourceRevisionId()), context)))
-                        .orElseGet(() -> DomainLatestResponse.empty(context)));
+                        .orElseGet(() -> DomainLatestResponse.empty(context)))
+                .withValidation(validationSources==null?null:projectContextService.snapshot(projectId),validationSources==null?null:validationSources.current(projectId));
     }
 
     private java.util.Optional<OptimizationCycleView> current(UUID projectId, ProjectContextSnapshot context) {
@@ -141,7 +154,8 @@ public class OptimizationCycleService {
                 cycle.createdAt(),
                 cycle.updatedAt(),
                 current ? validation.applyTo(history) : history,
-                history, validation, validation.nextAction(),current?fixLists.current(cycle.projectId()):null
+                history, validation, validation.nextAction(),current && Objects.equals(cycle.sourceRevisionId(),projectContextService.snapshot(cycle.projectId()).sourceRevisionId())
+                        ?fixLists.current(cycle.projectId()):null
         );
     }
 

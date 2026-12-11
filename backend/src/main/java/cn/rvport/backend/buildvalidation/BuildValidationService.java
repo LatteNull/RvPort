@@ -47,6 +47,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class BuildValidationService {
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
+    private cn.rvport.backend.source.validation.ValidationBatchRepository validationBatches;
+    private cn.rvport.backend.source.baseline.SourceWorkspaceRepository validationWorkspaces;
+    private cn.rvport.backend.optimization.OptimizationCycleService validationCycles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureValidation(cn.rvport.backend.source.validation.ValidationSourceResolver sources,
+            cn.rvport.backend.source.validation.ValidationBatchRepository batches,
+            cn.rvport.backend.source.baseline.SourceWorkspaceRepository workspaces,
+            cn.rvport.backend.optimization.OptimizationCycleService cycles) {
+        validationSources=sources;validationBatches=batches;validationWorkspaces=workspaces;validationCycles=cycles;
+    }
 
     private static final int DEFAULT_TIMEOUT_SECONDS = 3600;
 
@@ -124,10 +136,28 @@ public class BuildValidationService {
             throw badRequest("BUILD_SOURCE_DEPLOYMENTS_DEPRECATED", "构建环境由项目运行环境配置和成功源码部署记录决定，不能在请求中指定源码部署记录");
         }
         BuildValidationScope buildScope = request.effectiveBuildScope();
+        cn.rvport.backend.source.validation.ValidationSourceSnapshot validation = null;
+        String key=httpRequest==null?null:httpRequest.getHeader("Idempotency-Key");
+        if(key!=null && (key.isBlank() || key.length()>200)) throw badRequest("BUILD_REQUEST_INVALID","幂等键必须为 1 至 200 个字符");
+        String requestHash=requestHash(request,environmentVariables);
+        if(buildScope==BuildValidationScope.BOTH && validationSources!=null) {
+            validationWorkspaces.lockProject(projectId);
+            var replay=validationBatches.replay(projectId,actorUserId,key).orElse(null);
+            if(replay!=null) {
+                if(!requestHash.equals(replay.requestHash())) throw cn.rvport.backend.source.validation.ValidationSourceErrors.error(
+                        "SOURCE_IDEMPOTENCY_CONFLICT","同一幂等键不能用于不同请求","The idempotency key was used for a different request");
+                return new BuildValidationCreateResponse(validationBatches.runs(projectId,replay.id()).stream()
+                        .map(id->response(buildValidationRepository.findById(id).orElseThrow())).toList());
+            }
+            validation=validationSources.select(projectId,request.sourceRevisionId(),request.sourceSelectionMode(),request.expectedValidationSourceIdentity());
+        } else if(buildScope==BuildValidationScope.SOURCE_ONLY && (request.sourceSelectionMode()!=null || request.expectedValidationSourceIdentity()!=null)) {
+            throw badRequest("BUILD_REQUEST_INVALID","SOURCE_ONLY 不接受修复验证选择参数");
+        }
         ProjectRuntimeEnvironmentView runtimeEnvironments = buildScope == BuildValidationScope.SOURCE_ONLY
                 ? projectRuntimeEnvironmentService.requireSource(projectId, actorUserId, superAdmin)
                 : projectRuntimeEnvironmentService.requireComplete(projectId, actorUserId, superAdmin);
-        SourceRevisionView sourceRevision = requireRequestedOrActiveSourceRevision(projectId, request.sourceRevisionId());
+        SourceRevisionView sourceRevision = requireRequestedOrActiveSourceRevision(projectId,
+                validation==null?request.sourceRevisionId():validation.sourceRevisionId());
         EnvironmentView sourceEnvironment = requireEnvironment(projectId, runtimeEnvironments.sourceEnvironmentId());
         List<EnvironmentView> environments = buildScope == BuildValidationScope.SOURCE_ONLY
                 ? List.of(sourceEnvironment)
@@ -137,8 +167,14 @@ public class BuildValidationService {
                 );
 
         UUID buildBatchId = UUID.randomUUID();
+        final var frozenValidation=validation;
+        if(validation!=null) {
+            validationBatches.create(buildBatchId,actorUserId,key,requestHash,validation);
+            if(validation.mode()==cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT)
+                validationCycles.createOrReuseActiveCycle(projectId,sourceRevision.id());
+        }
         List<BuildValidationResponse> builds = environments.stream()
-                .map(environment -> createOne(projectId, environment, sourceRevision, runtimeEnvironments.version(), buildScope, buildBatchId, request, environmentVariables, actorUserId, httpRequest))
+                .map(environment -> createOne(projectId, environment, sourceRevision, runtimeEnvironments.version(), buildScope, buildBatchId, request, environmentVariables, actorUserId, httpRequest,frozenValidation))
                 .toList();
         return new BuildValidationCreateResponse(builds);
     }
@@ -147,6 +183,13 @@ public class BuildValidationService {
     public PageResponse<BuildValidationResponse> list(UUID projectId, BuildValidationListRequest request, UUID actorUserId, boolean superAdmin) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
         validateSort(request);
+        if(validationSources!=null && request.effectiveCurrentOnly() && request.sourceRevisionId()==null && request.environmentConfigVersion()==null) {
+            UUID baseline=sourceRepository.findActive(projectId).map(SourceRevisionView::id).orElse(null);
+            var validation=validationSources.current(projectId).source();
+            long version=projectRuntimeEnvironmentService.currentVersion(projectId);
+            return PageResponse.of(buildValidationRepository.listCurrent(projectId,request,baseline,validation,version).stream().map(this::response).toList(),
+                    request.normalizedPage(),request.normalizedPageSize(),buildValidationRepository.countCurrent(projectId,request,baseline,validation,version));
+        }
         BuildValidationListRequest effectiveRequest = currentRequest(projectId, request);
         if (effectiveRequest == null) {
             return PageResponse.of(List.of(), request.normalizedPage(), request.normalizedPageSize(), 0);
@@ -173,7 +216,10 @@ public class BuildValidationService {
             boolean superAdmin
     ) {
         projectAccessService.requireProjectAccess(projectId, actorUserId, superAdmin);
-        ProjectContextSnapshot context = projectContextService.snapshot(projectId);
+        ProjectContextSnapshot analysis=projectContextService.snapshot(projectId);
+        var validation=validationSources!=null && mode!=BuildValidationLatestMode.SOURCE_ONLY?validationSources.current(projectId):null;
+        ProjectContextSnapshot context=validation==null?analysis:validation.source()==null
+                ?new ProjectContextSnapshot(null,analysis.runtimeEnvironmentVersion()):validation.source().context();
         ProjectRuntimeEnvironmentResponse summary = projectRuntimeEnvironmentService.summary(projectId);
         ProjectRuntimeEnvironmentView runtime = summary == null
                 ? ProjectRuntimeEnvironmentView.empty(projectId)
@@ -192,7 +238,10 @@ public class BuildValidationService {
         BuildValidationScope scope = mode == BuildValidationLatestMode.SOURCE_ONLY
                 ? BuildValidationScope.SOURCE_ONLY
                 : BuildValidationScope.BOTH;
-        return buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), environmentId, context.runtimeEnvironmentVersion(), scope)
+        var current=context.sourceRevisionId()==null?java.util.Optional.<BuildValidationRunView>empty()
+                :buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), environmentId, context.runtimeEnvironmentVersion(), scope)
+                    .filter(run->validation==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validation.source()));
+        return current
                 .map(run -> DomainLatestResponse.current(
                         context,
                         DomainLatestExecutionResponse.from(run.id(), taskRepository.findById(run.taskId()).orElse(null)),
@@ -202,7 +251,7 @@ public class BuildValidationService {
                                 context,
                                 DomainLatestExecutionResponse.from(run.id(), taskRepository.findById(run.taskId()).orElse(null)),
                                 response(run, false)))
-                        .orElseGet(() -> DomainLatestResponse.empty(context)));
+                        .orElseGet(() -> DomainLatestResponse.empty(context))).withValidation(validation==null?null:analysis,validation);
     }
 
     @Transactional
@@ -223,14 +272,17 @@ public class BuildValidationService {
             BuildValidationCreateRequest request,
             Map<String, String> environmentVariables,
             UUID actorUserId,
-            HttpServletRequest httpRequest
+            HttpServletRequest httpRequest,
+            cn.rvport.backend.source.validation.ValidationSourceSnapshot validation
     ) {
-        SourceDeployRunView deployment = sourceDeployRepository
+        SourceDeployRunView deployment = validation!=null?null:sourceDeployRepository
                 .findLatestSucceeded(projectId, sourceRevision.id(), environment.id(), environmentConfigVersion)
                 .orElse(null);
         UUID sourceDeploymentId = deployment == null ? null : deployment.id();
         String workingDirectory = deployment == null ? remotePath(environment, sourceRevision.id()) : deployment.remotePath();
         UUID buildRunId = UUID.randomUUID();
+        if(validation!=null) workingDirectory=environment.workingDirectory().replaceAll("/+$","")
+                +"/rvport-validations/"+sourceRevision.id()+"/"+buildRunId;
         UUID scriptPayloadId = UUID.randomUUID();
         String scriptSha256 = sha256(request.script());
         int timeoutSeconds = effectiveTimeout(request.timeoutSeconds());
@@ -240,6 +292,7 @@ public class BuildValidationService {
         input.put("buildRunId", buildRunId);
         input.put("buildScope", buildScope.name());
         input.put("buildBatchId", buildBatchId);
+        if(validation!=null) input.put("validationSource",validation);
         input.put("sourceDeploymentId", sourceDeploymentId);
         input.put("sourceRevisionId", sourceRevision.id());
         input.put("environmentId", environment.id());
@@ -302,7 +355,7 @@ public class BuildValidationService {
         auditLogService.record(projectId, actorUserId, "build.validation.create", "build_run", run.id(),
                 auditDetails,
                 httpRequest);
-        return response(run);
+        return response(validation==null?run:buildValidationRepository.findById(run.id()).orElse(run));
     }
 
     private SourceRevisionView requireRequestedOrActiveSourceRevision(UUID projectId, UUID requestedSourceRevisionId) {
@@ -351,7 +404,10 @@ public class BuildValidationService {
         long currentVersion = projectRuntimeEnvironmentService.currentVersion(run.projectId());
         String commandSummary = run.command();
         String command = includeScript ? requireScriptForResponse(run) : commandSummary;
-        return BuildValidationResponse.from(run, sourceRevision, environment, currentVersion, command, commandSummary);
+        boolean current=run.buildScope()==BuildValidationScope.BOTH && validationSources!=null
+                ?cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(run.projectId()).source())
+                :sourceRevision!=null && sourceRevision.active();
+        return BuildValidationResponse.from(run, sourceRevision, environment, currentVersion, command, commandSummary,current);
     }
 
     private String requireScriptForResponse(BuildValidationRunView run) {
@@ -416,6 +472,16 @@ public class BuildValidationService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+    private String requestHash(BuildValidationCreateRequest request,Map<String,String> environmentVariables) {
+        var input=new java.util.TreeMap<String,Object>();
+        input.put("sourceRevisionId",request.sourceRevisionId());input.put("buildScope",request.effectiveBuildScope());
+        input.put("sourceSelectionMode",request.sourceSelectionMode()==null?"CURRENT":request.sourceSelectionMode().name());
+        input.put("expectedValidationSourceIdentity",request.expectedValidationSourceIdentity());
+        input.put("script",request.script());input.put("timeoutSeconds",effectiveTimeout(request.timeoutSeconds()));
+        input.put("environmentVariables",new java.util.TreeMap<>(environmentVariables));
+        try {return sha256(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(input));}
+        catch(java.io.IOException e) {throw new IllegalStateException("Cannot serialize build request",e);}
     }
 
     private int effectiveTimeout(Integer timeoutSeconds) {

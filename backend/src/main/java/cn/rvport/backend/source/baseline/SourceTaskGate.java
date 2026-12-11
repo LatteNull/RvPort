@@ -6,10 +6,18 @@ import java.util.*;
 import org.jooq.JSONB;
 import org.springframework.stereotype.Service;
 
-/** 三类分析和新报告统一冻结/复检身份；不拦截历史读取、迁移自身持有的编辑租约，也不拦截
- * 构建验证（修订 1：verify 资格由 run 仓库谱系判定，见 AiMigrationService.createVerification）。 */
+/** 四类分析和新报告统一冻结/复检身份；不拦截历史读取和迁移自身持有的编辑租约。
+ * AI_MIGRATION_VERIFY 属于迁移内部验证，由 run 谱系判断资格；平台 BUILD_VALIDATION 与
+ * AUTOMATED_TEST 则独立校验冻结的验证源码及构建批次身份。 */
 @Service
 public class SourceTaskGate {
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
+    private cn.rvport.backend.source.validation.ValidationBatchRepository validationBatches;
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureValidation(cn.rvport.backend.source.validation.ValidationSourceResolver sources,
+            cn.rvport.backend.source.validation.ValidationBatchRepository batches) {
+        validationSources=sources; validationBatches=batches;
+    }
     private static final Set<String> TYPES=Set.of(RvPortTaskTypes.KB_SCAN,RvPortTaskTypes.DEPENDENCY_ANALYSIS,
             RvPortTaskTypes.MEMORY_ORDER_ANALYSIS,RvPortTaskTypes.FLOATING_POINT_ANALYSIS,RvPortTaskTypes.REPORT_GENERATE,
             RvPortTaskTypes.AI_MIGRATION);
@@ -44,6 +52,9 @@ public class SourceTaskGate {
     public TaskCreateCommand freeze(TaskCreateCommand command) {
         if(VALIDATIONS.contains(command.type()) && workspaces!=null) {
             workspaces.lockProject(command.projectId());
+            if(validationInput(command.type(),mapper.valueToTree(command.inputSnapshot()))) {
+                requireValidation(command.projectId(),mapper.valueToTree(command.inputSnapshot()));return command;
+            }
             requireConfirmedValidation(command.projectId(),command.inputSnapshot().get("sourceRevisionId"));return command;
         }
         if(!TYPES.contains(command.type()))return command;
@@ -57,12 +68,36 @@ public class SourceTaskGate {
     }
     public void requireExecution(UUID project,String type,JSONB input) {
         if(VALIDATIONS.contains(type) && workspaces!=null) {
-            try {requireConfirmedValidation(project,mapper.readTree(input.data()).path("sourceRevisionId").asText());}
+            try {
+                var root=mapper.readTree(input.data());
+                if(validationInput(type,root)) { requireValidation(project,root); return; }
+                requireConfirmedValidation(project,root.path("sourceRevisionId").asText());
+            }
             catch(java.io.IOException|NullPointerException ex) {throw SourceWorkspace.conflict("SOURCE_VALIDATION_BASELINE_REQUIRED");}
             return;
         }
         if(!TYPES.contains(type))return;
         eligibility.requireUnchanged(identity(project,input));
+    }
+    private boolean validationInput(String type,com.fasterxml.jackson.databind.JsonNode root) {
+        return validationSources!=null && (RvPortTaskTypes.AUTOMATED_TEST.equals(type)
+                || (RvPortTaskTypes.BUILD_VALIDATION.equals(type) && !"SOURCE_ONLY".equals(root.path("buildScope").asText())));
+    }
+    private void requireValidation(UUID project,com.fasterxml.jackson.databind.JsonNode root) {
+        cn.rvport.backend.source.validation.ValidationSourceSnapshot snapshot;
+        UUID batch;
+        try {
+            snapshot=mapper.treeToValue(root.get("validationSource"),cn.rvport.backend.source.validation.ValidationSourceSnapshot.class);
+            batch=UUID.fromString(root.path("buildBatchId").asText());
+            if(snapshot==null || !project.equals(snapshot.projectId())
+                    || !snapshot.sourceRevisionId().toString().equals(root.path("sourceRevisionId").asText())
+                    || snapshot.runtimeEnvironmentVersion()!=root.path("environmentConfigVersion").asLong()
+                    || !validationBatches.matches(project,batch,snapshot))
+                throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
+        } catch(java.io.IOException|IllegalArgumentException|NullPointerException e) {
+            throw cn.rvport.backend.source.validation.ValidationSourceErrors.unavailable();
+        }
+        validationSources.requireUnchanged(snapshot);
     }
     private void requireConfirmedValidation(UUID project,Object source) {
         UUID revision;

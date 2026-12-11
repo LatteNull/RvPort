@@ -15,6 +15,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 运行视图回滚和向前源码发布的可恢复协调器；不修改原运行终态。 */
 @Service
 public class MigrationRollbackService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private SourceWorkspaceEvents validationEvents;
     private final SourceWorkspaceRepository workspaces;
     private final SourceRepairRepository sessions;
     private final SourceLeaseService leases;
@@ -137,6 +139,9 @@ public class MigrationRollbackService {
                             git.runSourceTree(path.resolve(".git"),expected.marker()),expected.viewVersion());effective=mapping.resultVersion();
                 }
                 operations.published(expected,published==null?null:json(published),effective);
+                if(validationEvents!=null && published!=null && "PUBLISHED".equals(published.get("status")))
+                    validationEvents.workspace(workspaces.find(expected.projectId()).orElseThrow(),null,null,
+                            "回滚源码发布关联已完成，请刷新验证上下文","Revert publication is linked; refresh the validation context");
             });
             op=operations.get(id);
         }

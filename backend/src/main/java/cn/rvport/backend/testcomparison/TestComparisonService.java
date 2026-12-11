@@ -67,6 +67,7 @@ public class TestComparisonService {
         }
         AutomatedTestRunView source = run.testBatchRole() == TestBatchRole.SOURCE ? run : peer;
         AutomatedTestRunView target = run.testBatchRole() == TestBatchRole.TARGET ? run : peer;
+        if (!compatibleValidation(source,target)) return;
         createOrDispatch(source.projectId(), source, target, taskCreator(source, target));
     }
 
@@ -142,6 +143,10 @@ public class TestComparisonService {
         input.put("comparisonRunId", comparison.id());
         input.put("sourceTestRunId", source.id());
         input.put("targetTestRunId", target.id());
+        if(!source.validationFacts().isEmpty()) {
+            input.put("validationSource",source.validationFacts().get("validationSource"));
+            input.put("buildBatchId",source.validationFacts().get("buildBatchId"));
+        }
         TaskResponse task = taskService.create(new TaskCreateCommand(
                 projectId,
                 RvPortTaskTypes.TEST_LOG_COMPARE,
@@ -152,6 +157,16 @@ public class TestComparisonService {
         ));
         repository.markQueued(comparison.id(), task.id());
         return require(comparison.id());
+    }
+
+    private boolean compatibleValidation(AutomatedTestRunView source,AutomatedTestRunView target) {
+        if(source.validationFacts().isEmpty() && target.validationFacts().isEmpty()) return true;
+        var left=source.validationFacts();var right=target.validationFacts();
+        return source.projectId().equals(target.projectId()) && source.sourceRevisionId().equals(target.sourceRevisionId())
+                && !source.environmentId().equals(target.environmentId()) && !source.buildRunId().equals(target.buildRunId())
+                && left.get("validationSource")!=null && left.get("validationSource").equals(right.get("validationSource"))
+                && left.get("buildBatchId")!=null && left.get("buildBatchId").equals(right.get("buildBatchId"))
+                && left.get("sourceDeploymentId")!=null && right.get("sourceDeploymentId")!=null;
     }
 
     private UUID taskCreator(AutomatedTestRunView source, AutomatedTestRunView target) {

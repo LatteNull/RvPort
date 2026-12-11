@@ -36,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StageReadinessService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.validation.ValidationSourceResolver validationSources;
     @Autowired
     private cn.rvport.backend.kb.KbScanContextService scanContextService;
     @Autowired
@@ -141,7 +143,11 @@ public class StageReadinessService {
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public StageReadinessResponse resolve(UUID projectId, String stageId) {
         String normalizedStageId = normalizeStageId(stageId);
-        ProjectContextSnapshot context = contextService.snapshot(projectId);
+        ProjectContextSnapshot analysis = contextService.snapshot(projectId);
+        var validation=validationSources!=null && List.of(StageIds.BUILD,StageIds.TEST,StageIds.OPTIMIZE).contains(normalizedStageId)
+                ?validationSources.current(projectId):null;
+        ProjectContextSnapshot context=validation==null?analysis:validation.source()==null
+                ?new ProjectContextSnapshot(null,analysis.runtimeEnvironmentVersion()):validation.source().context();
         ProjectRuntimeEnvironmentView runtimeView = currentRuntime(projectId);
         List<StagePrerequisiteResponse> prerequisites = switch (normalizedStageId) {
             case StageIds.KB -> analysis(projectId, context, runtimeView);
@@ -161,6 +167,15 @@ public class StageReadinessService {
         };
         if(List.of(StageIds.KB,StageIds.RV_DEPENDENCY_ANALYSIS,StageIds.FLOATING_POINT_ANALYSIS,StageIds.MEMORY_ORDER_ANALYSIS,StageIds.REPORT,StageIds.AI_MIGRATION).contains(normalizedStageId)) {
             var guarded=new ArrayList<>(prerequisites);guarded.add(sourceBaseline.readiness(projectId,context.sourceRevisionId()));prerequisites=List.copyOf(guarded);
+        }
+        if(validation!=null) {
+            var revised=new ArrayList<>(prerequisites);
+            var source=StagePrerequisiteResponse.of(StagePrerequisiteKeys.ACTIVE_SOURCE,
+                    validation.canBuild()?StagePrerequisiteStatus.SATISFIED:StagePrerequisiteStatus.UNAVAILABLE,
+                    context.sourceRevisionId(),validation.reasonCode(),Map.of("message",validation.message(),"messageEn",validation.messageEn()));
+            revised.removeIf(p->StagePrerequisiteKeys.ACTIVE_SOURCE.equals(p.key()));
+            revised.addFirst(source);
+            return new StageReadinessResponse(normalizedStageId,context,List.copyOf(revised),analysis,validation);
         }
         return new StageReadinessResponse(normalizedStageId, context, prerequisites);
     }
@@ -349,9 +364,11 @@ public class StageReadinessService {
     private List<StagePrerequisiteResponse> test(UUID projectId, ProjectContextSnapshot context) {
         ProjectRuntimeEnvironmentView runtime = currentRuntime(projectId);
         Optional<BuildValidationRunView> source = buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), runtime.sourceEnvironmentId(), runtime.version(), BuildValidationScope.BOTH)
-                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.sourceEnvironmentId(), runtime.version()));
+                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.sourceEnvironmentId(), runtime.version()))
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(projectId).source()));
         Optional<BuildValidationRunView> target = buildValidationRepository.findLatest(projectId, context.sourceRevisionId(), runtime.targetEnvironmentId(), runtime.version(), BuildValidationScope.BOTH)
-                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.targetEnvironmentId(), runtime.version()));
+                .filter(run -> BuildValidationPair.matches(run, projectId, context.sourceRevisionId(), runtime.targetEnvironmentId(), runtime.version()))
+                .filter(run -> validationSources==null || cn.rvport.backend.source.validation.ValidationRunIdentity.current(run,validationSources.current(projectId).source()));
         if (BuildValidationPair.succeeded(source.orElse(null), target.orElse(null))) {
             return List.of(StagePrerequisiteResponse.of(StagePrerequisiteKeys.BUILD_VALIDATION, StagePrerequisiteStatus.SATISFIED, source.get().id(), "BUILD_VALIDATION_READY",
                     Map.of("sourceBuildRunId", source.get().id(), "targetBuildRunId", target.get().id())));

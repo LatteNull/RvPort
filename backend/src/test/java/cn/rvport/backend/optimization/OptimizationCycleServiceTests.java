@@ -210,6 +210,34 @@ class OptimizationCycleServiceTests {
         }
     }
 
+    @Test void pendingRepairUsesItsOwnCycleAndReadDoesNotCreateOrBorrowOldResults() {
+        UUID project=UUID.randomUUID(),actor=UUID.randomUUID(),baseline=UUID.randomUUID(),repair=UUID.randomUUID();
+        var resolver=org.mockito.Mockito.mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"validationSources",resolver);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,repair,"commit","tree","MANUAL_REPAIR",
+                UUID.randomUUID(),null,null,"a".repeat(64),cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of());
+        var target=new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,true,true,"VALIDATION_SOURCE_READY","可验证","Ready");
+        when(resolver.current(project)).thenReturn(target);
+        when(contexts.snapshot(project)).thenReturn(new cn.rvport.backend.workflow.ProjectContextSnapshot(baseline,1L));
+        var empty=service.latest(project,actor,false);
+        assertThat(empty.freshness().name()).isEqualTo("EMPTY");
+        assertThat(empty.context().sourceRevisionId()).isEqualTo(repair);
+        assertThat(empty.analysisContext().sourceRevisionId()).isEqualTo(baseline);
+        assertThat(empty.validationContext()).isEqualTo(target);
+        assertThat(service.overview(project,actor,false).currentCycle()).isNull();
+        org.mockito.Mockito.verify(optimizationCycleRepository,org.mockito.Mockito.never()).findLatest(project,null);
+        org.mockito.Mockito.verify(optimizationCycleRepository,org.mockito.Mockito.never()).createOrReactivate(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any());
+        var source=sourceRevision(project,repair,"repair",false);var cycle=cycle(project,repair,2,OptimizationCycleStatus.ACTIVE);
+        when(sourceRepository.findById(repair)).thenReturn(Optional.of(source));
+        when(optimizationCycleRepository.createOrReactivate(project,repair)).thenReturn(cycle);
+        when(optimizationCycleRepository.summary(project,repair,null)).thenReturn(OptimizationCycleSummaryResponse.empty());
+        assertThat(service.createOrReuseActiveCycle(project,repair).currentFixList()).isNull();
+        when(optimizationCycleRepository.findBySourceRevision(project,repair)).thenReturn(Optional.of(cycle));
+        assertThat(service.latest(project,actor,false).freshness().name()).isEqualTo("CURRENT");
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,false,false,"SOURCE_REQUIRED","缺少源码","Missing"));
+        assertThat(service.overview(project,actor,false).currentCycle()).isNull();
+    }
+
     private OptimizationCycleView cycle(UUID projectId, UUID sourceRevisionId, int cycleNumber, OptimizationCycleStatus status) {
         return new OptimizationCycleView(
                 UUID.randomUUID(),

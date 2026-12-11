@@ -38,6 +38,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class AutomatedTestHandler implements TaskHandler {
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.rvport.backend.source.validation.ValidationTestRuntime validationRuntime;
 
     private static final int REPORT_DIRECTORY_MAX_DEPTH = 4;
     private static final int REPORT_DIRECTORY_MAX_FILES = 100;
@@ -85,19 +87,24 @@ public class AutomatedTestHandler implements TaskHandler {
                     .id();
         }
         UUID runId = testRunId;
+        if(repository.findById(runId).filter(r->r.status()==TaskStatus.SUCCEEDED).isPresent())
+            return TaskHandlerResult.success("测试已成功，保留已有结果");
         context.publish(() -> { repository.markRunning(runId); return null; });
         context.progress(10, "开始执行自动化测试");
         SshCommandResult result = null;
         List<Map<String, Object>> reportArtifacts = List.of();
         try {
+            if(input.validationSource()!=null) validationRuntime.acquire(input,context);
             result = sshRuntimeService.executeRemote(
                     environmentTaskInput(input),
-                    sshRuntimeService.temporaryScriptCommand(input.workingDirectory()),
+                    (input.validationSource()==null?"":validationRuntime.guard(input,input.workingDirectory()))
+                            +sshRuntimeService.temporaryScriptCommand(input.workingDirectory()),
                     testScript(input),
                     true,
                     input.timeoutSeconds(),
                     context
             );
+            requireValidPath(input,result);
             context.progress(80, "测试命令执行完成，开始回收报告");
             reportArtifacts = collectReports(input, testRunId, context);
             TaskStatus status = result.exitCode() == 0 ? TaskStatus.SUCCEEDED : TaskStatus.FAILED;
@@ -107,6 +114,9 @@ public class AutomatedTestHandler implements TaskHandler {
             }
             context.progress(95, "自动化测试完成");
             return TaskHandlerResult.success("自动化测试完成");
+        } catch (cn.rvport.backend.common.error.ApiException ex) {
+            finishFailed(testRunId,result,reportArtifacts,context,ex.getMessage());
+            throw new TaskExecutionException(ex.code(),ex.getMessage(),ex);
         } catch (TaskExecutionException ex) {
             finishFailed(testRunId, result, reportArtifacts, context, ex.getMessage());
             throw ex;
@@ -117,6 +127,8 @@ public class AutomatedTestHandler implements TaskHandler {
             finishWithStatus(testRunId, timeout(ex) ? TaskStatus.TIMEOUT : TaskStatus.FAILED,
                     result, reportArtifacts, context, "自动化测试 SSH 执行失败");
             throw new TaskExecutionException(TaskErrorCode.REMOTE_COMMAND_FAILED, "自动化测试 SSH 执行失败", ex);
+        } finally {
+            if(input.validationSource()!=null) validationRuntime.release(input,context);
         }
     }
 
@@ -147,6 +159,10 @@ public class AutomatedTestHandler implements TaskHandler {
     }
 
     private EnvironmentTaskInput environmentTaskInput(AutomatedTestInput input) {
+        // 任务中的 environmentConfigVersion 是项目绑定版本；SSH 检查使用冻结的单环境版本。
+        Long frozenEnvironmentVersion = input.validationSource() == null ? null : input.validationSource().environments().stream()
+                .filter(environment -> environment.id().equals(input.environmentId()))
+                .findFirst().orElseThrow(cn.rvport.backend.source.validation.ValidationSourceErrors::unavailable).configVersion();
         return new EnvironmentTaskInput(
                 input.projectId(),
                 input.environmentId(),
@@ -159,6 +175,8 @@ public class AutomatedTestHandler implements TaskHandler {
                 null,
                 null,
                 null,
+                null,
+                frozenEnvironmentVersion,
                 null
         );
     }
@@ -196,11 +214,12 @@ public class AutomatedTestHandler implements TaskHandler {
     }
 
     private List<String> listDirectoryFiles(AutomatedTestInput input, String directory, TaskExecutionContext context) {
-        String command = workdirPrefix(input.workingDirectory())
+        String command = reportGuard(input,directory)+workdirPrefix(input.workingDirectory())
                 + "if [ -d " + shellQuote(directory) + " ]; then find " + shellQuote(directory)
                 + " -maxdepth " + REPORT_DIRECTORY_MAX_DEPTH
                 + " -type f -size -" + REPORT_FILE_MAX_BYTES + "c | head -n " + REPORT_DIRECTORY_MAX_FILES + "; fi";
         SshCommandResult result = sshRuntimeService.executeRemote(environmentTaskInput(input), command, null, false, 60, context);
+        requireValidPath(input,result);
         if (result.exitCode() != 0 || result.stdout().isBlank()) {
             return List.of();
         }
@@ -209,6 +228,10 @@ public class AutomatedTestHandler implements TaskHandler {
                 .filter(line -> !line.isBlank())
                 .filter(line -> !line.startsWith("/") && !line.contains(".."))
                 .toList();
+    }
+
+    private String reportGuard(AutomatedTestInput input,String path) {
+        return input.validationSource()==null?"":validationRuntime.guard(input,input.workingDirectory()+"/"+path);
     }
 
     private long collectFile(
@@ -220,11 +243,12 @@ public class AutomatedTestHandler implements TaskHandler {
             int index,
             long currentTotalBytes
     ) {
-        String command = workdirPrefix(input.workingDirectory())
+        String command = reportGuard(input,path)+workdirPrefix(input.workingDirectory())
                 + "if [ -f " + shellQuote(path) + " ]; then size=$(wc -c < " + shellQuote(path) + "); "
                 + "if [ \"$size\" -le " + REPORT_FILE_MAX_BYTES + " ]; then printf 'RVPORT_REPORT_SIZE=%s\\n' \"$size\"; base64 " + shellQuote(path)
                 + "; else printf 'RVPORT_REPORT_TOO_LARGE=%s\\n' \"$size\"; exit 0; fi; fi";
         SshCommandResult result = sshRuntimeService.executeRemote(environmentTaskInput(input), command, null, false, 120, context);
+        requireValidPath(input,result);
         if (result.exitCode() != 0 || result.stdout().isBlank() || result.stdout().startsWith("RVPORT_REPORT_TOO_LARGE=")) {
             reports.add(reportSummary(path, null, "SKIPPED", "报告文件不存在或超过大小限制", 0));
             return 0;
@@ -257,6 +281,15 @@ public class AutomatedTestHandler implements TaskHandler {
         ), context);
         reports.add(reportSummary(path, artifact.id(), "COLLECTED", null, content.length));
         return content.length;
+    }
+
+    private void requireValidPath(AutomatedTestInput input,SshCommandResult result) {
+        if(input.validationSource()==null || result.exitCode()!=126) return;
+        String stderr=result.stderr()==null?"":result.stderr();
+        if(stderr.contains("TEST_WORKING_DIRECTORY_INVALID"))
+            throw new TaskExecutionException("TEST_WORKING_DIRECTORY_INVALID","测试或报告路径不存在或超出构建目录",null);
+        if(stderr.contains("BUILD_VALIDATION_IDENTITY_UNAVAILABLE"))
+            throw new TaskExecutionException("BUILD_VALIDATION_IDENTITY_UNAVAILABLE","构建目录身份校验失败",null);
     }
 
     private Map<String, Object> reportSummary(String path, UUID artifactId, String status, String message, long sizeBytes) {

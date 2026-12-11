@@ -109,7 +109,8 @@ public class AutomatedTestRepository {
     public Optional<AutomatedTestRunView> findLatest(UUID projectId, UUID sourceRevisionId, Long environmentConfigVersion) {
         Condition condition = TEST_RUNS.PROJECT_ID.eq(projectId);
         if (sourceRevisionId != null) {
-            condition = condition.and(TEST_RUNS.SOURCE_REVISION_ID.eq(sourceRevisionId));
+            condition = condition.and(TEST_RUNS.SOURCE_REVISION_ID.eq(sourceRevisionId))
+                    .and(DSL.condition("tasks.input_snapshot->'validationSource'->>'mode'='CURRENT'"));
         }
         if (environmentConfigVersion != null) {
             condition = condition.and(TEST_RUNS.ENVIRONMENT_CONFIG_VERSION.eq(environmentConfigVersion));
@@ -163,7 +164,7 @@ public class AutomatedTestRepository {
 
     private org.jooq.SelectJoinStep<Record> baseSelect() {
         return dsl.select(TEST_RUNS.fields())
-                .select(ENVIRONMENTS.NAME)
+                .select(ENVIRONMENTS.NAME,TASKS.INPUT_SNAPSHOT)
                 .from(TEST_RUNS)
                 .leftJoin(ENVIRONMENTS).on(ENVIRONMENTS.ID.eq(TEST_RUNS.ENVIRONMENT_ID))
                 .leftJoin(TASKS).on(TASKS.ID.eq(TEST_RUNS.TASK_ID));
@@ -196,8 +197,20 @@ public class AutomatedTestRepository {
                 record.get(OUTPUT_SUMMARY),
                 fromReportArtifacts(record.get(REPORT_ARTIFACTS)),
                 run.getStartedAt(),
-                run.getFinishedAt()
+                run.getFinishedAt(),validationFacts(record)
         );
+    }
+
+    private Map<String,Object> validationFacts(Record record) {
+        if(record.field(TASKS.INPUT_SNAPSHOT)==null || record.get(TASKS.INPUT_SNAPSHOT)==null) return Map.of();
+        try {
+            var input=objectMapper.readValue(record.get(TASKS.INPUT_SNAPSHOT).data(),new TypeReference<Map<String,Object>>(){});
+            if(input==null) return Map.of();
+            var result=new java.util.LinkedHashMap<String,Object>();
+            for(String key:List.of("validationSource","buildBatchId","buildRoot","sourceDeploymentId"))
+                if(input.get(key)!=null) result.put(key,input.get(key));
+            return Map.copyOf(result);
+        } catch(java.io.IOException e) { return Map.of(); }
     }
 
     private Condition filter(UUID projectId, AutomatedTestListRequest request) {

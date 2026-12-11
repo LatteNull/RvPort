@@ -58,6 +58,24 @@ class OptimizationValidationServiceTests {
         return c;
     }
 
+    @Test void successfulPendingRepairPointsToBaselineConfirmationAndKeepsOldResultsHistorical() {
+        testsReady();comparison("SUCCEEDED","EQUIVALENT");
+        var resolver=mock(cn.rvport.backend.source.validation.ValidationSourceResolver.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"validationSources",resolver);
+        var snapshot=new cn.rvport.backend.source.validation.ValidationSourceSnapshot(project,source,"commit","tree","AI_REPAIR",UUID.randomUUID(),UUID.randomUUID(),1L,"a".repeat(64),
+                cn.rvport.backend.source.validation.ValidationSourceSnapshot.Mode.CURRENT,1,List.of());
+        when(builds.findLatest(project,source,sourceEnv,1L,BuildValidationScope.BOTH)).thenReturn(Optional.of(cn.rvport.backend.testfixture.ValidationFixtures.withSnapshot(leftBuild,snapshot)));
+        when(builds.findLatest(project,source,targetEnv,1L,BuildValidationScope.BOTH)).thenReturn(Optional.of(cn.rvport.backend.testfixture.ValidationFixtures.withSnapshot(rightBuild,snapshot)));
+        for(boolean pending:List.of(true,false)) {
+            when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(snapshot,pending,true,"READY","就绪","Ready"));
+            var result=service.resolve(project,context,runtime());
+            assertThat(result.status()).isEqualTo(WorkflowStageStatus.DONE);
+            assertThat(result.nextAction().stageId()).isEqualTo(pending?"assets":"archive");
+        }
+        when(resolver.current(project)).thenReturn(new cn.rvport.backend.source.validation.ValidationSourceContext(null,false,false,"MISSING","缺失","Missing"));
+        assertThat(service.resolve(project,context,runtime()).reasonCode()).isEqualTo("OPTIMIZATION_BUILD_MISSING");
+    }
+
     @Test void missingContextNeverPerformsUnfilteredEvidenceQueries() {
         assertThat(service.resolve(project, new ProjectContextSnapshot(null, 1L), null).reasonCode()).isEqualTo("ACTIVE_SOURCE_MISSING");
         var r = runtime();
@@ -210,8 +228,9 @@ class OptimizationValidationServiceTests {
     BuildValidationRunView build(UUID env, TaskStatus status) {
         var r = new BuildRunsRecord(); r.setId(UUID.randomUUID()); r.setProjectId(project); r.setSourceRevisionId(source);
         r.setEnvironmentId(env); r.setEnvironmentConfigVersion(1L); r.setStatus(status.name()); r.setCreatedAt(now);
-        r.setScriptSha256("test-script-hash");
-        return BuildValidationRunView.from(r, Map.of(), BuildValidationScope.BOTH, Map.of("buildBatchId", batch.toString()));
+        r.setScriptSha256("test-script-hash"); r.setSourceDeployRunId(UUID.randomUUID());
+        return BuildValidationRunView.from(r, Map.of(), BuildValidationScope.BOTH, Map.of("buildBatchId", batch.toString(),
+                "validationSource",Map.of("mode","CURRENT","sourceIdentity",source.toString())));
     }
 
     TestEvidence test(BuildValidationRunView build, String role) {

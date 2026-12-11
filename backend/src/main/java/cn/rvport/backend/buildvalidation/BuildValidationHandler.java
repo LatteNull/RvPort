@@ -108,6 +108,7 @@ public class BuildValidationHandler implements TaskHandler {
         BuildValidationTaskInput input = context.input(BuildValidationTaskInput.class);
         BuildValidationRunView run = buildValidationRepository.findById(input.buildRunId())
                 .orElseThrow(() -> new TaskExecutionException(TaskErrorCode.RESOURCE_NOT_FOUND, "构建运行不存在", null));
+        if(run.status()==TaskStatus.SUCCEEDED) return TaskHandlerResult.success("构建已成功，保留已有产物");
         UUID toolRunId = context.publish(() -> {
         buildValidationRepository.markRunning(run.id());
         return toolRunRepository.create(
@@ -172,6 +173,11 @@ public class BuildValidationHandler implements TaskHandler {
             }
             context.progress(90, "构建验证完成");
             return TaskHandlerResult.success("构建验证成功");
+        } catch (cn.rvport.backend.common.error.ApiException ex) {
+            markFinishedWithLatestLogs(context, run.id(), TaskStatus.FAILED, null, ex.code());
+            context.publish(() -> { toolRunRepository.finish(toolRunId, TaskStatus.FAILED, null,
+                    Map.of("error", ex.getMessage(), "errorCode", ex.code())); return null; });
+            throw new TaskExecutionException(ex.code(), ex.getMessage(), ex);
         } catch (TaskCancelledException ex) {
             markFinishedWithLatestLogs(context, run.id(), TaskStatus.CANCELLED, null, "BUILD_CANCELLED");
             context.publish(() -> { toolRunRepository.finish(toolRunId, TaskStatus.CANCELLED, null, Map.of("error", "任务已取消")); return null; });
@@ -202,7 +208,9 @@ public class BuildValidationHandler implements TaskHandler {
                 input.environmentConfigVersion(),
                 null,
                 false,
-                input.timeoutSeconds()
+                input.timeoutSeconds(),
+                input.validationSource()==null?null:input.buildRunId(),
+                input.validationSource()
         ), context);
         context.publish(() -> { buildValidationRepository.updateSourceDeployment(input.buildRunId(), deployment.id(), deployment.remotePath()); return null; });
         return deployment;
@@ -216,6 +224,10 @@ public class BuildValidationHandler implements TaskHandler {
         }
         if (!environment.enabled()) {
             throw new TaskExecutionException(TaskErrorCode.RESOURCE_DISABLED, "环境已禁用", null);
+        }
+        if (input.validationSource() != null && input.validationSource().environments().stream().noneMatch(
+                frozen -> frozen.id().equals(environment.id()) && frozen.configVersion() == environment.configVersion())) {
+            throw cn.rvport.backend.source.validation.ValidationSourceErrors.superseded();
         }
         return environment;
     }
