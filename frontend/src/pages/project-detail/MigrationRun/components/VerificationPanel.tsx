@@ -138,7 +138,11 @@ function VerifyFix({
       onPublished()
     },
     onError: (error) => {
-      const response = isAxiosError<{ error?: { code?: string }; code?: string }>(error)
+      const response = isAxiosError<{
+        error?: { code?: string; message?: string }
+        code?: string
+        message?: string
+      }>(error)
         ? error.response?.data
         : undefined
       const code = response?.error?.code ?? response?.code
@@ -219,17 +223,22 @@ export default function VerificationPanel({
   const verifications = verificationsQuery.data
   const activeVerify = findActiveVerification(verifications)
   const latest = verifications?.[0]
+  const [launchFailed, setLaunchFailed] = useState(false)
   const launch = useSessionMutation({
     sessionKey: `migration-verify:${projectId}:${run.id}`,
     active: run.status === 'SUCCEEDED',
     mutationFn: () => createMigrationVerification(projectId, run.id),
     onSuccess: async () => {
+      setLaunchFailed(false)
       await client.invalidateQueries({
         queryKey: keys.aiMigrationVerifications(projectId, run.id)
       })
+    },
+    onError: () => {
+      setLaunchFailed(true)
     }
   })
-  const launchError = launch.isError ? '验证发起失败，请稍后重试。' : undefined
+  const launchError = launchFailed ? '验证发起失败，请稍后重试。' : undefined
   const latestSucceeded = latest?.status === 'SUCCEEDED' && !findActiveVerification(verifications)
   const fixDiffQuery = useQuery({
     queryKey: [...keys.aiMigrationVerifications(projectId, run.id), latest?.id, 'fix-diff'],

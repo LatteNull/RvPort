@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Steps } from 'antd'
 
+import type { ProjectWorkflowStageStatus } from '@/types/project'
 import type { AiMigrationRun } from '@/types/project/ai-migration'
 
 import VerificationPanel from '../../MigrationRun/components/VerificationPanel'
@@ -17,7 +18,7 @@ interface AiMigrationFlowProps {
   onOpenRun: (id: string, review?: boolean) => void
   refreshRef?: { current: (() => void) | null }
   onViewTitleChange?: (title: React.ReactNode) => void
-  workflowStages?: unknown[]
+  workflowStages?: ProjectWorkflowStageStatus[]
   /** 人工修复清单（折叠区透传） */
   confirmedRepairEntry: React.ReactNode
 }
@@ -42,8 +43,14 @@ export default function AiMigrationFlow({
   // 第①步透出的当前 SUCCEEDED 迁移 run（完整对象，供第②步面板使用）
   const [succeededRun, setSucceededRun] = useState<AiMigrationRun | null>(null)
 
-  const handleCurrentRunChange = useCallback((run: AiMigrationRun | null) => {
-    setSucceededRun(run?.status === 'SUCCEEDED' ? run : null)
+  // 参数形态与 AiMigration 的 onCurrentRunChange 契约（{ id, status }）一致；
+  // 需要完整 run 时按 id 用守卫断言（透出的实现保证传入完整 AiMigrationRun）
+  const handleCurrentRunChange = useCallback((run: { id: string; status: string } | null) => {
+    setSucceededRun(
+      run && typeof (run as AiMigrationRun).projectId === 'string' && run.status === 'SUCCEEDED'
+        ? (run as AiMigrationRun)
+        : null
+    )
   }, [])
 
   const refreshProxy = useMemo(
