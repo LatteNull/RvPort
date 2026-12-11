@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.rvport.backend.artifact.ObjectStorageException;
+import cn.rvport.backend.artifact.StoredArtifactCreateCommand;
 import cn.rvport.backend.artifact.StoredArtifactOwnerType;
 import cn.rvport.backend.artifact.StoredArtifactService;
 import cn.rvport.backend.artifact.StoredArtifactView;
@@ -166,6 +167,10 @@ class BitcodeArtifactServiceTests {
         assertThat(result.summary().toMap()).doesNotContainKeys("projectId", "buildRunId", "sourceRevisionId");
         verify(c.storage).store(any(), any());
         verify(c.storage).storeLargeFile(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        org.mockito.ArgumentCaptor<StoredArtifactCreateCommand> stored =
+                org.mockito.ArgumentCaptor.forClass(StoredArtifactCreateCommand.class);
+        verify(c.storage).store(stored.capture(), any());
+        assertThat(stored.getValue().summary().get("headerResolutionPolicyVersion")).isEqualTo("clang-resource-v1");
     }
 
     @Test
@@ -347,6 +352,39 @@ class BitcodeArtifactServiceTests {
             return null;
         }).when(c.ssh).download(any());
         return c;
+    }
+
+    @Test
+    void persistsOnlyValidatedBilingualExclusionDiagnosticsEvenWhenProducerFails() throws Exception {
+        Collaborators c = collaborators(true);
+        when(c.toolchain.ensure(any())).thenReturn(toolchain());
+        String valid = mapper.writeValueAsString(Map.of("event", "BITCODE_INPUT_EXCLUDED", "inputIndex", 3,
+                "reasonCode", "CMAKE_COMPILER_ID", "fileName", "CMakeCXXCompilerId.cpp",
+                "message", "secret=/private/token"));
+        when(c.ssh.execute(any())).thenReturn(ok(), new SshCommandResult(2, valid, "", Duration.ZERO), ok());
+        assertThat(c.service.generate(c.request).summary().status()).isEqualTo(BitcodeStatus.FAILED);
+        var logs = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(c.request.executionContext(), org.mockito.Mockito.atLeastOnce()).log(eq(TaskLogType.TOOL), logs.capture());
+        assertThat(logs.getAllValues().stream().filter(s -> s.startsWith("BITCODE_INPUT_EXCLUDED")))
+                .singleElement().asString().contains("inputIndex=3", "CMAKE_COMPILER_ID", "排除", "excluded")
+                .doesNotContain("secret", "/private");
+    }
+
+    @Test
+    void ignoresMalformedOrUntrustedExclusionsAndBoundsAuditOutput() throws Exception {
+        Collaborators c = collaborators(true);
+        invoke(c.service, "recordInputExclusions", c.request, (String) null);
+        String valid = "{\"event\":\"BITCODE_INPUT_EXCLUDED\",\"inputIndex\":0,\"reasonCode\":\"CMAKE_COMPILER_ABI\",\"fileName\":\"CMakeCCompilerABI.c\"}";
+        String invalid = String.join("\n", "", "not-json", "null", "{}", "x".repeat(1025),
+                valid.replace("CMakeCCompilerABI.c", "/private/CMakeCCompilerABI.c"),
+                valid.replace("CMAKE_COMPILER_ABI", "UNKNOWN"), valid.replace("\"inputIndex\":0", "\"inputIndex\":-1"),
+                valid.replace("\"inputIndex\":0", "\"inputIndex\":0.5"), valid.replace("\"inputIndex\":0", "\"inputIndex\":2147483648"));
+        invoke(c.service, "recordInputExclusions", c.request, invalid);
+        verify(c.request.executionContext(), never()).log(eq(TaskLogType.TOOL), any());
+        invoke(c.service, "recordInputExclusions", c.request, (valid + "\n").repeat(1002));
+        verify(c.request.executionContext(), org.mockito.Mockito.times(1000))
+                .log(eq(TaskLogType.TOOL), org.mockito.ArgumentMatchers.startsWith("BITCODE_INPUT_EXCLUDED "));
+        verify(c.request.executionContext()).log(eq(TaskLogType.TOOL), contains("BITCODE_INPUT_EXCLUSIONS_TRUNCATED"));
     }
 
     private List<Entry> required(BitcodeManifest manifest, byte[] bc, byte[] manifestBytes) throws Exception {

@@ -12,7 +12,10 @@ import json
 import os
 import re
 import shlex
+import shutil
+import signal
 import subprocess
+import threading
 import tarfile
 import time
 from pathlib import Path
@@ -31,8 +34,213 @@ CAPABILITIES = sorted({
     "fp.operations", "fp.fast-math-flags", "memory.atomic-ordering", "memory.syncscope",
     "memory.fence", "target.triple", "target.data-layout", "symbols.linkage",
 })
-IMPLICIT_INCLUDE_CACHE: dict[tuple[str, str], list[str]] = {}
+IMPLICIT_INCLUDE_CACHE: dict[tuple, list[str]] = {}
 COMPILER_INFO_CACHE: dict[str, dict] = {}
+RESOURCE_CACHE: dict[tuple, tuple[Path, str]] = {}
+HEADER_PLAN_CACHE: dict[tuple, tuple[list[str], str, list[str]]] = {}
+HEADER_POLICY = "clang-resource-v1"
+RESOURCE_HEADERS = ("stddef.h", "stdint.h", "immintrin.h", "xmmintrin.h", "emmintrin.h", "avxintrin.h", "avx2intrin.h")
+SEARCH_ENV = ("PATH", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "GCC_EXEC_PREFIX", "COMPILER_PATH", "SDKROOT")
+SENSITIVE_VALUES: set[str] = set()
+
+
+def bounded_probe(command: list[str], directory: Path, code: str, timeout=30, limit=1024 * 1024, timeout_is_tu=False):
+    """独立排空两个管道，超限也继续排空；内存有界且失败不泄露命令。"""
+    try:
+        with subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL, start_new_session=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            buffers = [bytearray(), bytearray()]
+            sizes = [0, 0]
+            def drain(stream, index):
+                while block := stream.read(8192):
+                    sizes[index] += len(block)
+                    buffers[index].extend(block[:max(0, limit - len(buffers[index]))])
+            threads = [threading.Thread(target=drain, args=(stream, index), daemon=True)
+                       for index, stream in enumerate((process.stdout, process.stderr))]
+            for thread in threads:
+                thread.start()
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                if timeout_is_tu:
+                    raise subprocess.TimeoutExpired(Path(command[0]).name, timeout) from None
+                raise ValueError(code + ": probe timed out") from None
+            finally:
+                for thread in threads:
+                    thread.join(timeout=1)
+                if any(thread.is_alive() for thread in threads):
+                    os.killpg(process.pid, signal.SIGKILL)
+                    for thread in threads:
+                        thread.join()
+            out, err = (bytes(value).decode("utf-8", errors="replace") for value in buffers)
+            if max(sizes) > limit:
+                raise ValueError(code + ": probe output limit exceeded [truncated]; " + sanitize(err, directory))
+            return process.returncode, out, err
+    except OSError:
+        raise ValueError(code + ": probe unavailable") from None
+
+
+def executable_identity(compiler: str, directory: Path) -> tuple:
+    candidate = shutil.which(compiler) if "/" not in compiler else str(directory / compiler)
+    path = Path(candidate or compiler).resolve()
+    try:
+        stat = path.stat()
+        return str(path), stat.st_size, stat.st_mtime_ns
+    except OSError:
+        return str(path), None, None
+
+
+def environment_identity() -> str:
+    return digest({key: os.environ.get(key, "") for key in SEARCH_ENV})
+
+
+def clang_resource(compiler: str, directory: Path) -> tuple[Path, str]:
+    key = executable_identity(compiler, directory)
+    if key not in RESOURCE_CACHE:
+        rc, out, _ = bounded_probe([compiler, "-print-resource-dir"], directory, "CLANG_RESOURCE_PROBE_FAILED")
+        lines = out.strip().splitlines()
+        if rc or len(lines) != 1 or not Path(lines[0]).is_absolute():
+            raise ValueError("CLANG_RESOURCE_PROBE_FAILED")
+        root = Path(key[0]).parent.parent
+        resource = Path(lines[0]).resolve()
+        if not resource.is_relative_to(root) or not resource.is_dir():
+            raise ValueError("CLANG_RESOURCE_INVALID")
+        include = resource / "include"
+        try:
+            for name in RESOURCE_HEADERS:
+                path = include / name
+                if not path.resolve().is_relative_to(resource) or not path.is_file() or not os.access(path, os.R_OK):
+                    raise ValueError("CLANG_RESOURCE_INVALID")
+            # 全部资源文件纳入身份，避免只修改被间接包含的头却命中旧身份。
+            identity = {}
+            for path in sorted(include.rglob("*")):
+                if path.is_file():
+                    if not path.resolve().is_relative_to(resource):
+                        raise ValueError("CLANG_RESOURCE_INVALID")
+                    identity[path.relative_to(resource).as_posix()] = file_digest(path)
+        except OSError:
+            raise ValueError("CLANG_RESOURCE_INVALID") from None
+        RESOURCE_CACHE[key] = (resource, digest(identity))
+    return RESOURCE_CACHE[key]
+
+
+def search_options(arguments: list[str]) -> list[str]:
+    """仅提取影响搜索的 driver 参数，仍保留原顺序；重放保留全部原参数。"""
+    pairs = {"-I", "-iquote", "-isystem", "-idirafter", "-isysroot", "--sysroot", "-target", "--target",
+             "-resource-dir", "--gcc-toolchain", "-gcc-toolchain", "--gcc-install-dir", "-stdlib", "-B", "-x"}
+    prefixes = ("-I", "-iquote", "-isystem", "-idirafter", "-isysroot", "--sysroot=", "--target=", "-target=",
+                "-resource-dir=", "--gcc-toolchain=", "-gcc-toolchain=", "--gcc-install-dir=", "-stdlib=", "-B", "-std=", "-m")
+    result = []
+    index = 0
+    while index < len(arguments):
+        value = arguments[index]
+        if value in pairs:
+            if index + 1 == len(arguments):
+                raise ValueError("HEADER_SEARCH_PROBE_FAILED: missing option value")
+            result.extend(arguments[index:index + 2])
+            index += 2
+            continue
+        if value.startswith(prefixes) or value in {"-nostdinc", "-nostdinc++", "-nobuiltininc", "-ffreestanding"}:
+            result.append(value)
+        index += 1
+    return result
+
+
+def option_value(arguments: list[str], names: tuple[str, ...]) -> str | None:
+    found = None
+    for index, value in enumerate(arguments):
+        for name in names:
+            if value == name and index + 1 < len(arguments):
+                found = arguments[index + 1]
+            elif value.startswith(name + "="):
+                found = value[len(name) + 1:]
+    return found
+
+
+def include_search(compiler: str, language: str, directory: Path, options: list[str]) -> list[str]:
+    key = (executable_identity(compiler, directory), language, str(directory), tuple(options), environment_identity())
+    if key not in IMPLICIT_INCLUDE_CACHE:
+        rc, _, err = bounded_probe([compiler, "-E", "-x", language, *options, "-", "-v"], directory, "HEADER_SEARCH_PROBE_FAILED")
+        if rc or "End of search list." not in err:
+            raise ValueError("HEADER_SEARCH_PROBE_FAILED: " + sanitize(err, directory))
+        IMPLICIT_INCLUDE_CACHE[key] = parse_include_search(err)
+    return IMPLICIT_INCLUDE_CACHE[key]
+
+
+def gcc_private_directories(compiler: str, directory: Path, options: list[str]) -> list[str]:
+    result = []
+    for name in ("include", "include-fixed"):
+        rc, out, _ = bounded_probe([compiler, *options, "-print-file-name=" + name], directory, "HEADER_SEARCH_PROBE_FAILED")
+        value = out.strip()
+        if rc or len(value.splitlines()) != 1:
+            raise ValueError("HEADER_SEARCH_PROBE_FAILED")
+        if Path(value).is_absolute() and Path(value).is_dir():
+            result.append(str(Path(value).resolve()))
+    return result
+
+
+def header_plan(compiler: str, clang: str, language: str, directory: Path, arguments: list[str], root: Path):
+    resource, resource_digest = clang_resource(clang, directory)
+    options = search_options(arguments)
+    selected = option_value(options, ("-resource-dir",))
+    if selected is not None and (directory / selected).resolve() != resource:
+        raise ValueError("HEADER_SEARCH_CONFLICT: explicit resource directory differs")
+    key = (executable_identity(compiler, directory), executable_identity(clang, directory), resource_digest,
+           language, str(directory), str(root), tuple(options), environment_identity())
+    if key not in HEADER_PLAN_CACHE:
+        clang_paths = include_search(clang, language, directory, options)
+        additions = []
+        private = []
+        # 原编译器不能解释 Clang 专有选择；此时由所选 Clang driver 独立处理，不注入另一套默认库。
+        driver_selection = option_value(options, ("-stdlib", "-target", "--target", "--gcc-toolchain", "-gcc-toolchain", "--gcc-install-dir"))
+        if driver_selection is None and "clang" not in Path(compiler).name:
+            original_options = [item for item in options if item != "-nobuiltininc"]
+            # resource-dir 属于 Clang，不能传给 GCC。
+            if selected is not None:
+                original_options = search_options([item for item in arguments if not item.startswith("-resource-dir=")])
+                while "-resource-dir" in original_options:
+                    position = original_options.index("-resource-dir")
+                    del original_options[position:position + 2]
+                original_options = [item for item in original_options if item != "-nobuiltininc"]
+            private = gcc_private_directories(compiler, directory, original_options)
+            paths = [] if "-nostdinc" in options else include_search(compiler, language, directory, original_options)
+            c_paths = paths
+            if paths and language == "c++":
+                c_options = [item for item in original_options if not item.startswith("-std=")]
+                # 最后一个 -x 生效，使显式语言选项也不能污染 C/C++ 搜索差分。
+                c_paths = include_search(compiler, "c", directory, [*c_options, "-x", "c"])
+            for path in paths:
+                if path not in private:
+                    if path not in c_paths:
+                        # 原 GCC 选定的 C++ 库必须优先于 Clang 自动选到的另一 GCC 版本。
+                        additions.extend(("-isystem", path))
+                    elif path not in clang_paths:
+                        additions.extend(("-idirafter", path))
+        effective = include_search(clang, language, directory, [*options, *additions])
+        logical = lambda value: value.replace(str(resource.parent.parent.parent), "<CLANG_ROOT>").replace(str(root), "<SOURCE_ROOT>")
+        ordered = {"policy": HEADER_POLICY, "resource": resource_digest,
+                   "options": [logical(item) for item in options],
+                   "paths": [logical(item) for item in effective], "additions": [logical(item) for item in additions]}
+        identity = hashlib.sha256(json.dumps(ordered, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        HEADER_PLAN_CACHE[key] = additions, identity, private
+    return HEADER_PLAN_CACHE[key]
+
+
+def validate_header_trace(command: list[str], directory: Path, source: Path, private: list[str], root: Path):
+    # 仅遇到实际 GCC 私有头才拒绝；项目同名包装头、include_next 均保持可用。
+    if not private:
+        return
+    rc, _, err = bounded_probe([*command, "-E", "-H", str(source), "-o", os.devnull], directory, "HEADER_SEARCH_PROBE_FAILED")
+    for line in err.splitlines():
+        match = re.match(r"^\.+ (.+)$", line)
+        if match:
+            path = Path(match.group(1)).resolve()
+            if any(path.is_relative_to(Path(parent)) for parent in private):
+                raise ValueError("HEADER_SEARCH_CONFLICT: GCC private header selected: " + path.name)
+    if rc:
+        raise ValueError("TRANSLATION_UNIT_FAILED: " + sanitize(err, root))
 
 
 def parse_args() -> argparse.Namespace:
@@ -165,17 +373,7 @@ def parse_include_search(stderr: str) -> list[str]:
 
 
 def implicit_includes(compiler: str, language: str, directory: Path) -> list[str]:
-    lang = "c++" if language == "c++" else "c"
-    key = (compiler, lang)
-    if key not in IMPLICIT_INCLUDE_CACHE:
-        try:
-            result = subprocess.run([compiler, "-E", "-x", lang, "-", "-v"], cwd=directory,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-            IMPLICIT_INCLUDE_CACHE[key] = parse_include_search(result.stderr)
-        except (OSError, subprocess.TimeoutExpired):
-            IMPLICIT_INCLUDE_CACHE[key] = []
-    return [item for path in IMPLICIT_INCLUDE_CACHE[key] for item in ("-isystem", path)]
+    return [item for path in include_search(compiler, language, directory, []) for item in ("-idirafter", path)]
 
 
 def language_standard(arguments: list[str], language: str) -> dict[str, str | None]:
@@ -226,6 +424,12 @@ def normalized_entry(entry: dict, root: Path, output: Path, clang: str, clangxx:
     index = compiler_index(tokens)
     original_compiler = tokens[index]
     arguments = tokens[index + 1:]
+    explicit_language = option_value(arguments, ("-x",))
+    if explicit_language is not None and explicit_language != "none":
+        languages = {"c": "c", "c++": "c++", "cpp-output": "c", "c++-cpp-output": "c++"}
+        if explicit_language not in languages:
+            raise ValueError("UNSUPPORTED_LANGUAGE")
+        language = languages[explicit_language]
     normalized: list[str] = []
     skip = False
     for token in arguments:
@@ -247,20 +451,55 @@ def normalized_entry(entry: dict, root: Path, output: Path, clang: str, clangxx:
               "directory": relative(directory, root) or ".", "response_inputs": inputs}
     command = [clangxx if language == "c++" else clang]
     command.extend(item.replace("<SOURCE_ROOT>", str(root)) for item in normalized)
-    command.extend(implicit_includes(original_compiler, language, directory))
+    for item in command[1:]:
+        if item.startswith("-D") and "=" in item:
+            SENSITIVE_VALUES.add(item.split("=", 1)[1].strip('"\''))
+    try:
+        additions, identity, private = header_plan(original_compiler, command[0], language, directory, command[1:], root)
+        stable["header_resolution_digest"] = identity
+        stable["header_resolution_policy"] = HEADER_POLICY
+        command.extend(additions)
+        validate_header_trace(command, directory, source, private, root)
+    except ValueError as exc:
+        # 解析失败仍保存真实 TU 和原始上下文摘要，不退化为仅文件名的伪身份。
+        exc.compile_context = (source, language, stable, inputs, compiler_info(original_compiler))
+        raise
     command.extend(["-emit-llvm", "-c", "-g", "-O0", "-Xclang", "-disable-O0-optnone",
                     str(source), "-o", str(output)])
     return command, directory, source, language, stable, inputs, compiler_info(original_compiler)
 
 
 def diagnostic(code: str, detail: str, detail_en: str | None = None) -> dict:
+    explanations = {
+        "CLANG_RESOURCE_PROBE_FAILED": ("无法确定 Clang 配套头目录", "Cannot resolve the Clang resource directory", "检查受管 Clang 是否可执行", "Check the managed Clang executable"),
+        "CLANG_RESOURCE_INVALID": ("Clang 配套头缺失或超出受管边界", "Clang resource headers are missing or outside the managed boundary", "修复或重新部署配套工具链", "Repair or redeploy the matching toolchain"),
+        "HEADER_SEARCH_PROBE_FAILED": ("无法探测当前上下文的头搜索路径", "Cannot probe header search paths for this compile context", "核对 sysroot、标准库及搜索参数", "Check the sysroot, standard library and search options"),
+        "HEADER_SEARCH_CONFLICT": ("显式头配置与受管 Clang 冲突", "Explicit header settings conflict with managed Clang", "检查显式私有头目录或 resource-dir", "Check explicit private include directories or resource-dir"),
+    }
+    if code in explanations:
+        zh, en, suggestion, suggestion_en = explanations[code]
+        return {"code": code, "detail": zh + ": " + detail, "detail_en": en + ": " + (detail_en or detail),
+                "suggestion": suggestion, "suggestion_en": suggestion_en}
     return {"code": code, "detail": detail, "detail_en": detail_en or detail,
             "suggestion": "检查编译上下文后重试", "suggestion_en": "Check the compile context and retry"}
 
 
 def sanitize(value: str, root: Path, limit=1600) -> str:
     text = (value or "").replace(str(root), "<SOURCE_ROOT>").replace("\r", " ")
-    return "\n".join(line for line in text.splitlines()[-12:] if line.strip())[-limit:]
+    secrets = SENSITIVE_VALUES | {value for key, value in os.environ.items()
+                                 if re.search(r"token|secret|password|credential|api.?key", key, re.I)}
+    for secret in sorted(secrets, key=len, reverse=True):
+        if len(secret) >= 4:
+            text = text.replace(secret, "<REDACTED>")
+    text = re.sub(r"(?i)((?:-D)?[\w]*(?:token|secret|password|credential|key)[\w]*\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)", r"\1<REDACTED>", text)
+    text = re.sub(r"(?<![\w>])(?:[A-Za-z]:[\\/]|/)[^\s:'\"<>]+", "<PRIVATE_PATH>", text)
+    lines = [line for line in text.splitlines() if line.strip() and not re.match(r"\s*(?:\d+\s*\||\| |\^|\.+ /)", line)]
+    first_error = next((index for index, line in enumerate(lines) if "error:" in line), 0)
+    if first_error:
+        lines = lines[first_error:]
+    text = "\n".join(lines[:12])
+    suffix = " [truncated]"
+    return text[:limit - len(suffix)] + suffix if len(text) > limit or len(lines) > 12 else text
 
 
 def parse_ir_metadata(llvm_dis: str, output: Path, timeout: int) -> tuple[str, str]:
@@ -345,6 +584,57 @@ def write_bundle(bundle: Path, manifest_bytes: bytes, records: list[dict], scope
                     add_tar_bytes(tar, f"scopes/{scope['scope_id']}.json", (content + "\n").encode())
 
 
+def cmake_probe_kind(entry: dict, root: Path) -> str | None:
+    """仅排除经本项目 CMakeCache 与标准工作目录共同确认的 C/C++ 探测。"""
+    try:
+        directory = Path(str(entry.get("directory") or root))
+        directory = directory if directory.is_absolute() else root / directory
+        # CMake 配置结束通常会删除 TryCompile 临时目录；仍需依据保留的 cache 分类。
+        directory = directory.resolve(strict=False)
+        if not directory.is_relative_to(root):
+            return None
+        source = Path(str(entry.get("file") or ""))
+        source = source if source.is_absolute() else directory / source
+        # 不让同名符号链接掩盖项目文件或绕过原有路径校验。
+        source = Path(os.path.abspath(source))
+        if source.resolve(strict=True) != source:
+            return None
+        identity = re.fullmatch(r"CMake(C|CXX)CompilerId\.(c|cpp)", source.name)
+        abi = re.fullmatch(r"CMake(C|CXX)CompilerABI\.(c|cpp)", source.name)
+        match = identity or abi
+        if not match or (match[1], match[2]) not in {("C", "c"), ("CXX", "cpp")}:
+            return None
+        for build in (directory, *directory.parents):
+            if not build.is_relative_to(root):
+                break
+            cache = build / "CMakeCache.txt"
+            if not cache.is_file() or cache.resolve() != cache or cache.stat().st_size > 512 * 1024:
+                continue
+            with cache.open(encoding="utf-8", errors="replace") as stream:
+                text = stream.read(512 * 1024 + 1)
+            if len(text) > 512 * 1024:
+                continue
+            values = dict(re.findall(r"^(CMAKE_HOME_DIRECTORY|CMAKE_ROOT):INTERNAL=(.+)$", text, re.MULTILINE))
+            home = Path(values.get("CMAKE_HOME_DIRECTORY", ""))
+            if not home.is_absolute() or not home.resolve(strict=True).is_relative_to(root):
+                continue
+            if identity:
+                expected = rf"CMakeFiles/\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?/CompilerId{match[1]}/{re.escape(source.name)}"
+                if source.is_relative_to(build) and directory == source.parent and re.fullmatch(expected, source.relative_to(build).as_posix()):
+                    return "CMAKE_COMPILER_ID"
+            else:
+                work = directory.relative_to(build).as_posix()
+                cmake_root = Path(values.get("CMAKE_ROOT", ""))
+                if not cmake_root.is_absolute() or cmake_root.resolve().is_relative_to(root):
+                    continue
+                if re.fullmatch(r"CMakeFiles/(?:CMakeScratch/TryCompile-[A-Za-z0-9_-]+|CMakeTmp)", work) and source == (cmake_root / "Modules" / source.name).resolve(strict=True):
+                    return "CMAKE_COMPILER_ABI"
+    except (OSError, RuntimeError, ValueError):
+        # 缺失、不可读或不确定的证据交回原有归一化/失败处理，不能静默漏项。
+        return None
+    return None
+
+
 def main() -> int:
     args = parse_args()
     started = time.monotonic()
@@ -366,8 +656,21 @@ def main() -> int:
     record_ids: set[str] = set()
     total_bytes = 0
 
-    candidates = [(index, item) for index, item in enumerate(database) if isinstance(item, dict)
-                  and SOURCE_SUFFIXES.get(Path(str(item.get("file") or "")).suffix.lower())]
+    candidates = []
+    excluded = 0
+    for index, item in enumerate(database):
+        if not isinstance(item, dict) or not SOURCE_SUFFIXES.get(Path(str(item.get("file") or "")).suffix.lower()):
+            continue
+        kind = cmake_probe_kind(item, root)
+        if kind:
+            excluded += 1
+            print(json.dumps({"event": "BITCODE_INPUT_EXCLUDED", "inputIndex": index,
+                              "reasonCode": kind, "fileName": Path(str(item["file"])).name,
+                              "message": "排除 CMake 编译器探测文件，不计入项目 bitcode 计划",
+                              "message_en": "CMake compiler probe excluded from the project bitcode plan"},
+                             ensure_ascii=False), flush=True)
+        else:
+            candidates.append((index, item))
     for ordinal, (index, item) in enumerate(candidates, start=1):
         raw_file = str(item.get("file") or "")
         language = SOURCE_SUFFIXES.get(Path(raw_file).suffix.lower(), "c")
@@ -402,11 +705,10 @@ def main() -> int:
             seen.add(base["context_id"])
             output = output_dir / "bitcode" / f"{base['record_id']}.bc"
             command[-1] = str(output)
-            result = subprocess.run(command, cwd=directory, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                    timeout=args.tu_timeout, env=os.environ.copy(), check=False)
-            if result.returncode != 0 or not output.is_file() or output.stat().st_size < 4:
-                raise ValueError("TRANSLATION_UNIT_FAILED: " + sanitize(result.stderr, root))
+            returncode, _, stderr = bounded_probe(command, directory, "TRANSLATION_UNIT_FAILED",
+                                                timeout=args.tu_timeout, timeout_is_tu=True)
+            if returncode != 0 or not output.is_file() or output.stat().st_size < 4:
+                raise ValueError("TRANSLATION_UNIT_FAILED: " + sanitize(stderr, root))
             triple, layout = parse_ir_metadata(args.llvm_dis, output, args.tu_timeout)
             target = {"triple": triple, "data_layout": layout, "abi": abi_for(triple, layout)}
             base = record_base(source_path, source_sha, language, stable, inputs, compiler, producer, target)
@@ -436,6 +738,13 @@ def main() -> int:
                 diagnostic("TOTAL_TIMEOUT", "BC 总生成时间超限", "BC generation timed out")))
         except Exception as exc:
             output.unlink(missing_ok=True)
+            if hasattr(exc, "compile_context"):
+                source, language, stable, inputs, compiler = exc.compile_context
+                normalized_contexts.append(stable)
+                source_path = relative(source, root)
+                source_sha = file_digest(source)
+                source_identities.append({"path": source_path, "sha256": source_sha})
+                base = record_base(source_path, source_sha, language, stable, inputs, compiler, producer, fallback_target)
             detail = sanitize(str(exc), root)
             code = detail.split(":", 1)[0] if detail else "TRANSLATION_UNIT_FAILED"
             append_unique_record(records, record_ids,
@@ -481,7 +790,7 @@ def main() -> int:
     Path(args.manifest).write_bytes(manifest_bytes)
     write_bundle(Path(args.bundle), manifest_bytes, records, scopes, output_dir)
     print(json.dumps({"planned": len(records), "produced": produced, "missing": missing,
-                      "failed": failed, "bytes": total_bytes}, separators=(",", ":")))
+                      "failed": failed, "bytes": total_bytes, "excluded": excluded}, separators=(",", ":")))
     return 0
 
 

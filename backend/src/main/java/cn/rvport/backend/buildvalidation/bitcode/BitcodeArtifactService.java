@@ -90,6 +90,7 @@ public class BitcodeArtifactService {
             prepareProducer(request, remoteTemp);
             request.executionContext().progress(84, "正在远端生成 LLVM Bitcode 副产物");
             SshCommandResult produced = executeProducer(request, toolchain, remoteTemp);
+            recordInputExclusions(request, produced.stdout());
             if (produced.exitCode() != 0) {
                 return failed(request, BitcodeReasonCode.TRANSLATION_UNIT_FAILED,
                         "远端 LLVM Bitcode 生产器执行失败");
@@ -122,6 +123,44 @@ public class BitcodeArtifactService {
         } finally {
             cleanupRemote(request, remoteTemp);
             cleanupLocal(localTemp);
+        }
+    }
+
+    private void recordInputExclusions(BitcodeGenerationRequest request, String stdout) {
+        if (stdout == null) {
+            return;
+        }
+        int scanned = 0;
+        for (String line : stdout.lines().limit(1001).toList()) {
+            if (scanned++ == 1000) {
+                request.executionContext().log(TaskLogType.TOOL,
+                        "BITCODE_INPUT_EXCLUSIONS_TRUNCATED 排除诊断已截断 / Exclusion diagnostics truncated\n");
+                break;
+            }
+            if (line.length() > 1024) {
+                continue;
+            }
+            try {
+                JsonNode event = objectMapper.readTree(line);
+                if (event == null || !"BITCODE_INPUT_EXCLUDED".equals(event.path("event").asText())) {
+                    continue;
+                }
+                String file = event.path("fileName").asText();
+                String reason = event.path("reasonCode").asText();
+                JsonNode index = event.path("inputIndex");
+                if (!file.matches("CMake(?:CCompiler(?:Id|ABI)\\.c|CXXCompiler(?:Id|ABI)\\.cpp)")
+                        || !reason.equals(file.contains("CompilerId") ? "CMAKE_COMPILER_ID" : "CMAKE_COMPILER_ABI")
+                        || !index.isIntegralNumber() || !index.canConvertToInt() || index.intValue() < 0) {
+                    continue;
+                }
+                // 只重建白名单字段；远端 message、路径、命令或其它自由文本不能直接落盘。
+                request.executionContext().log(TaskLogType.TOOL, "BITCODE_INPUT_EXCLUDED inputIndex="
+                        + index.intValue() + " reasonCode=" + reason + " fileName=" + file
+                        + " 排除 CMake 编译器探测文件，不计入项目 bitcode 计划"
+                        + " / CMake compiler probe excluded from the project bitcode plan\n");
+            } catch (IOException ignored) {
+                // 不是合法的排除诊断，不记录原始文本。
+            }
         }
     }
 
@@ -308,6 +347,8 @@ public class BitcodeArtifactService {
         summary.put("bundleSha256", bundleSha256);
         summary.put("toolchainId", properties.toolchainId());
         summary.put("toolchainVersion", properties.toolchainVersion());
+        // Only freshly generated artifacts use this summary builder; historical reuse is untouched.
+        summary.put("headerResolutionPolicyVersion", "clang-resource-v1");
         summary.put("plannedCount", manifest.counts().plannedRecords());
         summary.put("succeededCount", manifest.counts().produced());
         summary.put("failedCount", manifest.counts().failed());
