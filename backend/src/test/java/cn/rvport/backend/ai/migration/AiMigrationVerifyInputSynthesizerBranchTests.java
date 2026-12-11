@@ -124,4 +124,100 @@ class AiMigrationVerifyInputSynthesizerBranchTests {
         // missing_class 里的 id-3 也按结论合成（NO_WORK_NEEDED + reason 进 marking）
         assertThat(scan.path("missing_class").get(0).path("marking").asText()).contains("x86 专用");
     }
+
+    @Test
+    void evidenceScannerFindingIdFallbackMatchesConclusion() throws Exception {
+        // 投影双轨合同后半轨：条目无 id 字段时退回 evidence.scannerFindingId 匹配结论
+        Path runRepo = tempDir.resolve("evidence");
+        Files.createDirectories(runRepo.resolve("input"));
+        Files.createDirectories(runRepo.resolve("output"));
+        Files.writeString(runRepo.resolve("input/scan_result.json"), """
+        {
+          "target": "x86_64",
+          "suggestion_class": [
+            { "file_path": "/app/source/src/e.c", "status": "TODO", "marking": "",
+              "evidence": { "scannerFindingId": "finding-e1" } }
+          ]
+        }
+        """);
+        Files.writeString(runRepo.resolve("output/migration_result.json"),
+                "{\"entries\":[{\"id\":\"finding-e1\",\"status\":\"DONE\",\"changeSummary\":\"evidence 命中\"}]}");
+
+        Path synth = runRepo.resolve("synth");
+        AiMigrationVerifyInputSynthesizer.synthesize(runRepo, synth, MAPPER);
+
+        JsonNode scan = MAPPER.readTree(Files.readString(synth.resolve("scan_result.json")));
+        assertThat(scan.path("suggestion_class").get(0).path("status").asText()).isEqualTo("DONE");
+        assertThat(scan.path("suggestion_class").get(0).path("marking").asText()).contains("evidence 命中");
+    }
+
+    @Test
+    void blankIdFallsBackToEvidenceScannerFindingId() throws Exception {
+        // id 字段存在但空白：同样退回 evidence.scannerFindingId（resolveItemId 双重退路）
+        Path runRepo = tempDir.resolve("blankid-evidence");
+        Files.createDirectories(runRepo.resolve("input"));
+        Files.createDirectories(runRepo.resolve("output"));
+        Files.writeString(runRepo.resolve("input/scan_result.json"), """
+        {
+          "target": "x86_64",
+          "missing_class": [
+            { "file_path": "/app/source/src/f.c", "id": "  ", "status": "TODO", "marking": "",
+              "evidence": { "scannerFindingId": "finding-f1" } }
+          ]
+        }
+        """);
+        Files.writeString(runRepo.resolve("output/migration_result.json"),
+                "{\"entries\":[{\"id\":\"finding-f1\",\"status\":\"NO_WORK_NEEDED\",\"reason\":\"仅 x86\"}]}");
+
+        Path synth = runRepo.resolve("synth");
+        AiMigrationVerifyInputSynthesizer.synthesize(runRepo, synth, MAPPER);
+
+        JsonNode scan = MAPPER.readTree(Files.readString(synth.resolve("scan_result.json")));
+        assertThat(scan.path("missing_class").get(0).path("status").asText()).isEqualTo("NO_WORK_NEEDED");
+        assertThat(scan.path("missing_class").get(0).path("marking").asText()).contains("仅 x86");
+    }
+
+    @Test
+    void nonObjectEntriesInScanArraysAreSkippedWithoutFailing() throws Exception {
+        // scan 数组混入非对象元素（投影脏数据）：instanceof 守卫跳过，其余条目照常合成
+        Path runRepo = tempDir.resolve("nonobj");
+        Files.createDirectories(runRepo.resolve("input"));
+        Files.createDirectories(runRepo.resolve("output"));
+        Files.writeString(runRepo.resolve("input/scan_result.json"), """
+        {
+          "target": "x86_64",
+          "suggestion_class": [
+            "dirty-scalar-entry",
+            { "file_path": "/app/source/src/a.c", "id": "id-1", "status": "TODO", "marking": "" }
+          ]
+        }
+        """);
+        Files.writeString(runRepo.resolve("output/migration_result.json"),
+                "{\"entries\":[{\"id\":\"id-1\",\"status\":\"DONE\",\"changeSummary\":\"混入脏元素后仍匹配\"}]}");
+
+        Path synth = runRepo.resolve("synth");
+        AiMigrationVerifyInputSynthesizer.synthesize(runRepo, synth, MAPPER);
+
+        JsonNode scan = MAPPER.readTree(Files.readString(synth.resolve("scan_result.json")));
+        assertThat(scan.path("suggestion_class").get(1).path("status").asText()).isEqualTo("DONE");
+        assertThat(scan.path("synthesizedMatchedEntries").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void conclusionWithoutChangeSummaryAndReasonKeepsDefaultMarking() throws Exception {
+        // 命中结论但无 changeSummary/reason：marking 保持默认「无异常」（两 blank 半边）
+        Path runRepo = tempDir.resolve("nomark");
+        Files.createDirectories(runRepo.resolve("input"));
+        Files.createDirectories(runRepo.resolve("output"));
+        Files.writeString(runRepo.resolve("input/scan_result.json"), SCAN_JSON);
+        Files.writeString(runRepo.resolve("output/migration_result.json"),
+                "{\"entries\":[{\"id\":\"id-1\",\"status\":\"DONE\"}]}");
+
+        Path synth = runRepo.resolve("synth");
+        AiMigrationVerifyInputSynthesizer.synthesize(runRepo, synth, MAPPER);
+
+        JsonNode scan = MAPPER.readTree(Files.readString(synth.resolve("scan_result.json")));
+        assertThat(scan.path("suggestion_class").get(0).path("status").asText()).isEqualTo("DONE");
+        assertThat(scan.path("suggestion_class").get(0).path("marking").asText()).isEqualTo("无异常");
+    }
 }

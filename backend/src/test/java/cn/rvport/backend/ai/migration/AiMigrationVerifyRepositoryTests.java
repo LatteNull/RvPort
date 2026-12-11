@@ -185,18 +185,35 @@ class AiMigrationVerifyRepositoryTests {
         try (var db = new JooqMockDatabase()) {
             var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
             var fields = AiMigrationVerifyRuns.AI_MIGRATION_VERIFY_RUNS.fields();
-            // summary 三种退化形态：null / 空 JSONB / 坏 JSON —— fromJsonb 全部回 Map.of() 不抛
+            // summary 四种退化形态：null / 空串 / 空白串 / 坏 JSON —— fromJsonb 全部回 Map.of() 不抛
             Object[] noSummary = rowWithSummary(fields, null);
             Object[] blankSummary = rowWithSummary(fields, org.jooq.JSONB.jsonb(""));
+            Object[] whitespaceSummary = rowWithSummary(fields, org.jooq.JSONB.jsonb("   "));
             Object[] badSummary = rowWithSummary(fields, org.jooq.JSONB.jsonb("{not-json"));
 
             db.enqueueResult(db.result(fields, noSummary));
             db.enqueueResult(db.result(fields, blankSummary));
+            db.enqueueResult(db.result(fields, whitespaceSummary));
             db.enqueueResult(db.result(fields, badSummary));
 
             assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
             assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
             assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
+            assertThat(repository.findRun(UUID.randomUUID()).orElseThrow().summary()).isEmpty();
+            db.verifyComplete();
+        }
+    }
+
+    @Test
+    void finishWithNullSummarySerializesEmptyObject() throws Exception {
+        // toJsonb 的 summary==null 半边：finish 传 null summary → 序列化为 {}，不抛
+        try (var db = new JooqMockDatabase()) {
+            var repository = new AiMigrationVerifyRepository(db.dsl(), mapper);
+            db.enqueueRows(1);
+            repository.finish(UUID.randomUUID(), "FAILED", null);
+            var execution = db.lastExecution();
+            assertThat(execution.normalizedSql()).contains("summary");
+            assertThat(execution.bindings()).contains("{}");
             db.verifyComplete();
         }
     }

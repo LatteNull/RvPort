@@ -61,6 +61,27 @@ class PiEventStreamParserTests {
         assertThat(PiEventStreamParser.parse(
                 "{\"type\":\"toolcall_start\",\"partial\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\"]}}"))
                 .isNull();
+        // 全空白文本同样跳过（isBlank 空白串形态，区别于空串）
+        assertThat(PiEventStreamParser.parse(
+                "{\"type\":\"toolcall_start\",\"partial\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"   \"]}}"))
+                .isNull();
+    }
+
+    @Test
+    void longTextIsTruncatedWithEllipsis() {
+        // toolcall_start 超长文本 → 截断到 120 字符 + 省略号（truncate 超长半边）
+        String longText = "x".repeat(300);
+        var parsed = PiEventStreamParser.parse(
+                "{\"type\":\"toolcall_start\",\"partial\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\""
+                        + longText + "\"}]}}");
+        assertThat(parsed).isNotNull();
+        assertThat(parsed.lines().get(0)).endsWith("…");
+        // tool_error 超长结果 → 截断到 160 字符 + 省略号（另一 truncate 调用点的超长半边）
+        var error = PiEventStreamParser.parse(
+                "{\"type\":\"tool_execution_end\",\"toolCallId\":\"t9\",\"toolName\":\"bash\",\"result\":\""
+                        + "y".repeat(400) + "\",\"isError\":true}");
+        assertThat(error).isNotNull();
+        assertThat(error.lines().get(0)).endsWith("…");
     }
 
     @Test
