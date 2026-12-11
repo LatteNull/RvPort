@@ -182,6 +182,38 @@ class RemoteBitcodeToolchainManagerTests {
         return new RemoteBitcodeToolchainManager(ssh, new RvPortProperties(null, null, null, bitcode));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {27, 28})
+    void rejectsBrokenResourceAfterBoundedRedeploy(int exitCode) throws Exception {
+        Path bundle = bundle();
+        SshClientAdapter ssh = mock(SshClientAdapter.class);
+        when(ssh.execute(any())).thenReturn(result(exitCode, ""),
+                result(0, "RVPORT_BITCODE_TOOLCHAIN_LOCK_ACQUIRED"), result(0, "RVPORT_BITCODE_XZ_READY"),
+                result(0, "RVPORT_BITCODE_TOOLCHAIN_PUBLISHED"), result(exitCode, ""));
+        assertThatThrownBy(() -> manager(ssh, bundle, sha256(bundle)).ensure(request()))
+                .isInstanceOfSatisfying(BitcodeRuntimeException.class, ex -> assertThat(ex.reasonCode())
+                        .isEqualTo(exitCode == 27 ? BitcodeReasonCode.CLANG_RESOURCE_PROBE_FAILED
+                                : BitcodeReasonCode.CLANG_RESOURCE_INVALID));
+        verify(ssh).upload(any());
+        ArgumentCaptor<SshCommandRequest> commands = ArgumentCaptor.forClass(SshCommandRequest.class);
+        verify(ssh, org.mockito.Mockito.times(5)).execute(commands.capture());
+        assertThat(commands.getAllValues().getFirst().command())
+                .contains("-print-resource-dir", "realpath", "immintrin.h", "[ -r", "exit 28");
+        assertThat(commands.getAllValues().get(3).command())
+                .contains("$TMP/bin/clang\" -print-resource-dir", "case \"$HEADER\"");
+    }
+
+    @Test
+    void brokenHeadersRecoveredByRedeploy() throws Exception {
+        Path bundle = bundle();
+        SshClientAdapter ssh = mock(SshClientAdapter.class);
+        when(ssh.execute(any())).thenReturn(result(28, ""),
+                result(0, "RVPORT_BITCODE_TOOLCHAIN_LOCK_ACQUIRED"), result(0, "RVPORT_BITCODE_XZ_READY"),
+                result(0, "RVPORT_BITCODE_TOOLCHAIN_PUBLISHED"), result(0, "RVPORT_BITCODE_TOOLCHAIN_READY"));
+        assertThat(manager(ssh, bundle, sha256(bundle)).ensure(request()).version()).isEqualTo("21.1.8");
+        verify(ssh).upload(any());
+    }
+
     private BitcodeGenerationRequest request() {
         SshConnectionTarget target = new SshConnectionTarget(UUID.randomUUID(), "host", 22, "user", "/workspace",
                 new SshRuntimeCredential(CredentialKind.SSH_PASSWORD, "user", "password", null, null));

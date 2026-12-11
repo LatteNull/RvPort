@@ -38,12 +38,13 @@ public class RemoteBitcodeToolchainManager {
         ReentrantLock localLock = DEPLOY_LOCKS.computeIfAbsent(lockKey, ignored -> new ReentrantLock());
         localLock.lock();
         try {
-            if (probe(request, toolchainRoot)) {
+            if (probe(request, toolchainRoot) == BitcodeReasonCode.NONE) {
                 return toolchain(toolchainRoot);
             }
             deploy(request, bundle, cacheRoot, toolchainRoot);
-            if (!probe(request, toolchainRoot)) {
-                throw new BitcodeRuntimeException(BitcodeReasonCode.TOOLCHAIN_CACHE_INVALID,
+            BitcodeReasonCode validation = probe(request, toolchainRoot);
+            if (validation != BitcodeReasonCode.NONE) {
+                throw new BitcodeRuntimeException(validation,
                         "受管 LLVM 工具链部署后校验失败");
             }
             return toolchain(toolchainRoot);
@@ -72,7 +73,7 @@ public class RemoteBitcodeToolchainManager {
         }
     }
 
-    private boolean probe(BitcodeGenerationRequest request, String root) {
+    private BitcodeReasonCode probe(BitcodeGenerationRequest request, String root) {
         SshCommandResult result = execute(request, """
                 set -eu
                 ROOT=__ROOT__
@@ -82,13 +83,41 @@ public class RemoteBitcodeToolchainManager {
                 grep -Fx 'toolchainId=__TOOLCHAIN_ID__' "$ROOT/.rvport-toolchain" >/dev/null || exit 24
                 grep -Fx 'bundleSha256=__BUNDLE_SHA__' "$ROOT/.rvport-toolchain" >/dev/null || exit 25
                 "$ROOT/bin/clang" --version | head -n 1 | grep -F '__VERSION__' >/dev/null || exit 26
+                __RESOURCE_CHECK__
                 echo RVPORT_BITCODE_TOOLCHAIN_READY
                 """
                 .replace("__ROOT__", shellQuote(root))
+                .replace("__RESOURCE_CHECK__", resourceCheck("ROOT"))
                 .replace("__TOOLCHAIN_ID__", properties.toolchainId())
                 .replace("__BUNDLE_SHA__", properties.bundleSha256().toLowerCase())
                 .replace("__VERSION__", properties.toolchainVersion()), Duration.ofSeconds(60), null);
-        return result.exitCode() == 0 && result.stdout().contains("RVPORT_BITCODE_TOOLCHAIN_READY");
+        return validationReason(result, "RVPORT_BITCODE_TOOLCHAIN_READY");
+    }
+
+    private String resourceCheck(String variable) {
+        return """
+                MANAGED=$(realpath "$__VARIABLE__" 2>/dev/null) || exit 28
+                RESOURCE=$("$__VARIABLE__/bin/clang" -print-resource-dir 2>/dev/null) || exit 27
+                [ -n "$RESOURCE" ] || exit 27
+                RESOURCE=$(realpath "$RESOURCE" 2>/dev/null) || exit 28
+                case "$RESOURCE/" in "$MANAGED/"*) ;; *) exit 28 ;; esac
+                for header in stddef.h stdint.h immintrin.h xmmintrin.h emmintrin.h avxintrin.h avx2intrin.h; do
+                  HEADER=$(realpath "$RESOURCE/include/$header" 2>/dev/null) || exit 28
+                  case "$HEADER" in "$RESOURCE/"*) ;; *) exit 28 ;; esac
+                  [ -f "$HEADER" ] && [ -r "$HEADER" ] || exit 28
+                done
+                """.replace("__VARIABLE__", variable);
+    }
+
+    private BitcodeReasonCode validationReason(SshCommandResult result, String marker) {
+        if (result.exitCode() == 27) {
+            return BitcodeReasonCode.CLANG_RESOURCE_PROBE_FAILED;
+        }
+        if (result.exitCode() == 28) {
+            return BitcodeReasonCode.CLANG_RESOURCE_INVALID;
+        }
+        return result.exitCode() == 0 && result.stdout().contains(marker)
+                ? BitcodeReasonCode.NONE : BitcodeReasonCode.TOOLCHAIN_CACHE_INVALID;
     }
 
     private void deploy(BitcodeGenerationRequest request, Path bundle, String cacheRoot, String toolchainRoot) {
@@ -140,6 +169,7 @@ public class RemoteBitcodeToolchainManager {
                     tar -xJf "$BUNDLE" -C "$TMP" --strip-components=1 || exit 43
                     [ -x "$TMP/bin/clang" ] && [ -x "$TMP/bin/clang++" ] && [ -x "$TMP/bin/llvm-dis" ] || exit 44
                     "$TMP/bin/clang" --version | head -n 1 | grep -F '__VERSION__' >/dev/null || exit 45
+                    __RESOURCE_CHECK__
                     printf 'toolchainId=%s\nbundleSha256=%s\nversion=%s\n' \
                       '__TOOLCHAIN_ID__' '__BUNDLE_SHA__' '__VERSION__' > "$TMP/.rvport-toolchain"
                     if [ -e "$ROOT" ]; then mv "$ROOT" "$ROOT.corrupt-__TOKEN__"; fi
@@ -147,6 +177,7 @@ public class RemoteBitcodeToolchainManager {
                     echo RVPORT_BITCODE_TOOLCHAIN_PUBLISHED
                     """
                     .replace("__ROOT__", shellQuote(toolchainRoot))
+                    .replace("__RESOURCE_CHECK__", resourceCheck("TMP"))
                     .replace("__LOCK__", shellQuote(lock))
                     .replace("__BUNDLE__", shellQuote(remoteBundle))
                     .replace("__TOKEN__", token)
@@ -154,8 +185,9 @@ public class RemoteBitcodeToolchainManager {
                     .replace("__VERSION__", properties.toolchainVersion())
                     .replace("__TOOLCHAIN_ID__", properties.toolchainId()),
                     Duration.ofSeconds(properties.timeoutSeconds()), request.executionContext());
-            if (published.exitCode() != 0 || !published.stdout().contains("RVPORT_BITCODE_TOOLCHAIN_PUBLISHED")) {
-                throw new BitcodeRuntimeException(BitcodeReasonCode.TOOLCHAIN_CACHE_INVALID,
+            BitcodeReasonCode publishedReason = validationReason(published, "RVPORT_BITCODE_TOOLCHAIN_PUBLISHED");
+            if (publishedReason != BitcodeReasonCode.NONE) {
+                throw new BitcodeRuntimeException(publishedReason,
                         "远端 LLVM 工具链发布失败");
             }
         } catch (RuntimeException ex) {
